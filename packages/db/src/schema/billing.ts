@@ -26,8 +26,13 @@ export const plans = pgTable('plans', {
   /** Kuruş, never a float. Null unless pricing_mode is 'fixed'. */
   monthlyPriceMinor: integer('monthly_price_minor'),
   currency: text('currency').notNull().default('TRY'),
-  /** iyzico pricing-plan reference, filled once the plan exists there too. */
-  iyzicoPricingPlanCode: text('iyzico_pricing_plan_code'),
+  /**
+   * The payment provider's plan reference, filled once the plan exists there
+   * too. Provider-neutral on purpose: the choice (PayTR, iyzico, or another) is
+   * deferred until after go-live, and `processed_webhook_events.provider` is
+   * where that choice is recorded per event.
+   */
+  providerPricingPlanCode: text('provider_pricing_plan_code'),
   isActive: boolean('is_active').notNull().default(true),
   ...timestamps,
 });
@@ -62,7 +67,8 @@ export const subscriptions = pgTable(
     orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
     planId: uuid('plan_id').notNull().references(() => plans.id),
     status: subscriptionStatus('status').notNull().default('trialing'),
-    iyzicoSubscriptionCode: text('iyzico_subscription_code'),
+    /** Same neutrality as `plans.providerPricingPlanCode`, and the same reason. */
+    providerSubscriptionCode: text('provider_subscription_code'),
     currentPeriodStart: timestamp('current_period_start', { withTimezone: true }),
     currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -72,8 +78,10 @@ export const subscriptions = pgTable(
 );
 
 /**
- * iyzico redelivers webhooks. Inserting the event id here is what makes handling
- * idempotent: a duplicate insert conflicts and the handler stops.
+ * Payment providers redeliver webhooks. Inserting the event id here is what
+ * makes handling idempotent: a duplicate insert conflicts and the handler
+ * stops. `provider` is free text rather than an enum for the same reason the
+ * two columns above are provider-neutral: no provider is chosen yet.
  */
 export const processedWebhookEvents = pgTable('processed_webhook_events', {
   id: primaryId(),

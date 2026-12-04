@@ -75,6 +75,7 @@ export async function storeLawRefs(
              select 1 from watched_laws w
                join document_law_refs lr on lr.law_number = w.law_number
               where w.org_id = d.org_id and lr.document_id = d.document_id
+                and w.deleted_at is null
            )
         returning d.id
       `);
@@ -140,7 +141,7 @@ export async function listWatchedLaws(db: Database, orgId: string): Promise<Watc
         left join drafts d on d.document_id = lr.document_id
                           and d.org_id = w.org_id
                           and d.created_at >= now() - interval '30 days'
-       where w.org_id = ${orgId}::uuid
+       where w.org_id = ${orgId}::uuid and w.deleted_at is null
        group by w.law_number, w.created_at
        order by w.law_number
     `);
@@ -197,7 +198,14 @@ export async function watchLaw(
     const inserted = await tx.execute<{ id: string }>(sql`
       insert into watched_laws (org_id, law_number, created_by_user_id)
       values (${orgId}::uuid, ${input.lawNumber}, ${input.userId}::uuid)
-      on conflict (org_id, law_number) do nothing
+      -- Following a law again revives the row rather than inserting a second
+      -- one: (org_id, law_number) is unique, and the history of having followed
+      -- it before is worth more than a clean insert.
+      on conflict (org_id, law_number) do update
+        set deleted_at = null,
+            deleted_by_user_id = null,
+            created_by_user_id = excluded.created_by_user_id
+        where watched_laws.deleted_at is not null
       returning id
     `);
     if (inserted.length > 0) await recordWatchChange(tx, orgId, input.userId, input.lawNumber, 'added');
@@ -214,11 +222,86 @@ export async function unwatchLaw(
 ): Promise<{ removed: boolean; reprioritised: number }> {
   return withTenant(db, orgId, async (tx) => {
     const deleted = await tx.execute<{ id: string }>(sql`
-      delete from watched_laws where org_id = ${orgId}::uuid and law_number = ${input.lawNumber}
+      update watched_laws
+         set deleted_at = now(), deleted_by_user_id = ${input.userId}::uuid
+       where org_id = ${orgId}::uuid and law_number = ${input.lawNumber}
+         and deleted_at is null
       returning id
     `);
     if (deleted.length > 0) await recordWatchChange(tx, orgId, input.userId, input.lawNumber, 'removed');
     const changed = await tx.execute<{ n: number }>(sql`select app.reprioritise_open_drafts(${orgId}::uuid) as n`);
     return { removed: deleted.length > 0, reprioritised: Number(changed[0]?.n ?? 0) };
+  });
+}
+
+/**
+ * A law a firm follows whose consolidated text has changed, and nobody has been
+ * told yet.
+ *
+ * The watch list's missing half. Following a law already raises the priority of
+ * any draft citing it; this is the other event, and the more important one for
+ * a firm following 6102 or 6698 - mevzuat.gov.tr republishing the law itself,
+ * which is not a Gazette item we crawl into a draft.
+ */
+export interface DueWatchedLawNotice {
+  userId: string;
+  orgId: string;
+  /** The address the member gave us for notifications. Never their identity. */
+  email: string;
+  lawNumber: number;
+  /** As the documents cite it, or null when nothing has named it yet. */
+  lawNameTr: string | null;
+  /** `YYYY-MM-DD`: the day the consolidated text changed. */
+  updatedOn: string;
+  /** The instrument's title at mevzuat.gov.tr. */
+  title: string;
+  /** The citable URL of the consolidated text. */
+  url: string;
+}
+
+export async function dueWatchedLawNotices(
+  db: Database,
+  options: { withinDays?: number } = {},
+): Promise<DueWatchedLawNotice[]> {
+  const rows = await db.execute<Record<string, unknown>>(sql`
+    select user_id, org_id, email, law_number, law_name_tr, updated_on::text as updated_on, title, url
+      from app.due_watched_law_notices(${options.withinDays ?? 7})
+  `);
+
+  return [...rows].map((r) => ({
+    userId: String(r.user_id),
+    orgId: String(r.org_id),
+    email: String(r.email),
+    lawNumber: Number(r.law_number),
+    lawNameTr: r.law_name_tr === null || r.law_name_tr === undefined ? null : String(r.law_name_tr),
+    updatedOn: String(r.updated_on),
+    title: String(r.title),
+    url: String(r.url),
+  }));
+}
+
+/**
+ * Record notices as sent - after a send, and after a permanent failure, so
+ * neither repeats.
+ *
+ * The same rule `recordDeadlineReminders` follows, and for the same reason: a
+ * notification that failed for a reason another attempt will not fix is one the
+ * firm should be told about through the alert channel, not one they should
+ * receive four times an hour.
+ */
+export async function recordWatchedLawNotices(
+  db: Database,
+  orgId: string,
+  notices: readonly Pick<DueWatchedLawNotice, 'userId' | 'lawNumber' | 'updatedOn'>[],
+): Promise<void> {
+  if (notices.length === 0) return;
+  await withTenant(db, orgId, async (tx) => {
+    for (const notice of notices) {
+      await tx.execute(sql`
+        insert into watched_law_notices (user_id, org_id, law_number, updated_on)
+        values (${notice.userId}::uuid, ${orgId}::uuid, ${notice.lawNumber}, ${notice.updatedOn}::date)
+        on conflict do nothing
+      `);
+    }
   });
 }

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { LEGAL_HREFS, LEGAL_TITLES, LEGAL_VERSION } from '@/lib/panel-data';
 import { usePanel } from './PanelContext';
 import { FirmIdentity } from './FirmIdentity';
 import { RelevanceRules } from './RelevanceRules';
@@ -14,9 +15,11 @@ import { RelevanceRules } from './RelevanceRules';
  * are what the mailbox and the client list depend on. The package has its own
  * page; this one only says which it is and links there.
  *
- * `?posta=baglandi|hata` is how the Google callback comes back
- * (`/ayarlar/posta?durum=…` on the API redirects here), so the result of the
- * round trip is said on the screen it returns to.
+ * `?posta=baglandi|hata` survives from the OAuth redirect this screen used to
+ * receive. The mailbox is an SMTP connection now and is saved without leaving
+ * the panel, so the parameter is only still honoured for a bookmarked link - and
+ * its wording is about fields rather than about a consent screen, because there
+ * is no consent screen any more.
  */
 
 function formatDate(iso: string): string {
@@ -38,8 +41,8 @@ export function SettingsScreen() {
       )}
       {returned === 'hata' && (
         <p role="alert" className="rounded-card border border-seal-500/30 bg-seal-500/[0.06] px-5 py-3.5 text-[13.5px] text-text-on-paper">
-          Posta kutusu bağlantısı tamamlanamadı. İzin ekranında onay verilmediyse ya da süre dolduysa
-          tekrar deneyin; sorun sürerse bize yazın.
+          Posta kutusu bağlanamadı. Sunucu adı, port, kullanıcı adı ve şifreyi kontrol edip aşağıdan
+          yeniden deneyin; hangi alanın yanlış olduğunu deneme sırasında ekranda yazarız.
         </p>
       )}
 
@@ -52,9 +55,12 @@ export function SettingsScreen() {
               {!delivers && <PlanChip label="Büro" />}
             </h2>
             <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-              Müvekkil e-postaları büronuzun kendi adresinden çıkar — Gmail / Google Workspace; Outlook /
-              Microsoft 365 yakında. Yalnızca gönderme izni isteriz (<span className="cite">gmail.send</span>);
-              posta kutunuzu okuma izni istemeyiz.
+              Müvekkil e-postaları büronuzun kendi adresinden çıkar. Sağlayıcınızın giden posta (SMTP)
+              ayarlarını girersiniz — Gmail, Microsoft 365, Yandex, Zoho ya da{' '}
+              <strong className="font-medium text-text-on-paper">kendi sunucunuz</strong>; hepsi bugün
+              çalışır, beklenen bir sağlayıcı yok. <strong className="font-medium text-text-on-paper">
+              Gelen kutunuz okunamaz:</strong> SMTP yalnızca gönderim protokolüdür, okuma diye bir komutu
+              yoktur.
             </p>
           </div>
           {delivers ? (
@@ -91,7 +97,7 @@ export function SettingsScreen() {
             <span aria-hidden className="text-verdict-600">✓</span>
             <p className="text-[13px] leading-[1.6] text-text-on-paper">
               <span className="cite">{panel.mailbox.email}</span> bağlı ·{' '}
-              {panel.mailbox.provider === 'microsoft' ? 'Outlook / Microsoft 365' : 'Gmail'} ·{' '}
+              <span className="cite">{panel.mailbox.host}</span> ·{' '}
               {formatDate(panel.mailbox.connectedAt)}
             </p>
           </div>
@@ -115,7 +121,42 @@ export function SettingsScreen() {
       {/* ------------------------------- legal ------------------------------ */}
       <section className="rounded-card border border-black/8 bg-paper-50 p-6">
         <h2 className="display text-[18px] text-text-on-paper">Sözleşmeler ve KVKK</h2>
+        <p className="mt-1.5 text-[13px] leading-[1.65] text-text-on-paper-muted">
+          Onayladığınız her metin; sürümü, kabul tarihi, kabul eden kişi ve metnin SHA-256 özetiyle
+          birlikte saklanır ve silinmez. Hangi metnin kabul edildiği sonradan değiştirilemez.
+        </p>
         <ul className="mt-4 divide-y divide-black/6">
+          {/* The two personal texts, which the panel asks for before it opens.
+              Listed here because the firm - not us - has to be able to show
+              them, and a register nobody can read is not a register. */}
+          {(['kvkk_aydinlatma', 'kullanim_kosullari'] as const).map((document) => {
+            const accepted = panel.legalAcceptances.find((entry) => entry.document === document);
+            return (
+              <Row
+                key={document}
+                title={LEGAL_TITLES[document]}
+                note={
+                  document === 'kvkk_aydinlatma'
+                    ? 'Kişisel verinizi nasıl işlediğimiz. Panele girerken her kullanıcı kendi adına onaylar.'
+                    : 'Hizmetin kapsamı, deneme ve sorumluluk sınırları. Her kullanıcı kendi adına onaylar.'
+                }
+                state={
+                  accepted
+                    ? { label: `Onaylandı · ${formatDate(accepted.acceptedAt)} · ${accepted.version}`, tone: 'ok' }
+                    : { label: 'Onaylanmadı', tone: 'urgent' }
+                }
+                action={
+                  <Link
+                    href={LEGAL_HREFS[document]}
+                    target="_blank"
+                    className="text-[12.5px] text-text-on-paper-muted underline underline-offset-4 hover:text-text-on-paper"
+                  >
+                    Metni görüntüle
+                  </Link>
+                }
+              />
+            );
+          })}
           <Row
             title="Veri İşleyen Sözleşmesi"
             note={
@@ -127,7 +168,7 @@ export function SettingsScreen() {
               !delivers
                 ? { label: 'Büro paketinde', tone: 'muted' }
                 : panel.dpaAcceptedAt
-                  ? { label: `Onaylandı · ${formatDate(panel.dpaAcceptedAt)}`, tone: 'ok' }
+                  ? { label: `Onaylandı · ${formatDate(panel.dpaAcceptedAt)} · ${LEGAL_VERSION}`, tone: 'ok' }
                   : { label: 'Onaylanmadı', tone: 'urgent' }
             }
             action={

@@ -1,109 +1,171 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
-import { MICROSOFT_SENDING_AVAILABLE } from '@/lib/product';
-import type { MailProvider } from './PanelContext';
+import { SMTP_PROVIDERS, providerById, type SmtpProvider } from '@/lib/smtp-providers';
 
 /**
- * Connecting the firm's sending mailbox - Gmail, or Outlook / Microsoft 365 -
- * with the permission said before the provider says it.
+ * Connecting the firm's sending mailbox, over SMTP.
  *
- * Google's consent screen asks "Mevzudar'ın sizin adınıza e-posta göndermesine
- * izin verilsin mi?", Microsoft's lists "Send mail as you", and a lawyer who
- * meets either cold reads it as "this product wants my mailbox". So this dialog
- * says first, in our words, the one permission we ask for and the ones we do
- * not: `gmail.send` or Graph's `Mail.Send`, nothing that reads (CLAUDE.md red
- * line #7).
+ * This replaced an OAuth consent flow on 2026-09-25, and the reason was reach
+ * rather than taste. A grant is per-provider: Google's console, Microsoft's app
+ * registration, each with its own review - and a firm whose address is
+ * `avukat@buro.av.tr` on its own hosting could connect nothing at all. That is a
+ * large share of Turkish practices. Every provider speaks SMTP.
  *
- * The choice comes first because a Turkish law office is as likely to run on
- * Microsoft 365 as on Google Workspace, and a product that only offers Gmail
- * tells half of them to go and open a Gmail account.
+ * The form's whole job is to stop the five fields being five chances to be
+ * wrong. Choosing a provider fills four of them; the fifth is a password, and
+ * the note under each provider says which password - because "the account
+ * password" is the wrong answer for Google, Microsoft, Yandex and Yahoo alike,
+ * and all four refuse it with a message that reads like a typo.
  *
- * In the stand-in panel the provider step is simulated. Wired to the API, the
- * button posts to `/oauth/google/start` or `/oauth/microsoft/start` and the
- * browser goes to the provider; both callbacks return to `/ayarlar/posta?durum=…`.
+ * "Bağlantıyı dene" is separate from saving on purpose: a firm should be able to
+ * find out its password is wrong without replacing a working mailbox with a
+ * broken one. Saving tests first anyway - the API refuses to store a connection
+ * it could not open, because an untested mailbox fails hours later, in the
+ * worker, after a lawyer has approved a letter.
  */
 
-const PROVIDERS: Record<MailProvider, {
-  nameTr: string;
-  hintTr: string;
-  scope: string;
-  cannot: string[];
-  steps: [string, string, string];
-  continueTr: string;
-  redirectingTr: string;
-}> = {
-  gmail: {
-    nameTr: 'Gmail / Google Workspace',
-    hintTr: 'Büronuzun adresi Google’da barınıyorsa',
-    scope: 'gmail.send',
-    cannot: [
-      'Gelen kutunuzu ya da herhangi bir iletinizi okumak',
-      'Taslak oluşturmak, iletileri silmek ya da düzenlemek',
-      'Kişilerinize, takviminize ya da Drive’ınıza erişmek',
-    ],
-    steps: [
-      'Google’ın izin ekranı açılır ve gönderme iznini sorar.',
-      'İzin verdiğinizde Google bize bir erişim anahtarı verir; bu anahtar veritabanında ayrıca şifrelenerek saklanır.',
-      'Ayarlar sayfasına dönersiniz. Bağlantıyı buradan ya da Google hesabınızın güvenlik ayarlarından istediğiniz an kaldırabilirsiniz.',
-    ],
-    continueTr: 'Google ile devam et',
-    redirectingTr: 'Google’a yönlendiriliyor…',
-  },
-  microsoft: {
-    nameTr: 'Outlook / Microsoft 365',
-    hintTr: MICROSOFT_SENDING_AVAILABLE ? 'Büronuzun adresi Microsoft’ta barınıyorsa' : 'Yakında',
-    scope: 'Mail.Send',
-    cannot: [
-      'Gelen kutunuzu ya da herhangi bir iletinizi okumak (Mail.Read istenmez)',
-      'İletileri taşımak, silmek ya da düzenlemek',
-      'Kişilerinize, takviminize, OneDrive ya da Teams’e erişmek',
-    ],
-    steps: [
-      'Microsoft’un oturum ekranı açılır; büronuzun hesabını seçip gönderme iznini onaylarsınız.',
-      'Microsoft 365 yöneticiniz uygulama onayını kısıtladıysa ekranda “yönetici onayı gerekli” yazar; yönetici tek seferlik onay verir.',
-      'Erişim anahtarı veritabanında ayrıca şifrelenerek saklanır. Bağlantıyı buradan ya da Microsoft hesap ayarlarınızdan kaldırabilirsiniz.',
-    ],
-    continueTr: 'Microsoft ile devam et',
-    redirectingTr: 'Microsoft’a yönlendiriliyor…',
-  },
-};
+export interface MailboxDraft {
+  address: string;
+  host: string;
+  port: number;
+  security: 'tls' | 'starttls';
+  username: string;
+  password: string;
+  /** Set only after a verification has failed on the certificate. */
+  allowInvalidCert: boolean;
+}
+
+export interface MailboxAttempt {
+  ok: boolean;
+  error?: string;
+  warnings?: string[];
+  /** The failure was the server's certificate, not the login or the address. */
+  certificateProblem?: boolean;
+}
 
 export function ConnectMailboxDialog({
   onClose,
   onConnected,
   suggestedEmail,
+  /**
+   * Saves the connection and answers what the API answered. The panel supplies
+   * it, so this component works the same against the stand-in data and against
+   * `PUT /ayarlar/posta`.
+   */
+  onSave,
+  onTest,
 }: {
   onClose: () => void;
-  onConnected: (email: string, provider: MailProvider) => void;
+  onConnected: (address: string, host: string) => void;
   suggestedEmail: string;
+  onSave: (draft: MailboxDraft) => Promise<MailboxAttempt>;
+  onTest: (draft: MailboxDraft) => Promise<MailboxAttempt>;
 }) {
-  const [provider, setProvider] = useState<MailProvider>('gmail');
-  const [stage, setStage] = useState<'explain' | 'redirecting' | 'done'>('explain');
-  const copy = PROVIDERS[provider];
+  const [providerId, setProviderId] = useState<string>('google');
+  const provider = useMemo<SmtpProvider>(() => providerById(providerId), [providerId]);
 
-  useEffect(() => {
-    if (stage !== 'redirecting') return;
-    const timer = window.setTimeout(() => {
-      onConnected(suggestedEmail, provider);
-      setStage('done');
-    }, 1400);
-    return () => window.clearTimeout(timer);
-  }, [stage, onConnected, suggestedEmail, provider]);
+  const [address, setAddress] = useState(suggestedEmail);
+  const [host, setHost] = useState(provider.host);
+  const [port, setPort] = useState(provider.port);
+  const [security, setSecurity] = useState<'tls' | 'starttls'>(provider.security);
+  const [username, setUsername] = useState(suggestedEmail);
+  const [password, setPassword] = useState('');
 
-  if (stage === 'done') {
+  const [busy, setBusy] = useState<'test' | 'save' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [tested, setTested] = useState(false);
+  const [done, setDone] = useState(false);
+  /**
+   * Offered only after a verification has failed on the certificate, and never
+   * before. A firm whose password is simply wrong must not be shown a way to
+   * weaken TLS instead of fixing it.
+   */
+  const [certificateProblem, setCertificateProblem] = useState(false);
+  const [allowInvalidCert, setAllowInvalidCert] = useState(false);
+
+  /** Choosing a provider fills the settings it knows and leaves what it cannot. */
+  function chooseProvider(next: SmtpProvider) {
+    setProviderId(next.id);
+    setPort(next.port);
+    setSecurity(next.security);
+    if (next.host) setHost(next.host);
+    if (next.usernameIsAddress) setUsername(address);
+    setTested(false);
+    setError(null);
+    setWarnings([]);
+  }
+
+  function draft(): MailboxDraft {
+    return {
+      address: address.trim(),
+      host: host.trim(),
+      port,
+      security,
+      username: username.trim(),
+      password,
+      allowInvalidCert,
+    };
+  }
+
+  /**
+   * `mail.<their domain>`, from the address they just typed.
+   *
+   * The single most useful thing this form does for a firm on its own hosting.
+   * cPanel and Plesk both answer on `mail.<domain>` by default, and the
+   * alternative is the firm finding it in a control panel they log into once a
+   * year - or guessing, and getting an error that names DNS.
+   */
+  function suggestHostFrom(value: string): void {
+    if (!provider.host && !host.trim()) {
+      const domain = value.split('@')[1]?.trim().toLowerCase();
+      if (domain && domain.includes('.')) setHost(`mail.${domain}`);
+    }
+  }
+
+  const incomplete = !address.trim() || !host.trim() || !username.trim() || !password;
+
+  async function run(kind: 'test' | 'save') {
+    setBusy(kind);
+    setError(null);
+    try {
+      const result = kind === 'test' ? await onTest(draft()) : await onSave(draft());
+      setWarnings(result.warnings ?? []);
+      if (!result.ok) {
+        setError(result.error ?? 'Bağlantı kurulamadı.');
+        setCertificateProblem(result.certificateProblem === true);
+        setTested(false);
+        return;
+      }
+      setCertificateProblem(false);
+      if (kind === 'test') {
+        setTested(true);
+      } else {
+        onConnected(address.trim(), host.trim());
+        setDone(true);
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Bağlantı kurulamadı.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (done) {
     return (
       <Dialog
         open
         onClose={onClose}
         size="sm"
         eyebrow="Bağlandı"
-        title={`${provider === 'gmail' ? 'Gmail' : 'Outlook'} hesabınız bağlandı`}
+        title="Posta kutunuz bağlandı"
         description={
           <>
-            Onayladığınız iletiler artık <span className="cite text-text-on-paper">{suggestedEmail}</span>{' '}
-            adresinden çıkacak. Bağlantıyı istediğiniz an Ayarlar’dan kaldırabilirsiniz.
+            Onayladığınız iletiler artık{' '}
+            <span className="cite text-text-on-paper">{address}</span> adresinden çıkacak. Şifreniz
+            ayrıca şifrelenerek saklandı ve hiçbir ekranda geri gösterilmez.
           </>
         }
         footer={
@@ -122,111 +184,259 @@ export function ConnectMailboxDialog({
       size="md"
       eyebrow="Gönderim posta kutusu"
       title="Büronuzun posta kutusunu bağlayın"
-      description="Müvekkil e-postaları büronuzun kendi adresinden çıkar. Bunun için e-posta sağlayıcınızdan tek bir izin isteriz: sizin adınıza e-posta gönderme izni."
+      description="Müvekkil e-postaları büronuzun kendi adresinden çıkar. Bunun için sağlayıcınızın giden posta (SMTP) ayarlarını ve bir şifre gireriz."
       footer={
         <>
           <DialogButton variant="quiet" onClick={onClose}>
             Vazgeç
           </DialogButton>
-          <button
-            type="button"
-            disabled={stage === 'redirecting'}
-            onClick={() => setStage('redirecting')}
-            className="inline-flex items-center justify-center gap-3 rounded-full border border-black/12 bg-white px-5 py-3 text-[14px] font-medium text-[#1f1f1f] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-14px_rgba(0,0,0,0.4)] disabled:cursor-wait disabled:opacity-60"
+          <DialogButton
+            onClick={() => void run('test')}
+            disabled={incomplete || busy !== null}
           >
-            {provider === 'gmail' ? <GoogleMark /> : <MicrosoftMark />}
-            {stage === 'redirecting' ? copy.redirectingTr : copy.continueTr}
-          </button>
+            {busy === 'test' ? 'Deneniyor…' : 'Bağlantıyı dene'}
+          </DialogButton>
+          <DialogButton
+            variant="primary"
+            onClick={() => void run('save')}
+            disabled={incomplete || busy !== null}
+          >
+            {busy === 'save' ? 'Kaydediliyor…' : 'Bağla'}
+          </DialogButton>
         </>
       }
     >
-      <div role="radiogroup" aria-label="E-posta sağlayıcısı" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {(Object.keys(PROVIDERS) as MailProvider[]).map((key) => {
-          const on = provider === key;
-          // Built and tested, not offered yet (product.ts): shown, not choosable.
-          const soon = key === 'microsoft' && !MICROSOFT_SENDING_AVAILABLE;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              aria-disabled={soon || undefined}
-              disabled={stage === 'redirecting' || soon}
-              onClick={() => setProvider(key)}
-              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors duration-200 disabled:cursor-not-allowed ${
-                on ? 'border-seal-500 bg-seal-500/[0.06]' : 'border-black/10 bg-white hover:border-black/25'
-              } ${soon ? 'opacity-55 hover:border-black/10' : ''}`}
-            >
-              {key === 'gmail' ? <GoogleMark /> : <MicrosoftMark />}
-              <span className="min-w-0">
-                <span className="block text-[13.5px] font-semibold text-text-on-paper">{PROVIDERS[key].nameTr}</span>
-                <span className="block text-[12px] text-text-on-paper-muted">{PROVIDERS[key].hintTr}</span>
-              </span>
-            </button>
-          );
-        })}
+      <div>
+        <label htmlFor="saglayici" className="block text-[13px] font-medium text-text-on-paper">
+          Sağlayıcı
+        </label>
+        <select
+          id="saglayici"
+          value={providerId}
+          onChange={(event) => chooseProvider(providerById(event.target.value))}
+          className="mt-1.5 w-full rounded-xl border border-black/12 bg-white px-3.5 py-2.5 text-[14px] text-text-on-paper outline-none focus:border-seal-500 focus:ring-2 focus:ring-seal-500/20"
+        >
+          {SMTP_PROVIDERS.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.nameTr}
+              {option.hintTr ? ` — ${option.hintTr}` : ''}
+            </option>
+          ))}
+        </select>
+
+        {provider.noteTr ? (
+          <p className="mt-2 rounded-xl border border-black/8 bg-paper-50 px-3.5 py-2.5 text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+            {provider.noteTr}
+            {provider.helpUrl ? (
+              <>
+                {' '}
+                <a
+                  href={provider.helpUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="text-text-on-paper underline underline-offset-4"
+                >
+                  Sağlayıcının kendi sayfası
+                </a>
+              </>
+            ) : null}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-verdict-500/25 bg-verdict-500/[0.05] p-4">
-          <p className="eyebrow text-verdict-600">İzin verdiğiniz</p>
-          <ul className="mt-2.5 space-y-2">
-            <li className="flex items-start gap-2 text-[13px] leading-[1.55] text-text-on-paper">
-              <span aria-hidden className="text-verdict-600">✓</span>
-              Onayladığınız iletileri büronuzun adresinden göndermek
-            </li>
-          </ul>
-          <p className="cite mt-3 text-text-on-paper-muted">kapsam: {copy.scope}</p>
-        </div>
-        <div className="rounded-xl border border-black/8 bg-white p-4">
-          <p className="eyebrow text-text-on-paper-muted">İstemediğimiz</p>
-          <ul className="mt-2.5 space-y-2">
-            {copy.cannot.map((line) => (
-              <li key={line} className="flex items-start gap-2 text-[13px] leading-[1.55] text-text-on-paper-muted">
-                <span aria-hidden className="text-seal-600">✕</span>
-                {line}
-              </li>
-            ))}
-          </ul>
+        <TextBox
+          id="adres"
+          label="Gönderen adresi"
+          value={address}
+          onChange={(value) => {
+            setAddress(value);
+            if (provider.usernameIsAddress) setUsername(value);
+            suggestHostFrom(value);
+            setTested(false);
+          }}
+          hint="Müvekkilinizin göreceği adres."
+          autoComplete="email"
+        />
+        <TextBox
+          id="kullaniciAdi"
+          label="SMTP kullanıcı adı"
+          value={username}
+          onChange={(value) => {
+            setUsername(value);
+            setTested(false);
+          }}
+          hint="Çoğu sağlayıcıda adresin kendisi."
+          autoComplete="username"
+        />
+        <TextBox
+          id="sunucu"
+          label="Sunucu"
+          value={host}
+          onChange={(value) => {
+            setHost(value);
+            setTested(false);
+          }}
+          hint="Yalnızca sunucu adı: https:// ya da :465 yazmayın."
+        />
+        <div>
+          <label htmlFor="port" className="block text-[13px] font-medium text-text-on-paper">
+            Port ve şifreleme
+          </label>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              id="port"
+              type="number"
+              min={1}
+              max={65535}
+              value={port}
+              onChange={(event) => {
+                setPort(Number(event.target.value));
+                setTested(false);
+              }}
+              className="w-24 rounded-xl border border-black/12 bg-white px-3 py-2.5 text-[14px] text-text-on-paper outline-none focus:border-seal-500 focus:ring-2 focus:ring-seal-500/20"
+            />
+            <select
+              aria-label="Şifreleme"
+              value={security}
+              onChange={(event) => {
+                setSecurity(event.target.value === 'tls' ? 'tls' : 'starttls');
+                setTested(false);
+              }}
+              className="min-w-0 flex-1 rounded-xl border border-black/12 bg-white px-3 py-2.5 text-[14px] text-text-on-paper outline-none focus:border-seal-500 focus:ring-2 focus:ring-seal-500/20"
+            >
+              <option value="tls">TLS (genellikle 465)</option>
+              <option value="starttls">STARTTLS (genellikle 587)</option>
+            </select>
+          </div>
+          <p className="mt-1.5 text-[12px] leading-[1.6] text-text-on-paper-muted">
+            İkisinde de şifreniz açıkta gitmez.
+          </p>
         </div>
       </div>
 
-      <ol className="mt-5 space-y-2.5 text-[13px] leading-[1.6] text-text-on-paper-muted">
-        {copy.steps.map((step, i) => (
-          <li key={step}>
-            <span className="rail-number mr-2 text-seal-600">{String(i + 1).padStart(2, '0')}</span>
-            {step}
-          </li>
-        ))}
-      </ol>
+      <div className="mt-3">
+        <TextBox
+          id="sifre"
+          label="Şifre"
+          type="password"
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            setTested(false);
+          }}
+          hint="Veritabanında ayrıca şifrelenerek saklanır ve hiçbir ekranda geri gösterilmez."
+          autoComplete="new-password"
+        />
+      </div>
+
+      {error ? (
+        <div role="alert" className="mt-3 rounded-xl border border-seal-500/30 bg-seal-500/[0.06] px-4 py-3">
+          <p className="text-[13px] leading-[1.55] text-text-on-paper">{error}</p>
+
+          {/* The one box that unlocks a firm's own server. It appears here,
+              after a real failure on a real certificate, and nowhere else. */}
+          {certificateProblem ? (
+            <label className="mt-3 flex items-start gap-2.5 border-t border-seal-500/20 pt-3 text-[12.5px] leading-[1.6] text-text-on-paper">
+              <input
+                type="checkbox"
+                checked={allowInvalidCert}
+                onChange={(event) => {
+                  setAllowInvalidCert(event.target.checked);
+                  setTested(false);
+                }}
+                className="mt-[3px] size-4 shrink-0 accent-[#1a1a1a]"
+              />
+              <span>
+                Sunucunun sertifikası doğrulanamıyor; yine de bağlan.{' '}
+                <span className="text-text-on-paper-muted">
+                  Kendi sunucunuzda ya da paylaşımlı hostingde beklenen bir durumdur. Bağlantı
+                  şifreli kalır; vazgeçilen tek şey karşı tarafın kimliğinin kanıtıdır. Hosting
+                  firmanız alan adınıza sertifika tanımladığında bu kutuyu kaldırın.
+                </span>
+              </span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+
+      {tested && !error ? (
+        <p className="mt-3 rounded-xl border border-verdict-500/30 bg-verdict-500/[0.06] px-4 py-3 text-[13px] text-text-on-paper">
+          Bağlantı kuruldu ve giriş kabul edildi. Kaydetmek için “Bağla”ya basın.
+        </p>
+      ) : null}
+
+      {warnings.length > 0 ? (
+        <ul className="mt-3 space-y-1.5">
+          {warnings.map((warning) => (
+            <li
+              key={warning}
+              className="flex items-start gap-2 text-[12.5px] leading-[1.6] text-text-on-paper-muted"
+            >
+              <span aria-hidden className="text-seal-600">!</span>
+              {warning}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-verdict-500/25 bg-verdict-500/[0.05] p-4">
+          <p className="eyebrow text-verdict-600">Bu bağlantının yaptığı</p>
+          <p className="mt-2 text-[13px] leading-[1.55] text-text-on-paper">
+            Yalnızca sizin onayladığınız iletileri büronuzun adresinden göndermek.
+          </p>
+        </div>
+        <div className="rounded-xl border border-black/8 bg-white p-4">
+          <p className="eyebrow text-text-on-paper-muted">Yapamadığı</p>
+          <p className="mt-2 text-[13px] leading-[1.55] text-text-on-paper-muted">
+            Gelen kutunuzu okumak. SMTP yalnızca gönderim protokolüdür; okuma diye bir komutu
+            yoktur. Taslaklarınıza, kişilerinize ve takviminize de erişilmez.
+          </p>
+        </div>
+      </div>
 
       <p className="mt-4 text-[12px] leading-[1.6] text-text-on-paper-muted">
-        Bağlamak gönderim başlatmaz: hiçbir ileti, siz bir taslağı ve alıcı listesini onaylamadan çıkmaz.
+        Bağlamak gönderim başlatmaz: hiçbir ileti, siz bir taslağı ve alıcı listesini onaylamadan
+        çıkmaz. Bağlantıyı istediğiniz an kaldırabilirsiniz; şifre aynı anda silinir.
       </p>
     </Dialog>
   );
 }
 
-function GoogleMark() {
+function TextBox({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+  type = 'text',
+  autoComplete,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hint?: string;
+  type?: 'text' | 'password';
+  autoComplete?: string;
+}) {
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="shrink-0">
-      <path fill="#4285F4" d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615z" />
-      <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.909-2.258c-.806.54-1.837.859-3.047.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18z" />
-      <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z" />
-      <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.346l2.582-2.582C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z" />
-    </svg>
-  );
-}
-
-/** Microsoft's four squares, as its sign-in button guidelines draw them. */
-function MicrosoftMark() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden className="shrink-0">
-      <rect x="0" y="0" width="8.5" height="8.5" fill="#F25022" />
-      <rect x="9.5" y="0" width="8.5" height="8.5" fill="#7FBA00" />
-      <rect x="0" y="9.5" width="8.5" height="8.5" fill="#00A4EF" />
-      <rect x="9.5" y="9.5" width="8.5" height="8.5" fill="#FFB900" />
-    </svg>
+    <div>
+      <label htmlFor={id} className="block text-[13px] font-medium text-text-on-paper">
+        {label}
+      </label>
+      <input
+        id={id}
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        {...(autoComplete ? { autoComplete } : {})}
+        className="mt-1.5 w-full rounded-xl border border-black/12 bg-white px-3.5 py-2.5 text-[14px] text-text-on-paper outline-none focus:border-seal-500 focus:ring-2 focus:ring-seal-500/20"
+      />
+      {hint ? (
+        <p className="mt-1.5 text-[12px] leading-[1.6] text-text-on-paper-muted">{hint}</p>
+      ) : null}
+    </div>
   );
 }

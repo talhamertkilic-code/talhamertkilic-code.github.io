@@ -114,11 +114,12 @@ export const COOKIE_COPY: Record<Locale, CookieCopy> = {
           'To remember your cookie choice. It holds only that choice and its date; it carries nothing that identifies you.',
         duration: `${CONSENT_MAX_AGE_DAYS} days`,
       },
-      'sb-…-auth-token': {
-        provider: 'Mevzudar (first party; authentication infrastructure by Supabase)',
+      'mevzudar.session (yerel depolama)': {
+        provider: 'Mevzudar (first party)',
         purpose:
-          'To keep your session open once you have signed in with Google. It is not created for a visitor who does not sign in.',
-        duration: 'Until you sign out',
+          'To keep your session open once you have signed in. Not a cookie: a session token in your ' +
+          "browser's own storage. It is not created for a visitor who does not sign in.",
+        duration: 'Until you sign out (at most 30 days)',
       },
     },
   },
@@ -167,11 +168,12 @@ export const COOKIE_COPY: Record<Locale, CookieCopy> = {
         purpose: 'Speichert Ihre Cookie-Wahl. Er enthält nur diese Wahl und ihr Datum; nichts, was Sie identifiziert.',
         duration: `${CONSENT_MAX_AGE_DAYS} Tage`,
       },
-      'sb-…-auth-token': {
-        provider: 'Mevzudar (erste Partei; Authentifizierung über Supabase)',
+      'mevzudar.session (yerel depolama)': {
+        provider: 'Mevzudar (erste Partei)',
         purpose:
-          'Hält Ihre Sitzung offen, nachdem Sie sich mit Google angemeldet haben. Bei Besuchern ohne Anmeldung entsteht er nicht.',
-        duration: 'Bis zur Abmeldung',
+          'Hält Ihre Sitzung offen, nachdem Sie sich angemeldet haben. Kein Cookie, sondern ein ' +
+          'Sitzungstoken im lokalen Speicher Ihres Browsers. Bei Besuchern ohne Anmeldung entsteht er nicht.',
+        duration: 'Bis zur Abmeldung (höchstens 30 Tage)',
       },
     },
   },

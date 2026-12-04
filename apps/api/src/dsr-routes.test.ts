@@ -1,6 +1,5 @@
-import { SignJWT } from 'jose';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { createSupabaseAuthProvider } from '@mr/core';
+import { createPasswordAuthProvider, issueAccessToken } from '@mr/core';
 import type { Database } from '@mr/db';
 import { createDsrRequest, eraseSubject, exportSubject, type DsrDeps } from './dsr-routes.js';
 
@@ -34,6 +33,8 @@ async function stubs(): Promise<{
   };
 }
 
+/** The `sub` claim is `users.id` now, so it has to look like one. */
+const SUBJECT = '33333333-3333-4333-8333-333333333333';
 const secret = 'a-long-enough-secret-for-the-dsr-route-tests';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const RECIPIENT = '22222222-2222-4222-8222-222222222222';
@@ -41,22 +42,20 @@ const RECIPIENT = '22222222-2222-4222-8222-222222222222';
 function deps(over: Partial<DsrDeps> = {}): DsrDeps {
   return {
     db: {} as Database,
-    auth: createSupabaseAuthProvider({ jwtSecret: secret }),
+    auth: createPasswordAuthProvider({ secret }),
     ...over,
   };
 }
 
-async function bearer(): Promise<string> {
-  const token = await new SignJWT({ email: 'avukat@buro.av.tr' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('sub-1')
-    .setAudience('authenticated')
-    .setExpirationTime('1h')
-    .sign(new TextEncoder().encode(secret));
+async function bearer(username = 'avukat'): Promise<string> {
+  const { token } = await issueAccessToken(
+    { userId: SUBJECT, username },
+    { secret },
+  );
   return `Bearer ${token}`;
 }
 
-const lawyer = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
+const lawyer = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
 
 const fullExport = {
   subject: {

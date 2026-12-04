@@ -15,10 +15,12 @@ import {
   summarise,
   summaryLensesFor,
   transcribePdf,
+  type TokenUsage,
 } from '@mr/ai';
 import type { SummaryStyle } from '@mr/core';
-import { raiseAlert, resolveAlerts } from '@mr/db';
+import { aiSpendState, raiseAlert, resolveAlerts } from '@mr/db';
 import { decideAlert, type FailureKind } from '@mr/fetcher';
+import { noteSpend } from './spend.js';
 import {
   bumpUseCount,
   findCachedSummaries,
@@ -741,7 +743,20 @@ export async function runAnnouncementSource(
           };
 
       if (transcription.usage) {
-        result.totalCostUsd += estimateCostUsd(deps.summaryModel, transcription.usage);
+        const callCost = estimateCostUsd(deps.summaryModel, transcription.usage);
+        result.totalCostUsd += callCost;
+        // Reading a picture of a document is the most expensive call this system
+        // makes per page, and it was the one not counted anywhere.
+        await noteSpend(deps, {
+          kind: 'transcribe',
+          model: deps.summaryModel,
+          costUsd: callCost,
+          ...(sourceId ? { sourceId } : {}),
+          inputTokens: transcription.usage.inputTokens,
+          outputTokens: transcription.usage.outputTokens,
+          cacheReadTokens: transcription.usage.cacheReadTokens,
+          cacheWriteTokens: transcription.usage.cacheWriteTokens,
+        });
       }
 
       if (transcription.ok) {
@@ -1059,6 +1074,16 @@ async function processUnit(
   // third to a half of the real prices, and the run log and the budget alarm
   // read them.
   const classifyCost = classifyUsage ? estimateClassifyCostUsd(deps.classifyModel, classifyUsage) : 0;
+  if (classifyUsage) {
+    await noteSpend(deps, {
+      kind: 'classify',
+      model: deps.classifyModel,
+      costUsd: classifyCost,
+      ...(sourceId ? { sourceId } : {}),
+      inputTokens: classifyUsage.inputTokens,
+      outputTokens: classifyUsage.outputTokens,
+    });
+  }
 
   // Kept for a client lens or, since 2026-09-13, for the lawyer's own practice. A
   // document that concerns a client but names no topic is still dropped, as
@@ -1121,9 +1146,37 @@ async function processUnit(
 
   const audiences = lenses;
 
+  // The fuse. `retry: true` is the existing way this pass says "leave it marked
+  // unread and read it again", which is exactly the right outcome: nothing is
+  // lost, and the item is summarised on the first pass after the fuse is reset.
+  // Not a budget - see migration 20260926140000 for why the stop level sits
+  // where only a bug reaches it.
+  const spend = await aiSpendState(deps.db);
+  if (spend.verdict === 'stop') {
+    deps.log({
+      event: 'summarise_halted_on_spend',
+      source: spec.key,
+      url: unit.url,
+      todayUsd: spend.todayUsd,
+      monthUsd: spend.monthUsd,
+    });
+    return {
+      outcome: {
+        ...blank,
+        noteTr: `${unit.title}: harcama sigortası attı — özetlenmedi, sonraki geçişe kaldı`,
+        costUsd: classifyCost,
+      },
+      costUsd: classifyCost,
+      stored: 0,
+      retry: true,
+    };
+  }
+
   const produced: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[] = [];
   const verified: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
   let cost = classifyCost;
+  /** The producing call's usage, carried onto the rows it wrote. */
+  let lastUsage: TokenUsage | null = null;
 
   for (const audience of audiences) {
     // A notice is written, not generated. There is no document text for a model
@@ -1154,7 +1207,21 @@ async function processUnit(
       styles,
     });
 
-    if (summary.usage) cost += estimateCostUsd(deps.summaryModel, summary.usage);
+    if (summary.usage) {
+      const callCost = estimateCostUsd(deps.summaryModel, summary.usage);
+      cost += callCost;
+      lastUsage = summary.usage;
+      await noteSpend(deps, {
+        kind: 'summarise',
+        model: deps.summaryModel,
+        costUsd: callCost,
+        ...(sourceId ? { sourceId } : {}),
+        inputTokens: summary.usage.inputTokens,
+        outputTokens: summary.usage.outputTokens,
+        cacheReadTokens: summary.usage.cacheReadTokens,
+        cacheWriteTokens: summary.usage.cacheWriteTokens,
+      });
+    }
 
     if (!summary.ok) {
       deps.log({ event: 'summary_rejected', source: spec.key, url: unit.url, reason: summary.reason });
@@ -1226,8 +1293,8 @@ async function processUnit(
         // summary is a different row, not a replacement for this one.
         promptVersion: notice ? NOTICE_PROMPT_VERSION : PROMPT_VERSION,
         model: notice ? 'notice-template' : deps.summaryModel,
-        inputTokens: 0,
-        outputTokens: 0,
+        inputTokens: lastUsage?.inputTokens ?? 0,
+        outputTokens: lastUsage?.outputTokens ?? 0,
         citations: verified,
       });
       summaryIds.push({ id, style: s.style, audience: s.audience });

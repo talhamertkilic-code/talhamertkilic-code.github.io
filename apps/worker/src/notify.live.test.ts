@@ -104,7 +104,15 @@ interface Firm {
   lawyerEmail: string;
 }
 
-/** A Büro firm with one lawyer, and the preferences the membership trigger writes. */
+/**
+ * A Büro firm with one lawyer, and the preferences the membership trigger writes.
+ *
+ * The address is on `notification_preferences`, not on the user. Since
+ * 2026-09-25 `users` holds a username and a password hash and no address at
+ * all, so the only address this product has for a member is the one they typed
+ * into the notification settings themselves - which is why the helper writes it
+ * there and why a firm that skips it is owed nothing.
+ */
 async function firm(tx: Database, slug: string): Promise<Firm> {
   const org = await tx.execute<{ id: string }>(sql`
     insert into organizations (slug, dpa_accepted_at) values (${slug}, now()) returning id
@@ -115,10 +123,16 @@ async function firm(tx: Database, slug: string): Promise<Firm> {
   `);
   const lawyerEmail = `avukat-${slug}@probe.test`;
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email) values (gen_random_uuid(), ${`probe-${slug}`}, ${lawyerEmail}) returning id
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24),
+            'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk')
+    returning id
   `);
   const userId = String(user[0]?.id);
   await tx.execute(sql`insert into memberships (org_id, user_id, role) values (${orgId}::uuid, ${userId}::uuid, 'lawyer')`);
+  await tx.execute(sql`
+    update notification_preferences set notify_email = ${lawyerEmail} where user_id = ${userId}::uuid
+  `);
   return { orgId, userId, lawyerEmail };
 }
 
@@ -340,6 +354,53 @@ describe.skipIf(!handles)('the lawyer notification, from the database to an SMTP
 
       // The same morning again: recorded, not repeated.
       await notify(job('deadline-reminders'));
+      expect(sink.messages.filter(to(f.lawyerEmail))).toHaveLength(1);
+    });
+  });
+
+  /**
+   * The third notification, and the one the watch list waited for.
+   *
+   * Everything about it that could be wrong is wrong quietly: a law is followed
+   * and nothing arrives, or the same amendment arrives every hour, or the mail
+   * claims to know what changed. So all three are read off a real message here,
+   * the same way the other two are.
+   */
+  it('says a followed law has changed, once per amendment, without claiming to know what changed', async () => {
+    await inRolledBackTx(async (tx) => {
+      sink = await startSmtpSink({ credentials: login });
+      const f = await firm(tx, `probe-notify-watch-${Date.now()}`);
+
+      await tx.execute(sql`
+        insert into watched_laws (org_id, law_number, created_by_user_id)
+        values (${f.orgId}::uuid, 6102, ${f.userId}::uuid)
+      `);
+      const source = await tx.execute<{ id: string }>(sql`select id from sources where key = 'resmi-gazete'`);
+      const today = new Date().toISOString().slice(0, 10);
+      await tx.execute(sql`
+        insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip, title, url, updated_on)
+        values (${String(source[0]?.id)}::uuid, 6102, 1, 5, 'Türk Ticaret Kanunu',
+                ${`https://www.mevzuat.gov.tr/probe?No=6102&t=${Date.now()}`}, ${today}::date)
+      `);
+
+      const notify = handlerFor(tx, sink.url(login));
+      expect(await notify(job('watched-law-notices'))).toEqual({ ok: true });
+
+      const mine = sink.messages.filter(to(f.lawyerEmail));
+      expect(mine).toHaveLength(1);
+      const read = readSinkMessage(mine[0]?.data ?? '');
+      expect(read.subject).toContain('6102');
+      expect(read.subject).toContain('değişti');
+      expect(read.text).toContain('mevzuat.gov.tr');
+      // It says the text changed. It does not say what changed, and nothing in
+      // it is a client's.
+      expect(read.text).toContain('neyin değiştiğini');
+      expect(read.text).not.toContain('@probe.test');
+      // A service message about the firm's own account: no one-click header.
+      expect(read.headers['list-unsubscribe-post']).toBeUndefined();
+
+      // An hour later, the same amendment: recorded, not repeated.
+      await notify(job('watched-law-notices'));
       expect(sink.messages.filter(to(f.lawyerEmail))).toHaveLength(1);
     });
   });

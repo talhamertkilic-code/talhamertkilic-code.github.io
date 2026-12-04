@@ -181,7 +181,7 @@ function InviteDialog({
       size="sm"
       eyebrow="Ekip"
       title="Üye davet et"
-      description="Davet bağlantısı 7 gün geçerlidir. Davet edilen kişi kendi Google hesabıyla girer; ayrı bir şifre oluşturmaz."
+      description="Davet bağlantısı 7 gün geçerlidir. Davet edilen kişi kendi giriş adını ve şifresini bağlantıdan kendisi oluşturur; siz şifre belirlemezsiniz."
       footer={
         <>
           <DialogButton variant="quiet" onClick={onClose}>

@@ -48,8 +48,16 @@ export interface ProcessReport {
   smtp?: boolean;
   telegram?: boolean;
   deadMansSwitch?: boolean;
-  googleOAuth?: boolean;
-  microsoftOAuth?: boolean;
+  /**
+   * The API's own two: whether anybody can sign in, and whether a firm can
+   * connect a mailbox. They replaced `googleOAuth`/`microsoftOAuth` on
+   * 2026-09-25 when sign-in stopped being Google's and sending stopped being
+   * OAuth's. The API had already stopped sending the old pair; the panel went
+   * on reading them, which meant it reported "Google ile giriş çalışıyor" for
+   * a feature that no longer existed - a green light nothing could turn red.
+   */
+  signIn?: boolean;
+  clientMailbox?: boolean;
   nodeEnv?: string;
   trustProxy?: boolean;
   separateAppRole?: boolean;

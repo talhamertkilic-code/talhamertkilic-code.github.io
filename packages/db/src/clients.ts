@@ -140,7 +140,7 @@ export async function addClient(
   return withTenant(db, orgId, async (tx) => {
     const suppressed = await tx.execute<{ n: number }>(sql`
       select count(*)::int as n from suppression_list
-      where org_id = ${orgId}::uuid and email = ${email}
+      where org_id = ${orgId}::uuid and email_hash = app.suppression_hash(${email})
     `);
     if ((suppressed[0]?.n ?? 0) > 0) {
       throw new ValidationError(
@@ -266,7 +266,7 @@ export async function listClients(
              r.consent_source::text as consent_source, r.consent_at, r.opted_out_at, r.created_at,
              exists (
                select 1 from suppression_list s
-               where s.org_id = r.org_id and s.email = r.email
+               where s.org_id = r.org_id and s.email_hash = app.suppression_hash(r.email)
              ) as suppressed
       from recipients r
       where ${where}

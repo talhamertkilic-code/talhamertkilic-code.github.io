@@ -138,6 +138,7 @@ export async function legislationUpdatesBetween(
                : sql`exists (
                    select 1 from watched_laws w
                     where w.law_number = l.mevzuat_no
+                      and w.deleted_at is null
                       and l.mevzuat_tur = ${MEVZUAT_TUR_KANUN}
                  )`} as watched
       from legislation_updates l

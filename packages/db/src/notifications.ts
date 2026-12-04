@@ -157,6 +157,16 @@ export interface NotificationPreference {
   dailyHourLocal: number;
   criticalImmediately: boolean;
   lastNotifiedAt: Date | null;
+  /**
+   * Where to write, or null.
+   *
+   * The only address this product holds about a member, and it is theirs to
+   * give: identity is a username and a password hash (red line #6), so there is
+   * nothing to fall back on. Null means the panel is the only place the firm is
+   * told there is something waiting - which `app.due_notifications` enforces by
+   * returning nobody it has no way to reach.
+   */
+  notifyEmail: string | null;
 }
 
 export async function getNotificationPreference(
@@ -170,8 +180,9 @@ export async function getNotificationPreference(
       daily_hour_local: number;
       critical_immediately: boolean;
       last_notified_at: string | null;
+      notify_email: string | null;
     }>(sql`
-      select cadence, daily_hour_local, critical_immediately, last_notified_at
+      select cadence, daily_hour_local, critical_immediately, last_notified_at, notify_email
       from notification_preferences
       where user_id = ${userId}::uuid and org_id = ${orgId}::uuid
     `);
@@ -183,6 +194,7 @@ export async function getNotificationPreference(
           dailyHourLocal: row.daily_hour_local,
           criticalImmediately: row.critical_immediately,
           lastNotifiedAt: row.last_notified_at ? new Date(row.last_notified_at) : null,
+          notifyEmail: row.notify_email,
         }
       : null;
   });
@@ -196,6 +208,14 @@ export async function setNotificationPreference(
     cadence?: NotificationCadence;
     dailyHourLocal?: number;
     criticalImmediately?: boolean;
+    /**
+     * The address, or an empty string to remove it.
+     *
+     * Empty rather than null, because `undefined` already means "leave it
+     * alone" here and a member taking their address back off the record is a
+     * different instruction from not mentioning it.
+     */
+    notifyEmail?: string;
   },
 ): Promise<NotificationPreference | null> {
   return withTenant(db, orgId, async (tx) => {
@@ -218,8 +238,9 @@ export async function setNotificationPreference(
       daily_hour_local: number;
       critical_immediately: boolean;
       last_notified_at: string | null;
+      notify_email: string | null;
     }>(sql`
-      select cadence, daily_hour_local, critical_immediately, last_notified_at
+      select cadence, daily_hour_local, critical_immediately, last_notified_at, notify_email
       from notification_preferences
       where user_id = ${userId}::uuid and org_id = ${orgId}::uuid
     `);
@@ -231,6 +252,7 @@ export async function setNotificationPreference(
           dailyHourLocal: row.daily_hour_local,
           criticalImmediately: row.critical_immediately,
           lastNotifiedAt: row.last_notified_at ? new Date(row.last_notified_at) : null,
+          notifyEmail: row.notify_email,
         }
       : null;
   });

@@ -12,7 +12,7 @@ import { CONFIG_KEYS } from './config.js';
  * missing variable is not a compile error and not a crash. It is an API that
  * boots, passes its health check, and refuses every request.
  *
- * That happened. SUPABASE_PROJECT_REF - the only working authentication path,
+ * That happened. SUPABASE_PROJECT_REF - then the only working authentication path,
  * and the one the go-live checklist calls a gate - existed in the schema and in
  * one developer's .env, and was absent from the template. Anyone deploying from
  * the repo would have filled in the deprecated HS256 secret instead, or nothing,
@@ -54,10 +54,14 @@ const PLANNED: Record<string, string> = {
 
   // Deliberate, and recorded in the go-live checklist: pricing is undecided and
   // the product must be seen working live before money moves.
-  IYZICO_API_KEY: 'payment deferred until after go-live (checklist 6A)',
-  IYZICO_SECRET_KEY: 'payment deferred until after go-live (checklist 6A)',
-  IYZICO_BASE_URL: 'payment deferred until after go-live (checklist 6A)',
-  IYZICO_WEBHOOK_SECRET: 'payment deferred until after go-live (checklist 6A)',
+  // Provider-neutral names on purpose (2026-09-27): the earlier version of this
+  // list named iyzico specifically, on four variables nothing read, which is
+  // its own small version of the mistake the schema made with the same name.
+  PAYMENT_PROVIDER: 'payment deferred until after go-live (checklist 6A); provider not chosen',
+  PAYMENT_PROVIDER_API_KEY: 'payment deferred until after go-live (checklist 6A)',
+  PAYMENT_PROVIDER_SECRET_KEY: 'payment deferred until after go-live (checklist 6A)',
+  PAYMENT_PROVIDER_BASE_URL: 'payment deferred until after go-live (checklist 6A)',
+  PAYMENT_PROVIDER_WEBHOOK_SECRET: 'payment deferred until after go-live (checklist 6A)',
 
   // Telegram was chosen as the single operator channel. These are the roads not
   // taken; they stay listed so the choice is visible rather than forgotten.
@@ -65,14 +69,8 @@ const PLANNED: Record<string, string> = {
   WHATSAPP_ACCESS_TOKEN: 'alert channel not chosen: Telegram is the one',
   SLACK_WEBHOOK_URL: 'alert channel not chosen: Telegram is the one',
 
-  // Browser-side values. Authentication here needs only the project ref, from
-  // which the public key set is derived; these two are what a frontend will
-  // hand to supabase-js, and no backend code reads them.
-  SUPABASE_URL: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
-  SUPABASE_ANON_KEY: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
-
   // Read by the web app, not the backend: apps/web/next.config.ts hands the
-  // API's public paths (/bot, /abonelik/<token>, the Google callback) to it.
+  // API's public paths (/bot, /abonelik/<token>, sign-in) to it.
   API_ORIGIN: 'web app only: where next.config.ts proxies the API public paths',
 };
 

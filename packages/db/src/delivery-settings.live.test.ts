@@ -63,8 +63,8 @@ async function firmWithApprovedWork(tx: Database, slug: string, pending = true):
     insert into subscriptions (org_id, plan_id, status) select ${orgId}::uuid, id, 'active' from plans where key = 'buro'
   `);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${slug}`}, ${`avukat-${slug}@probe.test`}) returning id
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const lawyerId = String(user[0]?.id);
   await tx.execute(sql`insert into memberships (org_id, user_id, role) values (${orgId}::uuid, ${lawyerId}::uuid, 'lawyer')`);
@@ -151,9 +151,10 @@ describe.skipIf(!handles)('the digest schedule', () => {
 /** A connected mailbox, so the firm is past onboarding and its letters are expected to leave. */
 async function withMailbox(tx: Database, orgId: string): Promise<string> {
   const rows = await tx.execute<{ id: string }>(sql`
-    insert into email_accounts (org_id, provider, email_address, refresh_token_ciphertext, scopes_granted)
-    values (${orgId}::uuid, 'gmail', ${`buro-${orgId.slice(0, 8)}@probe.test`}, 'sealed',
-            array['https://www.googleapis.com/auth/gmail.send'])
+    insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                smtp_username, smtp_password_ciphertext)
+    values (${orgId}::uuid, ${`buro-${orgId.slice(0, 8)}@probe.test`}, 'smtp.probe.test', 465, 'tls',
+            ${`buro-${orgId.slice(0, 8)}@probe.test`}, 'sealed')
     returning id
   `);
   return String(rows[0]?.id);

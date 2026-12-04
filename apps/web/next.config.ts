@@ -65,11 +65,16 @@ const API_ORIGIN = process.env.API_ORIGIN?.replace(/\/+$/, '');
 /**
  * Two paths the API and the worker send people to, which are pages here.
  *
- * The notification email's "change these settings" link is
- * `/ayarlar/bildirimler`, and the Google callback returns to
- * `/ayarlar/posta?durum=…`. Both were 404s on the site - found in the
- * 2026-09-13 frontend pass. They are redirects rather than moved routes so the
- * addresses already in sent emails keep working.
+ * Every lawyer notification - pending drafts, deadline reminders and, since
+ * 2026-09-26, a followed law whose text changed - carries
+ * `/ayarlar/bildirimler` as its "change these settings" link and as its
+ * List-Unsubscribe header. `/ayarlar/posta` was where the OAuth callback
+ * returned; the mailbox is connected in the panel now, but the path stays
+ * because it is in emails that have already been sent.
+ *
+ * Both were 404s on the site until the 2026-09-13 frontend pass. They are
+ * redirects rather than moved routes for the same reason: an address in a sent
+ * email cannot be edited afterwards.
  */
 const REDIRECTS = [
   { source: '/ayarlar/bildirimler', destination: '/panel/hesap#bildirimler', permanent: false },
@@ -77,6 +82,17 @@ const REDIRECTS = [
 ];
 
 const nextConfig: NextConfig = {
+  /**
+   * One variable for both directions.
+   *
+   * `API_ORIGIN` already decides what gets proxied; passing it through as
+   * `NEXT_PUBLIC_API_ORIGIN` means the browser's own calls go to the same place,
+   * from the same setting. Two variables drifted apart once and the drift was
+   * invisible: the client fell back to the site's own origin and posted
+   * registrations to a Next page route, which answered 200.
+   */
+  ...(API_ORIGIN ? { env: { NEXT_PUBLIC_API_ORIGIN: API_ORIGIN } } : {}),
+
   // Which framework served the page is nobody's business.
   poweredByHeader: false,
   outputFileTracingRoot: workspaceRoot,
@@ -100,8 +116,10 @@ const nextConfig: NextConfig = {
           return [
             { source: '/bot', destination: `${API_ORIGIN}/bot` },
             { source: '/abonelik/:token', destination: `${API_ORIGIN}/abonelik/:token` },
-            { source: '/auth/google/callback', destination: `${API_ORIGIN}/auth/google/callback` },
-            { source: '/auth/microsoft/callback', destination: `${API_ORIGIN}/auth/microsoft/callback` },
+            // The two OAuth callbacks that used to be here went with the API
+            // routes behind them on 2026-09-25. A rewrite to an endpoint that no
+            // longer exists answers 404 through a proxy rather than at the door,
+            // which is a slower way to learn the same thing.
             // The compliance calendar's subscription address, which calendar apps fetch.
             { source: '/takvim/ics/:token', destination: `${API_ORIGIN}/takvim/ics/:token` },
           ];

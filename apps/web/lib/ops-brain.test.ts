@@ -22,7 +22,7 @@ function source(key: string, nameTr: string) {
 function healthy(): OperationsSnapshot {
   return {
     takenAt: NOW.toISOString(),
-    api: { googleOAuth: true, microsoftOAuth: false, nodeEnv: 'production' },
+    api: { signIn: true, clientMailbox: true, nodeEnv: 'production' },
     system: {
       database: {
         sessions: [{ role: 'postgres', count: 3 }, { role: 'mr_app', count: 2 }],
@@ -81,6 +81,45 @@ describe('the operations brain', () => {
     expect(problems).toEqual([]);
     expect(verdictFrom(problems)).toEqual({ tone: 'good', sentence: 'Her şey çalışıyor.' });
     expect(healthFrom(healthy(), problems, NOW).map((t) => t.health)).toEqual(['iyi', 'iyi', 'iyi', 'iyi', 'iyi', 'iyi']);
+  });
+
+  /**
+   * The panel reads flags the API sends. When the API stopped sending
+   * `googleOAuth` on 2026-09-25, this check went quiet and the tile went green
+   * for a feature that no longer existed - a light nothing could turn red, and
+   * nothing failed because nothing asserted it. So it is asserted.
+   */
+  it('says so when the API reports that nobody can sign in', () => {
+    const snapshot = healthy();
+    snapshot.api = { signIn: false, clientMailbox: true, nodeEnv: 'production' };
+
+    const problems = problemsFrom(snapshot, NOW);
+    expect(problems.map((p) => p.id)).toContain('config:no-sign-in');
+    expect(problems.find((p) => p.id === 'config:no-sign-in')?.severity).toBe('p1');
+
+    const site = healthFrom(snapshot, problems, NOW).find((t) => t.key === 'site');
+    expect(site?.health).toBe('sorun');
+  });
+
+  it('says so when a firm cannot connect its mailbox, which is not the same failure', () => {
+    const snapshot = healthy();
+    snapshot.api = { signIn: true, clientMailbox: false, nodeEnv: 'production' };
+
+    const problems = problemsFrom(snapshot, NOW);
+    expect(problems.map((p) => p.id)).toContain('config:no-client-mailbox');
+    // People can still sign in and read; only sending to clients is unbuildable.
+    expect(healthFrom(snapshot, problems, NOW).find((t) => t.key === 'site')?.health).toBe('iyi');
+  });
+
+  /** An API nobody has heard from is not a working API. */
+  it('does not call sign-in healthy when the API has not reported at all', () => {
+    const snapshot = healthy();
+    // Every field of a process report is optional, because an older process may
+    // not send one yet. That is the shape of "it answered, but said nothing".
+    snapshot.api = {};
+
+    const site = healthFrom(snapshot, problemsFrom(snapshot, NOW), NOW).find((t) => t.key === 'site');
+    expect(site?.health).toBe('bekleniyor');
   });
 
   it('names the institution the way a person does, and says what happened and what to do', () => {

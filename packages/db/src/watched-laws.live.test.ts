@@ -8,7 +8,14 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, type Database } from './client.js';
 import { listDrafts } from './draft-inbox.js';
 import { decideRelevanceRule } from './relevance.js';
-import { listWatchedLaws, storeLawRefs, unwatchLaw, watchLaw } from './watched-laws.js';
+import {
+  dueWatchedLawNotices,
+  listWatchedLaws,
+  recordWatchedLawNotices,
+  storeLawRefs,
+  unwatchLaw,
+  watchLaw,
+} from './watched-laws.js';
 
 /**
  * The laws a firm follows come forward, whatever its rules move aside - and
@@ -57,7 +64,7 @@ async function firm(tx: Database, slug: string): Promise<{ orgId: string; lawyer
   const orgId = String(org[0]?.id);
   await tx.execute(sql`insert into subscriptions (org_id, plan_id, status) select ${orgId}::uuid, id, 'active' from plans where key = 'buro'`);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email) values (gen_random_uuid(), ${`probe-${slug}`}, ${`avukat-${slug}@probe.test`}) returning id
+    insert into users (id, username, password_hash) values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const lawyerId = String(user[0]?.id);
   await tx.execute(sql`insert into memberships (org_id, user_id, role) values (${orgId}::uuid, ${lawyerId}::uuid, 'lawyer')`);
@@ -198,6 +205,190 @@ describe.skipIf(!handles)('the watch list', () => {
       // A second add of the same law is not an error, and not a second row.
       expect((await watchLaw(tx, f.orgId, { lawNumber: 6698, userId: f.lawyerId })).added).toBe(true);
       expect((await watchLaw(tx, f.orgId, { lawNumber: 6698, userId: f.lawyerId })).added).toBe(false);
+    });
+  });
+});
+
+/**
+ * The email that says a followed law has been amended, tried against the
+ * database.
+ *
+ * Everything deciding who is owed what is one SQL function, and each of its
+ * predicates is a distinct way of being wrong that a firm would notice:
+ *
+ *   mevzuat_tur = 1        a regulation numbered 6102 is not the Commercial Code
+ *   updated_on >= created  a firm following 6102 today is not owed last month
+ *   notify_email not null  we have no address for a member who gave none
+ *   membership exists      a preference row outlives the firm it was made in
+ *   not already sent       the same consolidation, twice, in one hour
+ */
+describe.skipIf(!handles)('telling a firm a law it follows has changed', () => {
+  async function consolidation(tx: Database, lawNumber: number, updatedOn: string, tur = 1): Promise<void> {
+    counter += 1;
+    const source = await tx.execute<{ id: string }>(sql`select id from sources order by id limit 1`);
+    await tx.execute(sql`
+      insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip, title, url, updated_on)
+      values (${String(source[0]?.id)}::uuid, ${lawNumber}, ${tur}, 5,
+              ${`${lawNumber} sayılı metin`},
+              ${`https://www.mevzuat.gov.tr/probe?No=${lawNumber}&i=${counter}`},
+              ${updatedOn}::date)
+    `);
+  }
+
+  async function due(tx: Database, orgId: string): Promise<{ lawNumber: number; updatedOn: string }[]> {
+    const rows = await tx.execute<Record<string, unknown>>(sql`
+      select law_number, updated_on::text as updated_on
+        from app.due_watched_law_notices(400)
+       where org_id = ${orgId}::uuid
+    `);
+    return [...rows].map((r) => ({ lawNumber: Number(r['law_number']), updatedOn: String(r['updated_on']) }));
+  }
+
+  /** The address is the switch: no address on file, no notice. */
+  async function wantsNotices(tx: Database, userId: string): Promise<void> {
+    await tx.execute(sql`
+      update notification_preferences set notify_email = 'avukat@probe.test' where user_id = ${userId}::uuid
+    `);
+  }
+
+  const TODAY = new Date().toISOString().slice(0, 10);
+
+  it('owes a notice for a followed law whose consolidated text changed', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-a-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+
+      expect(await due(tx, f.orgId)).toEqual([{ lawNumber: 6102, updatedOn: TODAY }]);
+
+      // The name comes from what the documents call it, not from a table of ours.
+      const rows = await dueWatchedLawNotices(tx, { withinDays: 400 });
+      const mine = rows.filter((r) => r.orgId === f.orgId);
+      expect(mine).toHaveLength(1);
+      expect(mine[0]?.email).toBe('avukat@probe.test');
+      expect(mine[0]?.url).toContain('mevzuat.gov.tr');
+    });
+  });
+
+  /**
+   * Only `mevzuat_tur = 1` is a Kanun. Announcing a regulation that happens to
+   * carry the number 6102 to a firm following the Commercial Code would be
+   * worse than silence.
+   */
+  it('does not mistake a regulation carrying the same number for the law', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-b-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY, 7);
+
+      expect(await due(tx, f.orgId)).toEqual([]);
+    });
+  });
+
+  /** A firm that adds 6102 today is not owed last month's amendments. */
+  it('says nothing about a change from before the firm started following', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-c-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await consolidation(tx, 6698, '2026-01-05');
+      await watchLaw(tx, f.orgId, { lawNumber: 6698, userId: f.lawyerId });
+
+      expect(await due(tx, f.orgId)).toEqual([]);
+    });
+  });
+
+  /** No address on file is the default, and silence is the correct answer. */
+  it('owes nothing to a member who gave no notification address', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-d-${Date.now()}`);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+
+      expect(await due(tx, f.orgId)).toEqual([]);
+    });
+  });
+
+  it('owes nothing to somebody who turned notifications off', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-e-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await tx.execute(sql`update notification_preferences set cadence = 'off' where user_id = ${f.lawyerId}::uuid`);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+
+      expect(await due(tx, f.orgId)).toEqual([]);
+    });
+  });
+
+  /** Recording it is the whole of what stops it arriving again every hour. */
+  it('stops owing a notice once it has been sent, and owes the next change', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-f-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      // Following it since January, so two amendments this month are both ours.
+      await tx.execute(sql`update watched_laws set created_at = '2026-01-01' where org_id = ${f.orgId}::uuid`);
+      await consolidation(tx, 6102, '2026-09-24');
+      expect(await due(tx, f.orgId)).toEqual([{ lawNumber: 6102, updatedOn: '2026-09-24' }]);
+
+      await recordWatchedLawNotices(tx, f.orgId, [
+        { userId: f.lawyerId, lawNumber: 6102, updatedOn: '2026-09-24' },
+      ]);
+      expect(await due(tx, f.orgId)).toEqual([]);
+
+      // A second amendment is a second notice: the record is per date, not per law.
+      await consolidation(tx, 6102, '2026-09-25');
+      expect(await due(tx, f.orgId)).toEqual([{ lawNumber: 6102, updatedOn: '2026-09-25' }]);
+
+      // And recording the same one twice is not an error.
+      await recordWatchedLawNotices(tx, f.orgId, [
+        { userId: f.lawyerId, lawNumber: 6102, updatedOn: '2026-09-24' },
+      ]);
+    });
+  });
+
+  /** Unfollowing stops it. The row stays, marked deleted; the notices stop. */
+  it('stops owing anything once the law is taken off the list', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-g-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+      expect(await due(tx, f.orgId)).toHaveLength(1);
+
+      await unwatchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      expect(await due(tx, f.orgId)).toEqual([]);
+    });
+  });
+
+  /** One firm's watch list is not another's, whatever they follow in common. */
+  it('tells only the firm that follows it', async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await firm(tx, `probe-wln-h-${Date.now()}`);
+      const theirs = await firm(tx, `probe-wln-i-${Date.now()}`);
+      await wantsNotices(tx, mine.lawyerId);
+      await wantsNotices(tx, theirs.lawyerId);
+      await watchLaw(tx, mine.orgId, { lawNumber: 6102, userId: mine.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+
+      expect(await due(tx, mine.orgId)).toHaveLength(1);
+      expect(await due(tx, theirs.orgId)).toEqual([]);
+    });
+  });
+
+  /** A preference row outlives the membership it was made under. */
+  it('stops telling somebody who has left the firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const f = await firm(tx, `probe-wln-j-${Date.now()}`);
+      await wantsNotices(tx, f.lawyerId);
+      await watchLaw(tx, f.orgId, { lawNumber: 6102, userId: f.lawyerId });
+      await consolidation(tx, 6102, TODAY);
+      expect(await due(tx, f.orgId)).toHaveLength(1);
+
+      await tx.execute(sql`delete from memberships where org_id = ${f.orgId}::uuid and user_id = ${f.lawyerId}::uuid`);
+      expect(await due(tx, f.orgId)).toEqual([]);
     });
   });
 });

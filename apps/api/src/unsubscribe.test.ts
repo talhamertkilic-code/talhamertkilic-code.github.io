@@ -4,7 +4,7 @@ import { createUnsubscribeHandler } from './unsubscribe.js';
 const validToken = 'abcdefghijklmnop1234';
 
 function handler(found = true) {
-  const honour = vi.fn(async () => ({ found }));
+  const honour = vi.fn(async () => ({ found, erased: found }));
   return { handle: createUnsubscribeHandler({ honour }), honour };
 }
 
@@ -85,7 +85,7 @@ describe('logging', () => {
   it('never writes the token to the log', async () => {
     const events: Record<string, unknown>[] = [];
     const handle = createUnsubscribeHandler({
-      honour: async () => ({ found: true }),
+      honour: async () => ({ found: true, erased: true }),
       log: (event) => events.push(event),
     });
 
@@ -93,5 +93,48 @@ describe('logging', () => {
 
     expect(events).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain(validToken);
+  });
+});
+
+/**
+ * What the page says the button does.
+ *
+ * Confirming does not only stop the mail any more: it erases the reader's
+ * record at the firm. A person is entitled to know that before they press it,
+ * and afterwards to know exactly what could not be erased and why - "everything
+ * was deleted" would not be true, and the ETK retention is the reason.
+ */
+describe('what the reader is told', () => {
+  it('says the record will be deleted, before the button', async () => {
+    const { handle } = handler();
+    const page = (await handle('GET', validToken)).body;
+
+    expect(page).toContain('silinir');
+    expect(page).toContain('geri alınamaz');
+  });
+
+  it('says what survives the erasure, and on what legal basis', async () => {
+    const { handle } = handler();
+    const page = (await handle('POST', validToken)).body;
+
+    expect(page).toContain('silindi');
+    // The suppression fingerprint, which is what keeps the opt-out honoured.
+    expect(page).toContain('özet');
+    // And the delivery records, which ETK puts on the firm for three years.
+    expect(page).toContain('6563');
+  });
+
+  /**
+   * Still the same page for a token that means nothing. A different answer for
+   * an unknown token turns this endpoint into a way to check whether an address
+   * is on a firm's client list, which is the fact the whole system is built to
+   * keep private.
+   */
+  it('says the same thing for a token that erased nobody', async () => {
+    const found = await handler(true).handle('POST', validToken);
+    const missing = await handler(false).handle('POST', validToken);
+
+    expect(missing.body).toBe(found.body);
+    expect(missing.status).toBe(found.status);
   });
 });

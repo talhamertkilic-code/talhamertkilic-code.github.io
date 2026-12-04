@@ -7,9 +7,13 @@ test edildi; eksik olan yalnızca gönderecek posta kutusu.
 
 **Karar (2026-09-22):** gönderim `mevzudar.com` üzerinde açılacak bir Google
 Workspace hesabından yapılır. KVKK açısından yeni bir yabancı şirket eklenmiyor:
-Google zaten alt işleyen listemizde ve avukatın adresini Google ile girişte
-zaten görüyor. Alt işleyenler sayfası ve KVKK aydınlatma metni buna göre
-güncellendi. İleride Türkiye'de bir sağlayıcıya geçmek `.env`'de iki satır,
+Google zaten alt işleyen listemizde.
+
+**Güncelleme (2026-09-25):** bildirim adresi artık isteğe bağlı. Kullanıcının
+e-posta adresini tutmuyoruz; bildirim isteyen kişi panelde bir adres veriyor
+(`notification_preferences.notify_email`) ve `app.due_notifications` adres
+vermemiş kimseyi döndürmüyor. Yani Google'a ulaşan tek adres, kullanıcının
+bildirim için kendi verdiği adrestir; vermeyene hiçbir şey gitmez. İleride Türkiye'de bir sağlayıcıya geçmek `.env`'de iki satır,
 DNS'te bir SPF değişikliği ve alt işleyenler sayfasında bir satırdır.
 
 Müvekkil bülteniyle karıştırılmamalı: o, büronun **kendi** Gmail ya da

@@ -1,6 +1,5 @@
-import { SignJWT } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSupabaseAuthProvider } from '@mr/core';
+import { createPasswordAuthProvider, issueAccessToken } from '@mr/core';
 import type { Database } from '@mr/db';
 import {
   getNotificationSettings,
@@ -32,24 +31,24 @@ async function stubs(): Promise<{
   };
 }
 
+/** The `sub` claim is `users.id` now, so it has to look like one. */
+const SUBJECT = '33333333-3333-4333-8333-333333333333';
 const secret = 'a-long-enough-secret-for-the-notification-route-tests';
 const ORG = '11111111-1111-4111-8111-111111111111';
 
 function deps(over: Partial<NotificationDeps> = {}): NotificationDeps {
   return {
     db: {} as Database,
-    auth: createSupabaseAuthProvider({ jwtSecret: secret }),
+    auth: createPasswordAuthProvider({ secret }),
     ...over,
   };
 }
 
-async function bearer(): Promise<string> {
-  const token = await new SignJWT({ email: 'avukat@buro.av.tr' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('sub-1')
-    .setAudience('authenticated')
-    .setExpirationTime('1h')
-    .sign(new TextEncoder().encode(secret));
+async function bearer(username = 'avukat'): Promise<string> {
+  const { token } = await issueAccessToken(
+    { userId: SUBJECT, username },
+    { secret },
+  );
   return `Bearer ${token}`;
 }
 
@@ -57,7 +56,7 @@ const assistant = {
   userId: 'u1',
   orgId: ORG,
   role: 'assistant' as const,
-  email: 'asistan@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
+  username: 'asistan', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
 
 const daily = {
   cadence: 'daily' as const,

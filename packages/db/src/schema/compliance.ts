@@ -7,12 +7,14 @@ export const auditAction = pgEnum('audit_action', [
   'draft.recipients_changed',
   'delivery.queued', 'delivery.sent', 'delivery.failed',
   'recipient.created', 'recipient.updated', 'recipient.deleted', 'recipient.opted_out',
-  'oauth.connected', 'oauth.revoked',
+  'mailbox.connected', 'mailbox.disconnected',
   'source.suspended', 'source.resumed',
   'dsr.received', 'dsr.fulfilled',
   'org.dpa_accepted',
   'personal_data.exported', 'personal_data.erased',
   'org.relevance_rule_changed',
+  'legal.accepted',
+  'auth.registered', 'auth.password_changed', 'auth.session_revoked',
 ]);
 
 /**
@@ -79,3 +81,45 @@ export const retentionPolicies = pgTable('retention_policies', {
   rationaleTr: text('rationale_tr').notNull(),
   ...timestamps,
 });
+
+export const legalDocument = pgEnum('legal_document', [
+  'kvkk_aydinlatma',
+  'kullanim_kosullari',
+  'veri_isleme_sozlesmesi',
+]);
+
+/**
+ * What a person or a firm accepted, and which exact text they accepted.
+ *
+ * A timestamp on `organizations` said the DPA had been accepted and could not
+ * say *which* DPA - so the day the text is revised, every firm's record silently
+ * starts claiming they accepted a document they have never seen. The version and
+ * the SHA-256 of the text as it was shown are what make this evidence instead of
+ * a log.
+ *
+ * Written only by `app.accept_legal_document`. mr_app may read it and not write
+ * it, for the same reason it cannot write `subscriptions` or `suppression_list`:
+ * a route that can insert evidence is a route that can be talked into inserting
+ * evidence.
+ */
+export const legalAcceptances = pgTable(
+  'legal_acceptances',
+  {
+    id: primaryId(),
+    orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
+    /** RESTRICT: closing an account pseudonymises the user row rather than deleting it,
+     * precisely so records like this one survive. */
+    userId: uuid('user_id').notNull(),
+    document: legalDocument('document').notNull(),
+    version: text('version').notNull(),
+    documentUrl: text('document_url').notNull(),
+    /** The fingerprint of the text shown. A version label can be edited; this cannot. */
+    documentSha256: text('document_sha256').notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [
+    index('legal_acceptances_org_idx').on(t.orgId, t.document, t.acceptedAt),
+    index('legal_acceptances_user_idx').on(t.userId, t.document),
+  ],
+);

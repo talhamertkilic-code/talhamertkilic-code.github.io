@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { SITE_URL } from '@/lib/site';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { SignedOutNotice } from '@/components/auth/SignedOutNotice';
-import { GoogleButton } from '@/components/auth/GoogleButton';
+import { SignInForm } from '@/components/auth/SignInForm';
 import { TRIAL } from '@/lib/product';
 
 /**
@@ -37,23 +37,22 @@ export default function SignInPage() {
         <Suspense fallback={null}>
           <SignedOutNotice />
         </Suspense>
-        <GoogleButton label="Google ile giriş yap" />
+        <SignInForm />
 
         <p className="border-t border-black/8 pt-5 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
-          Mevzudar’ın ayrı bir şifresi yok. Hesabınıza her zaman Google ile girersiniz; bu yüzden
-          burada sıfırlanacak bir parola da bulunmaz. Büronuzdan başka biri erişmeli ise{' '}
-          <Link href="/panel/uyeler" className="text-text-on-paper underline underline-offset-4">
-            ekip sayfasından
-          </Link>{' '}
-          davet edin.
+          Giriş için Google ya da başka bir sağlayıcı hesabı istemiyoruz; e-posta adresinizi de
+          tutmuyoruz. Büronuzdan başka biri erişmeli ise ekip sayfasından davet edin — davet edilen
+          kişi kendi giriş adını ve şifresini oluşturur.
         </p>
 
+        {/* Accepting is an act, not a side effect of arriving: the panel asks
+            for both texts before it opens, and records who accepted which
+            version. This is the pointer, not the consent. */}
         <p className="text-[12px] leading-[1.65] text-text-on-paper-muted">
-          Giriş yaparak{' '}
           <Link href="/yasal/kullanim-kosullari" className="text-text-on-paper underline underline-offset-4">
             Kullanım Koşulları
-          </Link>
-          ’nı kabul etmiş olursunuz ·{' '}
+          </Link>{' '}
+          ·{' '}
           <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-paper underline underline-offset-4">
             KVKK Aydınlatma Metni
           </Link>

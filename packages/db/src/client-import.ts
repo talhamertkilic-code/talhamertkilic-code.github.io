@@ -136,9 +136,15 @@ export async function importClients(
        where org_id = ${orgId}::uuid and email = any(${sql.param(emails)}::text[])
     `);
     const known = new Map([...existing].map((r) => [r.email, r]));
+    // The list holds fingerprints rather than addresses since 2026-09-25, so the
+    // question is asked the only way it still can be: hash each address in the
+    // file and see which hashes are on the list. `unnest` keeps it to one round
+    // trip rather than one per row.
     const suppressedRows = await tx.execute<{ email: string }>(sql`
-      select email from suppression_list
-       where org_id = ${orgId}::uuid and email = any(${sql.param(emails)}::text[])
+      select e.email
+        from unnest(${sql.param(emails)}::text[]) as e(email)
+        join suppression_list sl
+          on sl.org_id = ${orgId}::uuid and sl.email_hash = app.suppression_hash(e.email)
     `);
     const suppressed = new Set([...suppressedRows].map((r) => r.email));
 

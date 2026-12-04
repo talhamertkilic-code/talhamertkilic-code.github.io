@@ -308,8 +308,12 @@ export function Details({ snapshot, now }: { snapshot: OperationsSnapshot; now: 
             <p className="text-[13px] font-semibold text-text-on-paper">Site ve API</p>
             <ul className="mt-2 divide-y divide-black/[0.06]">
               <Row label="Durum" value={`Çalışıyor, ${ago(api.startedAt ?? null, now)} başladı`} tone="good" />
-              <Row label="Google ile giriş" value={api.googleOAuth ? 'Çalışıyor' : 'Çalışmıyor'} tone={api.googleOAuth ? 'good' : 'bad'} />
-              <Row label="Outlook / Microsoft 365" value="Yakında" />
+              <Row label="Giriş" value={api.signIn ? 'Çalışıyor' : 'Çalışmıyor'} tone={api.signIn ? 'good' : 'bad'} />
+              <Row
+                label="Büro posta kutusu bağlama"
+                value={api.clientMailbox ? 'Açık' : 'Kapalı'}
+                tone={api.clientMailbox ? 'good' : 'bad'}
+              />
               <Row label="Büro verisi ayrımı" value={api.separateAppRole ? 'Açık' : 'Kapalı'} tone={api.separateAppRole ? 'good' : 'bad'} />
               <Row label="Ortam" value={api.nodeEnv === 'production' ? 'Canlı' : 'Geliştirme'} />
             </ul>

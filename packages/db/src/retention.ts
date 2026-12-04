@@ -178,15 +178,6 @@ const SWEEPS: Record<string, Sweep> = {
       select app.purge_queue_archives(${days}, ${cap}) as n`),
   },
 
-  oauth_states: {
-    count: async (db, days) => scalar(db, sql`
-      select count(*)::int as n from oauth_states where created_at < now() - ${ageInterval(days)}`),
-    apply: async (db, days, cap) => affected(db, sql`
-      delete from oauth_states where id in (
-        select id from oauth_states where created_at < now() - ${ageInterval(days)} limit ${cap}
-      )`),
-  },
-
   //----------------------------------------------------------------------------
   // Archival: the body goes, the provenance stays.
   //----------------------------------------------------------------------------
@@ -358,6 +349,71 @@ const SWEEPS: Record<string, Sweep> = {
   },
 
   /**
+   * The record that a firm was told one of its followed laws changed.
+   *
+   * Sibling of `deadline_reminders` in every way that matters: it carries no
+   * personal data - a user id, a law number and a date - and exists only so the
+   * same amendment is not announced twice. Once the amendment is a year old, a
+   * second announcement of it is impossible anyway, because the sweep below has
+   * taken the `legislation_updates` row it would have come from.
+   */
+  watched_law_notices: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from watched_law_notices
+       where sent_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from watched_law_notices where ctid in (
+        select ctid from watched_law_notices
+         where sent_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * The model-call ledger.
+   *
+   * Added the same day as the sweep for `cron.job_run_details`, and for the
+   * lesson that table taught: a row per event with nobody deleting it becomes
+   * the largest thing in the database. At a hundred calls a day this is 36,000
+   * rows a year, and the daily totals it is kept for are in `crawl_runs` too.
+   */
+  ai_calls: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from ai_calls
+       where called_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from ai_calls where id in (
+        select id from ai_calls
+         where called_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * pg_cron's own run log, which pg_cron never trims.
+   *
+   * Measured 2026-09-26: 22,009 rows and 5,352 kB, the largest relation in a
+   * 30 MB database - the scheduler's diary outweighing every document, summary
+   * and citation the product has ever stored. Nothing in this repository reads
+   * it; see migration 20260926110000 for why the period is two weeks.
+   *
+   * `end_time` rather than `start_time`, and `is not null` with it: a row for a
+   * job still running has no end time, and deleting it would delete the record
+   * of the one run somebody might actually be watching.
+   */
+  cron_job_run_details: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from cron.job_run_details
+       where end_time is not null and end_time < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from cron.job_run_details where ctid in (
+        select ctid from cron.job_run_details
+         where end_time is not null and end_time < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
    * A firm's request to talk about Partner. Three years, like the contract it
    * may have led to. No personal data beyond what the firm chose to write.
    */
@@ -369,6 +425,162 @@ const SWEEPS: Record<string, Sweep> = {
       delete from partner_inquiries where id in (
         select id from partner_inquiries
          where created_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * Accepted legal texts, once they can no longer prove anything anyone could sue on.
+   *
+   * Until 2026-09-28 these were "never deleted", which KVKK m.4 does not allow:
+   * evidence is a purpose, and a purpose has an end. The end is the ten-year
+   * general limitation period (TBK m.146), counted from the day the acceptance
+   * stopped governing: when the same person accepted a newer version of the same
+   * text, or when their account was closed (`app.erase_user` renames the user
+   * `kapatildi-…` and stamps `updated_at`). An acceptance that is still the
+   * current one is never swept, however old - it is the contract in force.
+   */
+  legal_acceptances: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from legal_acceptances a
+       where exists (
+               select 1 from legal_acceptances n
+                where n.org_id = a.org_id and n.user_id = a.user_id and n.document = a.document
+                  and n.accepted_at > a.accepted_at
+                  and n.accepted_at < now() - ${ageInterval(days)})
+          or exists (
+               select 1 from users u
+                where u.id = a.user_id and u.username like 'kapatildi-%'
+                  and u.updated_at < now() - ${ageInterval(days)})`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from legal_acceptances where id in (
+        select a.id from legal_acceptances a
+         where exists (
+                 select 1 from legal_acceptances n
+                  where n.org_id = a.org_id and n.user_id = a.user_id and n.document = a.document
+                    and n.accepted_at > a.accepted_at
+                    and n.accepted_at < now() - ${ageInterval(days)})
+            or exists (
+                 select 1 from users u
+                  where u.id = a.user_id and u.username like 'kapatildi-%'
+                    and u.updated_at < now() - ${ageInterval(days)})
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * Delivery records, three years after the message.
+   *
+   * The ETK proof that a message went out, kept for the period the regulation
+   * names and then deleted. The items go with their delivery (the foreign key
+   * would only null them), and items that never became a delivery - cancelled
+   * before sending - age out on the same clock. Guarded by EVIDENCE_FLOOR_DAYS.
+   */
+  deliveries: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from deliveries
+       where coalesce(sent_at, created_at) < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => db.transaction(async (tx) => {
+      // Picked once: two `limit`ed subqueries without an order may pick different rows.
+      const picked = await tx.execute<{ id: string }>(sql`
+        select id from deliveries
+         where coalesce(sent_at, created_at) < now() - ${ageInterval(days)}
+         limit ${cap}`);
+      await tx.execute(sql`
+        delete from delivery_items
+         where delivery_id is null and created_at < now() - ${ageInterval(days)}`);
+      const ids = [...picked].map((row) => row.id);
+      if (ids.length === 0) return 0;
+      const list = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+      await tx.execute(sql`delete from delivery_items where delivery_id in (${list})`);
+      await tx.execute(sql`delete from deliveries where id in (${list})`);
+      return ids.length;
+    }),
+  },
+
+  /** The accountability log, three years. Guarded by EVIDENCE_FLOOR_DAYS. */
+  audit_log: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from audit_log where occurred_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from audit_log where id in (
+        select id from audit_log where occurred_at < now() - ${ageInterval(days)} limit ${cap}
+      )`),
+  },
+
+  /**
+   * Sessions that have ended - signed out, rotated, revoked or expired.
+   *
+   * Thirty days after the later of expiry and revocation. Counting from expiry
+   * matters: a revoked refresh token is kept so that its reuse is caught as
+   * theft, and until it expires it can still be presented. Until 2026-09-28 nothing deleted them while the notice promised
+   * "at most thirty days".
+   */
+  ended_sessions: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from auth_sessions
+       where greatest(expires_at, revoked_at) < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from auth_sessions where id in (
+        select id from auth_sessions
+         where greatest(expires_at, revoked_at) < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * Who has used their trial - a salted hash of the username, not the name.
+   *
+   * Kept for three years rather than for ever. A hash anybody holding the name
+   * can recompute is still pseudonymous personal data (KVKK m.3), and "for ever"
+   * is not a period. After three years somebody could take a second trial with
+   * the same username; that is the price, and a small one.
+   */
+  trial_claims: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from trial_claims where claimed_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from trial_claims where identity_hash in (
+        select identity_hash from trial_claims where claimed_at < now() - ${ageInterval(days)} limit ${cap}
+      )`),
+  },
+
+  /**
+   * A disconnected mailbox: the address, the server, the SMTP username.
+   *
+   * Revoking drops the password at once (`app.forget_revoked_mailbox_key`), but
+   * the row stayed for ever - even after the firm closed - and a mailbox address
+   * usually carries a lawyer's name. It lives as long as the delivery records
+   * that point at it (three years, ETK), then goes; the foreign key from
+   * `deliveries` nulls itself.
+   */
+  revoked_mailboxes: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from email_accounts
+       where revoked_at is not null and revoked_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from email_accounts where id in (
+        select id from email_accounts
+         where revoked_at is not null and revoked_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * KVKK applications, three years after they were answered.
+   *
+   * Long enough to show the Board the application was handled if the person
+   * complains (KVKK m.14 gives them 30/60 days, the Board may take longer), and
+   * then gone. An open application is never swept.
+   */
+  resolved_dsr_requests: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from dsr_requests
+       where resolved_at is not null and resolved_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from dsr_requests where id in (
+        select id from dsr_requests
+         where resolved_at is not null and resolved_at < now() - ${ageInterval(days)}
          limit ${cap}
       )`),
   },
@@ -501,8 +713,19 @@ const SWEEPS: Record<string, Sweep> = {
   },
 };
 
-/** Datasets the sweep must never touch, whatever the table says. */
-const NEVER_SWEEP = new Set(['deliveries', 'audit_log']);
+/**
+ * Evidence, and the shortest time it may be kept.
+ *
+ * Until 2026-09-28 these two were never swept at all, while every legal text
+ * promised three years. Keeping them for ever is not caution under KVKK m.4 and
+ * m.7 - once the purpose is spent the record has to go. What the old lock
+ * protected against was a policy row edited to "1 day", and that protection
+ * stays: whatever the table says, the code refuses to sweep these younger than
+ * three years. Three years is the ETK retention period for delivery and consent
+ * records (Ticari İletişim ve Ticari Elektronik İletiler Hakkında Yönetmelik
+ * m.12) and the accountability period the audit log has always claimed.
+ */
+const EVIDENCE_FLOOR_DAYS: Readonly<Record<string, number>> = { deliveries: 1095, audit_log: 1095 };
 
 export async function loadPolicies(db: Database): Promise<RetentionPolicy[]> {
   const rows = await db.execute<{
@@ -552,10 +775,12 @@ export async function sweepOne(
 ): Promise<SweepResult> {
   const base = { dataset: policy.dataset, action: policy.action, affected: 0, cappedOut: false };
 
-  // Two locks on the same door. The table marks these protected and the code
-  // refuses them by name, because a policy row is one UPDATE away from saying
-  // something else and these rows cannot be recreated.
-  if (policy.action === 'protected' || NEVER_SWEEP.has(policy.dataset)) {
+  // Two locks on the same door. The table can mark anything protected, and the
+  // code refuses evidence younger than its floor by name, because a policy row
+  // is one UPDATE away from saying something else and these rows cannot be
+  // recreated.
+  const floor = EVIDENCE_FLOOR_DAYS[policy.dataset];
+  if (policy.action === 'protected' || (floor !== undefined && policy.retentionDays < floor)) {
     return { ...base, action: 'protected', skipped: 'protected' };
   }
   if (!policy.enabled) return { ...base, skipped: 'disabled' };

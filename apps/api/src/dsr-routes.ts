@@ -9,7 +9,7 @@ import {
   type Database,
   type DsrType,
 } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { badRequest, parseBody, uuid } from './validation.js';
 

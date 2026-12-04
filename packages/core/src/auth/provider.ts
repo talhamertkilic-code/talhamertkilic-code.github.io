@@ -21,12 +21,43 @@ export type MembershipRole = 'owner' | 'lawyer' | 'assistant';
  */
 export interface AuthenticatedUser {
   userId: string;
-  email: string;
+  /** The name they signed in with. There is no address on file; see auth/password.ts. */
+  username: string;
   orgId: string;
   role: MembershipRole;
   /** What the firm is on, and whether it may still use it. */
   subscription: SubscriptionState;
+  /**
+   * Legal texts this person has not accepted the current version of.
+   *
+   * Carried alongside the caller for the same reason `subscription.live` is: a
+   * gate each route has to close by hand is a gate that will be open on the
+   * route somebody adds next month. `app.resolve_membership` answers it in the
+   * same round trip as the membership, and `authenticate` refuses on it once.
+   */
+  pendingLegal: readonly LegalDocument[];
 }
+
+/**
+ * The texts a person or a firm accepts, as the database enum names them.
+ *
+ * The first two are personal acknowledgements and the panel asks for them
+ * immediately after signing in; the DPA is the firm's and is asked for at the
+ * moment it first matters, which is the first client.
+ */
+export const LEGAL_DOCUMENTS = [
+  'kvkk_aydinlatma',
+  'kullanim_kosullari',
+  'veri_isleme_sozlesmesi',
+] as const;
+
+export type LegalDocument = (typeof LEGAL_DOCUMENTS)[number];
+
+/** The two that stand between signing in and using the panel. */
+export const PANEL_LEGAL_DOCUMENTS: readonly LegalDocument[] = [
+  'kvkk_aydinlatma',
+  'kullanim_kosullari',
+];
 
 /**
  * The firm's standing with us, as one answer.
@@ -46,9 +77,9 @@ export interface SubscriptionState {
 
 /** The claims we are prepared to believe from a token, before any lookup. */
 export interface VerifiedToken {
-  /** Provider subject claim; maps to `users.auth_subject`. */
+  /** The `sub` claim, which is `users.id`: we issue these, so it names the row. */
   subject: string;
-  email: string;
+  username: string;
   expiresAt: Date;
 }
 
@@ -77,7 +108,7 @@ export class AuthError extends AppError {
       | 'expired'
       | 'wrong_audience'
       | 'no_membership'
-      | 'no_email',
+      | 'no_username',
   ) {
     super('Kimlik doğrulanamadı.');
   }
@@ -109,6 +140,31 @@ export class SubscriptionRequiredError extends AppError {
     readonly state: SubscriptionState,
     message = 'Deneme süreniz sona erdi. Devam etmek için abonelik başlatmanız gerekiyor; ' +
       'büronuzun verileri duruyor ve abonelik başlattığınızda kaldığınız yerden devam edersiniz.',
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Raised when the caller has not accepted a text they have to accept.
+ *
+ * Its own error, like `SubscriptionRequiredError`, because the answer is
+ * different in kind again: nothing is wrong with who they are and nothing is
+ * expired - there is a document in front of them. The panel needs to tell the
+ * three apart to show the right screen, so the wire tells them apart: 401, 402
+ * and 451.
+ *
+ * 451 rather than 403. The status exists for "unavailable for legal reasons",
+ * and that is exactly the state: the request is refused because the law requires
+ * something first, not because the caller lacks a permission.
+ */
+export class LegalAcceptanceRequiredError extends AppError {
+  readonly code = 'LEGAL_ACCEPTANCE_REQUIRED';
+  override readonly expose = true;
+
+  constructor(
+    readonly pending: readonly LegalDocument[],
+    message = 'Devam etmeden önce onaylamanız gereken metinler var.',
   ) {
     super(message);
   }

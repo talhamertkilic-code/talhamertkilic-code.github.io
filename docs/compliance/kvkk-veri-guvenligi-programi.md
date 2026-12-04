@@ -48,10 +48,10 @@ Neyi koruduğumuzu bilmeden koruyamayız. Saldırgan gözüyle sıralama:
 
 | Sıra | Varlık | Neden kritik | Nerede |
 |---|---|---|---|
-| **1** | **OAuth refresh token'ları** | Çalınırsa saldırgan **hukuk bürosunun adresinden e-posta gönderir**. Müvekkillere sahte "acil ödeme" talimatı gidebilir. Bu veri ihlalinden beter — kimlik ele geçirmedir. | `oauth_connections` |
+| **1** | **Büroların posta kutusu şifreleri** | Çalınırsa saldırgan **hukuk bürosunun adresinden e-posta gönderir**. Müvekkillere sahte "acil ödeme" talimatı gidebilir. Bu veri ihlalinden beter — kimlik ele geçirmedir. 2026-09-25'e kadar bu varlık OAuth yenileme belirteciydi; SMTP'ye geçişle şifreye dönüştü, risk aynı kaldı. | `email_accounts.smtp_password_ciphertext` (AES-256-GCM, AAD = org id; anahtar ortam değişkeninde, mr_app okuyamaz) |
 | **2** | Müvekkil e-posta adresleri + segment | Kimin hangi büronun müvekkili olduğu bilgisi. Segment (`yatırımcı`) tek başına ticari istihbarattır. | `recipients` |
 | 3 | Gönderim logları | Kime ne zaman ne konuda yazıldığı → müvekkil ilişkisi haritası | `deliveries` |
-| 4 | Kullanıcı hesapları | Panele erişim | `users`, `memberships` |
+| 4 | Kullanıcı hesapları | Panele erişim. 2026-09-25'ten beri yalnızca giriş adı ve scrypt özetleri; e-posta adresi tutulmuyor, dolayısıyla çalınacak bir kimlik listesi de yok | `users`, `auth_sessions`, `memberships` |
 | 5 | Taslak içerikleri | Hukukçunun düzenlemeleri; ticari sır değil ama gizli | `drafts` |
 
 > Mevzuat metinleri ve özetler kamuya açıktır, kişisel veri değildir. Sistemin en büyük
@@ -86,7 +86,7 @@ gösterilmediğini" tespit etti. Yani **yazılı bir risk analizinin varlığı*
 |---|---|---|---|
 | 1.2.1 | **Kişisel Veri Envanteri (ROPA):** hangi veri, hangi amaçla, hangi hukuki sebeple, ne kadar süre, kime aktarılıyor | `veri-envanteri.md` | Çeyreklik |
 | 1.2.2 | **Risk kaydı:** her varlık için tehdit, olasılık, etki, tedbir, artık risk | `risk-kaydi.md` | Çeyreklik |
-| 1.2.3 | OAuth token'ları için **ayrı ve derin risk analizi** — en yüksek etkili varlık (§0.3) | Risk kaydında ayrı bölüm | Çeyreklik |
+| 1.2.3 | Büroların posta kutusu şifreleri için **ayrı ve derin risk analizi** — en yüksek etkili varlık (§0.3) | Risk kaydında ayrı bölüm | Çeyreklik |
 | 1.2.4 | Her yeni özellik için **hızlı DPIA:** yeni kişisel veri var mı, yeni aktarım var mı, saklama süresi tanımlı mı | PR şablonundaki uyum listesi | Her özellik |
 | 1.2.5 | Yıllık kapsamlı gözden geçirme ve üst yönetim onayı | İmzalı rapor | Yıllık |
 

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Logo } from '@/components/ui/Logo';
+import { HomeLink } from './HomeLink';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { COMPANY } from '@/lib/company';
 import { CONTACT } from '@/lib/product';
@@ -39,9 +40,9 @@ export function SiteFooter({ copy, locale }: { copy: SiteCopy; locale: Locale })
       <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
         <div className="flex flex-col gap-12 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-[34ch]">
-            <Link href={home} aria-label={copy.nav.home} className="inline-block">
+            <HomeLink href={home} ariaLabel={copy.nav.home} className="inline-block">
               <Logo className="h-[24px] w-auto" />
-            </Link>
+            </HomeLink>
             <p className="mt-5 text-[13.5px] leading-[1.7] text-text-on-ink-muted">
               {copy.footer.tagline}
             </p>

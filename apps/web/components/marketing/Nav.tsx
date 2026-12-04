@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Logo } from '@/components/ui/Logo';
+import { HomeLink } from '@/components/site/HomeLink';
 import { LocaleSwitch } from './LocaleSwitch';
 import { localePath, type Locale } from '@/lib/i18n';
 
@@ -19,6 +20,7 @@ export interface NavText {
   openMenu: string;
   links: readonly { id: string; label: string }[];
   signIn: string;
+  signUp: string;
   ctaShort: string;
   ctaLong: string;
   language: string;
@@ -60,9 +62,9 @@ export function Nav({
       }`}
     >
       <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between gap-6 px-5 sm:px-8">
-        <Link href={home} className="group flex shrink-0 items-center" aria-label={text.home}>
+        <HomeLink href={home} className="group flex shrink-0 items-center" ariaLabel={text.home}>
           <Logo priority className="h-[26px] w-auto transition-opacity duration-300 group-hover:opacity-85" />
-        </Link>
+        </HomeLink>
 
         <nav className="hidden items-center gap-1 lg:flex" aria-label={text.menu}>
           {links.map((link) => (
@@ -86,9 +88,18 @@ export function Nav({
           </Link>
           {/* Two labels, one button. At 390px the full sentence wraps onto a
               second line and pushes the logo into the burger; the short form
-              keeps the bar one line tall without losing the offer. */}
+              keeps the bar one line tall without losing the offer.
+
+              It goes to signup, not to the pricing section. It used to scroll to
+              #fiyat so nobody signed up without first seeing what they were
+              trying - but the header then offered only "Giris", the signup page
+              was two scrolls and a click away inside a price card, and the first
+              person to look for it concluded there was no way to register at
+              all. The requirement it protected still holds and /kayit meets it:
+              that page names the package above the form and the form asks again
+              after. "Fiyatlandirma" is still in the nav links beside it. */}
           <Link
-            href={`${home}#fiyat`}
+            href="/kayit"
             className="glass-sweep group relative whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-ink-900 transition-transform duration-300 hover:-translate-y-0.5 sm:px-5 sm:text-[13.5px]"
           >
             <span className="relative z-10 sm:hidden">{text.ctaShort}</span>
@@ -140,6 +151,16 @@ export function Nav({
             className="py-3.5 text-[15px]"
           >
             {text.signIn}
+          </Link>
+          {/* Both doors, named, in the menu that is the whole navigation on a
+              phone. The button above the sheet reads as an offer; this reads as
+              a door, and somebody looking for one wants the word. */}
+          <Link
+            href="/kayit"
+            onClick={() => setOpen(false)}
+            className="py-3.5 text-[15px]"
+          >
+            {text.signUp}
           </Link>
           {translated && (
             <LocaleSwitch label={text.language} variant="sheet" onNavigate={() => setOpen(false)} />

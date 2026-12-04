@@ -393,7 +393,13 @@ describe('a list that stops working', () => {
     expect(state.resolved).toEqual(
       expect.arrayContaining([`${draftsKey}:empty_parse`, `${draftsKey}:forbidden`, `kurum#${LIST_URL}:empty_parse`]),
     );
-    expect(state.resolved?.every((key) => key.startsWith('kurum#'))).toBe(true);
+    // The claim is that reading one list does not close another list's alarms.
+    // The spend alarm is not a list's and is closed by every recorded model call
+    // that leaves the budget under the warning line (`noteSpend`), so it is named
+    // rather than swept into the same assertion.
+    const listAlerts = (state.resolved ?? []).filter((key) => !key.startsWith('ai:spend:'));
+    expect(listAlerts.every((key) => key.startsWith('kurum#'))).toBe(true);
+    expect(listAlerts.length).toBeGreaterThan(0);
   });
 });
 

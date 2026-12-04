@@ -75,7 +75,7 @@ async function firm(tx: Database, tag: string): Promise<Firm> {
     select ${orgId}::uuid, id, 'active', now() + interval '30 days' from plans where key = 'buro'
   `);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (auth_subject, email) values (${`watch-${tag}`}, ${`${tag}@probe.test`}) returning id
+    insert into users (username, password_hash) values ('u' || substr(md5(${`watch-${tag}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const userId = String(user[0]?.id);
   await tx.execute(sql`

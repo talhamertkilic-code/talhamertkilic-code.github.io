@@ -7,13 +7,19 @@
  * mail goes out from the firm's own mailbox, so a reader who cannot find the way
  * out uses the spam button, and that lands on the firm's domain rather than ours.
  *
+ * Since 2026-09-25 confirming it does more than stop the mail: it erases the
+ * reader's record at the firm (`app.honour_unsubscribe`). That is why the
+ * confirmation page says so before the button rather than after it - a link
+ * that quietly deleted somebody's data would be the wrong kind of surprise, and
+ * the KVKK transparency duty is not discharged by a link labelled "stop".
+ *
  * Written as a pure-ish function over a method, a token and a body so it can be
  * tested without standing up a server. The HTTP plumbing is in server.ts.
  */
 
 export interface UnsubscribeDeps {
   /** Injected rather than imported, so tests need no database. */
-  honour: (token: string) => Promise<{ found: boolean }>;
+  honour: (token: string) => Promise<{ found: boolean; erased: boolean }>;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -45,10 +51,16 @@ function confirmationPage(): HttpResponse {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Abonelik sonlandırıldı</title></head>
 <body style="${PAGE_STYLE}">
-<h1 style="font-size:20px">Abonelik sonlandırıldı</h1>
-<p>Bu adrese artık mevzuat bülteni gönderilmeyecek.</p>
-<p style="color:#666;font-size:14px">İşlem hemen geçerlidir. Yanlışlıkla
-çıktıysanız, sizi bilgilendiren hukuk bürosuyla iletişime geçebilirsiniz.</p>
+<h1 style="font-size:20px">Abonelik sonlandırıldı ve kaydınız silindi</h1>
+<p>Bu adrese artık mevzuat bülteni gönderilmeyecek ve e-posta adresiniz
+büronun listesinden silindi.</p>
+<p style="color:#666;font-size:14px">İşlem hemen geçerlidir ve geri alınamaz.
+Adresinizin geri çevrilemez bir özeti, aynı adresin yeniden eklenip size
+yazılmasını engellemek için saklanır; bu özet adresinizi içermez. Gönderilmiş
+iletilerin kaydı, 6563 sayılı Kanun'un ispat yükü nedeniyle 3 yıl saklanır ve
+içinde adınız ya da adresiniz bulunmaz.</p>
+<p style="color:#666;font-size:14px">Yeniden bilgilendirme almak isterseniz
+sizi bilgilendiren hukuk bürosuyla iletişime geçin; yeni bir onay gerekir.</p>
 </body></html>`,
   };
 }
@@ -72,6 +84,8 @@ function confirmForm(token: string): HttpResponse {
 <body style="${PAGE_STYLE}">
 <h1 style="font-size:20px">Aboneliği sonlandır</h1>
 <p>Mevzuat bültenlerini almayı bırakmak istediğinizi onaylıyor musunuz?</p>
+<p style="color:#666;font-size:14px">Onayladığınızda e-posta adresiniz büronun
+listesinden <strong>silinir</strong>. Bu işlem geri alınamaz.</p>
 <form method="post" action="/abonelik/${safeToken}">
   <button type="submit" style="font-size:16px;padding:10px 18px;border:0;border-radius:6px;
     background:#1a1a1a;color:#fff;cursor:pointer">Evet, aboneliği sonlandır</button>
@@ -112,8 +126,9 @@ export function createUnsubscribeHandler(deps: UnsubscribeDeps) {
 
     const result = await deps.honour(token);
     // The token is not logged: it is a bearer credential for one person's
-    // subscription, and a log line is a copy of it.
-    log({ event: 'unsubscribe', found: result.found });
+    // subscription, and a log line is a copy of it. `erased` is, because a
+    // found token that did not erase is the one outcome worth looking into.
+    log({ event: 'unsubscribe', found: result.found, erased: result.erased });
 
     return confirmationPage();
   };

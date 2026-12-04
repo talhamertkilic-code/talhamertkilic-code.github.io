@@ -3,26 +3,63 @@ import { buildMimeMessage, type OutboundEmail } from './message.js';
 import { EmailSendError, type EmailSender, type SendResult } from './sender.js';
 
 /**
- * Our own outbound mail, over SMTP.
+ * Everything this system sends, over SMTP.
  *
- * Distinct from the Gmail sender in what it is for. That one sends *client*
- * email from the firm's own mailbox, because a regulatory alert from
- * `avukat@buro.av.tr` is advice from their lawyer. This one sends *our* mail to
- * the firm - "three drafts are waiting" - and must come from us.
+ * Two callers, and the distinction is worth keeping in mind because the
+ * credentials come from different places and must never be confused.
+ *
+ *   Our own mail to the firm - "three drafts are waiting" - leaves *our*
+ *   mailbox, and the connection string is in the environment (`SMTP_URL`).
+ *
+ *   The firm's mail to its clients leaves *the firm's* mailbox, and the
+ *   connection is in `email_accounts`, with the password sealed against the org
+ *   id. A regulatory alert from `avukat@buro.av.tr` is advice from their lawyer;
+ *   the same text from a SaaS domain is marketing.
  *
  * SMTP rather than a provider's HTTP API, and the reason is KVKK rather than
  * taste: personal data has to be able to move to Turkey (CLAUDE.md,
  * portability), and SMTP is the one interface every provider speaks, including
- * a Turkish one. Changing provider becomes a connection string rather than a
- * rewrite, and the sub-processor inventory the compliance programme requires
- * (§3.6) has one entry to update instead of a dependency to replace.
+ * a Turkish one. It is also the only one a firm hosting its own mail can offer,
+ * which is what replaced the Gmail and Microsoft Graph adapters on 2026-09-25.
  */
 
+/**
+ * A mailbox, as the panel collects it and the database stores it.
+ *
+ * Matches the columns on `email_accounts`, so the worker can hand a row straight
+ * to `createSmtpSender` with the password already unsealed.
+ */
+export interface SmtpSettings {
+  host: string;
+  port: number;
+  /** `tls` = implicit TLS (465); `starttls` = upgraded before AUTH (587). */
+  security: SmtpSecurity;
+  username: string;
+  password: string;
+  /**
+   * Connect even though the server's certificate cannot be verified.
+   *
+   * For the firm that runs its own mail, which on Turkish shared hosting very
+   * often means a box presenting the *provider's* certificate rather than the
+   * firm's own. The connection stays encrypted; what is given up is the proof
+   * that the server is the one named, which matters to somebody who can already
+   * intercept traffic between our host and theirs.
+   *
+   * Never set by default and never offered until a verification has actually
+   * failed on a certificate (see `isCertificateProblem`).
+   */
+  allowInvalidCert?: boolean;
+}
+
+export type SmtpSecurity = 'tls' | 'starttls';
+
 export interface SmtpOptions {
-  /** `smtps://user:pass@host:465`. Held in the environment, never in the database. */
-  url: string;
-  /** The address the firm sees. Must be on a domain we control and have SPF/DKIM for. */
-  from: { address: string; name: string };
+  /** `smtps://user:pass@host:465`. Our own mail; held in the environment. */
+  url?: string;
+  /** The firm's mailbox, unsealed. Exactly one of `url` and `settings` is given. */
+  settings?: SmtpSettings;
+  /** The address the recipient sees. For the firm's mail, the firm's own address. */
+  from: { address: string; name?: string | undefined };
   /** Injected in tests so nothing here opens a socket. */
   transport?: Pick<Transporter, 'sendMail'>;
   now?: () => Date;
@@ -33,22 +70,28 @@ export interface SmtpOptions {
  * setup command verifies the login before sending anything, and a one-off
  * process must close the pool or it never exits.
  */
-export function createSmtpTransport(url: string): Transporter {
-  return nodemailer.createTransport(transportOptions(url));
+export function createSmtpTransport(connection: string | SmtpSettings): Transporter {
+  return nodemailer.createTransport(transportOptions(connection));
 }
 
 export function createSmtpSender(options: SmtpOptions): EmailSender {
-  const transport = options.transport ?? createSmtpTransport(options.url);
+  const connection = options.url ?? options.settings;
+  if (!options.transport && !connection) {
+    throw new Error('createSmtpSender needs a url or settings');
+  }
+  const transport = options.transport ?? createSmtpTransport(connection as string | SmtpSettings);
 
   const now = options.now ?? (() => new Date());
 
   return {
-    provider: 'gmail', // The transport, not the mailbox. See EmailProvider.
     async send(email: OutboundEmail): Promise<SendResult> {
       // The same MIME builder the client digest uses, so the header encoding
       // that keeps Turkish subject lines readable - and the injection guard that
       // keeps a newline from becoming a Bcc - apply here too.
-      const raw = buildMimeMessage({ ...email, from: options.from }, { now: now() });
+      const raw = buildMimeMessage(
+        { ...email, from: { address: options.from.address, ...(options.from.name ? { name: options.from.name } : {}) } },
+        { now: now() },
+      );
 
       // Nodemailer does not read the headers of a raw message: left to itself it
       // invents a Message-ID for its reply that appears nowhere in the message
@@ -83,22 +126,27 @@ export function createSmtpSender(options: SmtpOptions): EmailSender {
 }
 
 /**
- * The connection string, spelled out.
+ * The connection, spelled out.
  *
  * `createTransport(url, options)` reads its second argument as message defaults
  * rather than transport settings, so the timeouts below have to be set in the
  * object form - and a transport with no timeouts is one a hung SMTP conversation
  * holds for as long as the operating system allows.
  *
+ * Takes either form because the two callers store the connection differently:
+ * ours is a URL in the environment, the firm's is five columns in a row. Both
+ * end at the same object, so there is one place where TLS is decided.
+ *
  * Exported so a deployment can be checked without opening a socket: a wrong
  * port or a missing `smtps:` is the sort of thing that only shows up as mail
  * silently not arriving.
  */
-export function transportOptions(url: string): {
+export function transportOptions(connection: string | SmtpSettings): {
   host: string;
   port: number;
   secure: boolean;
   requireTLS: boolean;
+  tls?: { rejectUnauthorized: boolean };
   auth?: { user: string; pass: string };
   connectionTimeout: number;
   greetingTimeout: number;
@@ -106,26 +154,24 @@ export function transportOptions(url: string): {
   pool: boolean;
   maxConnections: number;
 } {
-  const parsed = new URL(url);
-  const secure = parsed.protocol === 'smtps:';
+  const parsed = typeof connection === 'string' ? fromUrl(connection) : connection;
+  const secure = parsed.security === 'tls';
 
   return {
-    host: parsed.hostname,
-    // 465 is implicit TLS, 587 is STARTTLS. Guessing wrong means either a
-    // handshake that never completes or credentials sent in the clear.
-    port: Number(parsed.port) || (secure ? 465 : 587),
+    host: parsed.host,
+    port: parsed.port,
     secure,
     // STARTTLS is otherwise opportunistic: a server - or anything between us
     // and it - that simply does not offer it gets the login in the clear. Only
     // a server on this machine (a test's) is spared.
-    requireTLS: !secure && !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname),
+    requireTLS: !secure && !LOCAL_HOSTS.includes(parsed.host),
+    // Encryption either way; verification only when the firm has not said
+    // otherwise. `rejectUnauthorized` is the whole of that distinction, and it
+    // is set from a column rather than from an environment variable so that one
+    // firm's decision cannot become everybody's.
+    ...(parsed.allowInvalidCert ? { tls: { rejectUnauthorized: false } } : {}),
     ...(parsed.username
-      ? {
-          auth: {
-            user: decodeURIComponent(parsed.username),
-            pass: decodeURIComponent(parsed.password),
-          },
-        }
+      ? { auth: { user: parsed.username, pass: parsed.password } }
       : {}),
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
@@ -135,6 +181,62 @@ export function transportOptions(url: string): {
     pool: true,
     maxConnections: 2,
   };
+}
+
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]', '::1'];
+
+/**
+ * `smtps://user:pass@host:465` as settings.
+ *
+ * 465 is implicit TLS, 587 is STARTTLS. Guessing wrong means either a handshake
+ * that never completes or credentials sent in the clear, so the scheme decides
+ * and the port only supplies a default.
+ */
+function fromUrl(url: string): SmtpSettings {
+  const parsed = new URL(url);
+  const secure = parsed.protocol === 'smtps:';
+  return {
+    host: parsed.hostname,
+    port: Number(parsed.port) || (secure ? 465 : 587),
+    security: secure ? 'tls' : 'starttls',
+    username: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+  };
+}
+
+/**
+ * Open the connection, log in, and hang up without sending anything.
+ *
+ * What the panel's "test the connection" button calls, and what the mailbox
+ * route calls before it stores anything. A mailbox saved without this check is
+ * one whose first failure arrives hours later, in the worker, after a lawyer has
+ * approved a letter - and at that point the firm has no idea which of the five
+ * fields is wrong.
+ *
+ * `verify` performs EHLO and AUTH and stops there: nothing is delivered, and no
+ * message the firm did not ask for exists anywhere.
+ */
+export async function verifySmtpConnection(
+  connection: string | SmtpSettings,
+): Promise<{ ok: true } | { ok: false; problemTr: string; certificate: boolean }> {
+  const transport = createSmtpTransport(connection);
+  try {
+    await transport.verify();
+    return { ok: true };
+  } catch (error) {
+    // `certificate` is what lets the panel offer the one checkbox that unlocks
+    // a firm's own server - and offer it only here, after a real failure, never
+    // as a setting somebody can tick in advance.
+    return {
+      ok: false,
+      problemTr: describeSmtpFailure(error),
+      certificate: isCertificateProblem(error),
+    };
+  } finally {
+    // A pooled transport keeps the process alive until it is closed, and this
+    // one exists for a single round trip.
+    transport.close();
+  }
 }
 
 /**
@@ -153,6 +255,23 @@ function isRetryable(error: unknown): boolean {
   return ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ESOCKET', 'EDNS'].includes(name);
 }
 
+/**
+ * Whether the connection failed on the certificate rather than on anything else.
+ *
+ * The two shapes that matter are a chain Node cannot build (`self-signed`,
+ * `UNABLE_TO_VERIFY_LEAF_SIGNATURE`) and a name that does not match the one we
+ * asked for - which is the ordinary case on shared hosting, where
+ * `mail.buro.av.tr` is answered by `srv42.hostingfirmasi.com`.
+ */
+export function isCertificateProblem(error: unknown): boolean {
+  const code = (error as { code?: string })?.code ?? '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    /^(DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_TLS_CERT_ALTNAME_INVALID|CERT_HAS_EXPIRED)$/.test(code) ||
+    /certificate|altnames|self.signed|UNABLE_TO_VERIFY/i.test(message)
+  );
+}
+
 /** Bad credentials need a person, not another attempt. */
 function isAuthFailure(error: unknown): boolean {
   const code = (error as { responseCode?: number })?.responseCode;
@@ -160,48 +279,99 @@ function isAuthFailure(error: unknown): boolean {
 }
 
 /**
- * What is wrong with a connection string before any socket is opened.
+ * What is wrong with a mailbox before any socket is opened.
  *
- * Every one of these is a setting that does not fail loudly: the wrong port
- * hangs until the timeout, a From the account does not own is quietly rewritten
- * by Gmail, and a link to localhost reaches the lawyer as a dead link.
+ * Every one of these is a setting that does not fail loudly. The wrong port
+ * hangs until the timeout; a From the account does not own is quietly rewritten
+ * by Gmail, so the firm's client receives a letter from a stranger's address and
+ * nobody sees an error at all. Warnings rather than refusals: a firm's own
+ * server may legitimately do any of it, and refusing to save a connection we
+ * merely disapprove of would be us guessing about their infrastructure.
+ */
+export function mailboxWarnings(input: {
+  settings: SmtpSettings;
+  /** The address the recipient will see. Usually, but not always, the login. */
+  fromAddress: string;
+  /**
+   * Where the reader will go to fix it.
+   *
+   * `form` is the panel, where encryption is a radio button; `url` is a `.env`
+   * file, where it is the scheme. Telling somebody editing `SMTP_URL` to
+   * "choose TLS (465)" names a control they are not looking at.
+   */
+  wording?: 'form' | 'url';
+}): string[] {
+  const warnings: string[] = [];
+  const { settings } = input;
+  const host = settings.host.toLowerCase();
+  const user = settings.username;
+  const asUrl = input.wording === 'url';
+
+  if (settings.port === 465 && settings.security !== 'tls') {
+    warnings.push(
+      asUrl
+        ? 'Port 465 doğrudan TLS ister: adres smtp:// değil smtps:// ile başlamalı.'
+        : 'Port 465 doğrudan TLS ister: şifreleme türünü "TLS (465)" seçin.',
+    );
+  }
+  if (settings.port === 587 && settings.security !== 'starttls') {
+    warnings.push(
+      asUrl
+        ? 'Port 587 STARTTLS kullanır: adres smtps:// değil smtp:// ile başlamalı.'
+        : 'Port 587 STARTTLS kullanır: şifreleme türünü "STARTTLS (587)" seçin.',
+    );
+  }
+  if (/\s/.test(settings.password)) {
+    warnings.push(
+      'Şifrede boşluk var. Google ve Microsoft uygulama şifrelerini dörtlü gruplar hâlinde ' +
+        'gösterir; boşlukları silip yazın.',
+    );
+  }
+
+  const gmail = /(^|\.)gmail\.com$/.test(host) || /(^|\.)googlemail\.com$/.test(host);
+  const microsoft = /(^|\.)office365\.com$/.test(host) || /(^|\.)outlook\.com$/.test(host);
+
+  if (
+    (gmail || microsoft) &&
+    host !== 'smtp-relay.gmail.com' &&
+    user &&
+    user.toLowerCase() !== input.fromAddress.toLowerCase()
+  ) {
+    warnings.push(
+      `Gönderen (${input.fromAddress}) oturum açan hesaptan (${user}) farklı. ` +
+        (gmail
+          ? 'Gmail, hesapta "farklı adresten gönder" olarak tanımlı değilse gönderen adresini ' +
+            'sessizce oturum açan hesapla değiştirir.'
+          : 'Microsoft 365, posta kutusunda "Farklı gönder" (Send As) yetkisi verilmemişse iletiyi reddeder.'),
+    );
+  }
+
+  return warnings;
+}
+
+/**
+ * The same, for our own notification connection string.
+ *
+ * One extra check that only applies to us: the links in a notification point at
+ * `PUBLIC_BASE_URL`, and a localhost one reaches the lawyer as a dead link.
  */
 export function smtpSettingsWarnings(input: {
   url: string;
   fromAddress: string;
   publicBaseUrl: string;
 }): string[] {
-  const warnings: string[] = [];
-  let parsed: URL;
+  let settings: SmtpSettings;
   try {
-    parsed = new URL(input.url);
+    const parsed = new URL(input.url);
+    if (parsed.protocol !== 'smtp:' && parsed.protocol !== 'smtps:') {
+      return [`SMTP_URL "${parsed.protocol}//" ile başlıyor; smtps:// (465) ya da smtp:// (587) olmalı.`];
+    }
+    settings = fromUrl(input.url);
   } catch {
     return ['SMTP_URL okunamadı. Biçim: smtps://kullanici:sifre@sunucu:465'];
   }
 
-  if (parsed.protocol !== 'smtp:' && parsed.protocol !== 'smtps:') {
-    warnings.push(`SMTP_URL "${parsed.protocol}//" ile başlıyor; smtps:// (465) ya da smtp:// (587) olmalı.`);
-  }
-  const options = transportOptions(input.url);
-  if (options.port === 465 && !options.secure) {
-    warnings.push('Port 465 doğrudan TLS ister: adres smtp:// değil smtps:// ile başlamalı.');
-  }
-  if (options.port === 587 && options.secure) {
-    warnings.push('Port 587 STARTTLS kullanır: adres smtps:// değil smtp:// ile başlamalı.');
-  }
-
-  const user = options.auth?.user ?? '';
-  if (/\s/.test(options.auth?.pass ?? '')) {
-    warnings.push('Şifrede boşluk var. Google uygulama şifresini dörtlü gruplar hâlinde gösterir; boşlukları silip yazın.');
-  }
-
-  const gmail = /(^|\.)gmail\.com$/i.test(options.host) || /(^|\.)googlemail\.com$/i.test(options.host);
-  if (gmail && options.host !== 'smtp-relay.gmail.com' && user && user.toLowerCase() !== input.fromAddress.toLowerCase()) {
-    warnings.push(
-      `Gönderen (${input.fromAddress}) oturum açan hesaptan (${user}) farklı. Gmail, hesapta "farklı adresten gönder" ` +
-        'olarak tanımlı değilse gönderen adresini sessizce oturum açan hesapla değiştirir.',
-    );
-  }
+  const warnings = mailboxWarnings({ settings, fromAddress: input.fromAddress, wording: 'url' });
 
   try {
     const base = new URL(input.publicBaseUrl);
@@ -249,8 +419,13 @@ export function describeSmtpFailure(error: unknown): string {
   if (/wrong version number|ssl3_get_record|unknown protocol/i.test(message)) {
     return 'Şifreleme türü porta uymuyor: 465 için smtps://, 587 için smtp:// kullanın.';
   }
-  if (/certificate|self.signed|UNABLE_TO_VERIFY/i.test(message)) {
-    return 'Sunucunun TLS sertifikası doğrulanamadı. Komut --use-system-ca ile çalıştırılmalı; sorun sürerse sağlayıcıya bakın.';
+  if (isCertificateProblem(error)) {
+    return (
+      'Sunucunun TLS sertifikası doğrulanamadı. Kendi sunucunuzu ya da paylaşımlı hosting ' +
+      'kullanıyorsanız bu beklenen bir durumdur: sunucu çoğu zaman hosting firmasının adına ' +
+      'düzenlenmiş bir sertifika sunar. Bağlantı yine şifrelidir; doğrulanamayan tek şey ' +
+      'karşı tarafın kimliğidir. Devam etmek isterseniz aşağıdaki kutuyu işaretleyin.'
+    );
   }
   if (typeof responseCode === 'number' && responseCode >= 500) {
     return `Sunucu iletiyi kalıcı olarak reddetti (${responseCode}). Ayrıntı: ${message}`;

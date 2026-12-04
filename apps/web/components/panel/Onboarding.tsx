@@ -37,7 +37,7 @@ export function Onboarding() {
     {
       key: 'buro',
       title: 'Büronuz açıldı',
-      body: 'Google hesabınızla girdiniz; ayrı bir şifre yok. Bu haftanın yayınları ve süresi dolmamış her yükümlülük kutunuzda; yenileri yayımlandıkça gelir.',
+      body: 'Giriş adınız ve şifreniz Mevzudar’ın kendi hesabıdır. Bu haftanın yayınları ve süresi dolmamış her yükümlülük kutunuzda; yenileri yayımlandıkça gelir.',
       done: true,
     },
     {
@@ -55,7 +55,7 @@ export function Onboarding() {
     {
       key: 'mailbox',
       title: 'Posta kutunu bağla',
-      body: 'Gmail (Outlook / Microsoft 365 yakında); yalnızca gönderme izni. Posta kutunuzu okuyamayız; iletiler büronuzun adresinden çıkar.',
+      body: 'Sağlayıcınızın SMTP ayarları — Gmail, Microsoft 365, Yandex ya da kendi sunucunuz. Gelen kutunuz okunamaz: SMTP’nin okuma komutu yoktur. İletiler büronuzun adresinden çıkar.',
       done: panel.mailbox !== null,
       locked: !delivers,
       action: delivers

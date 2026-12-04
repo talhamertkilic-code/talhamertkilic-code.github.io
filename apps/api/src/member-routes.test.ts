@@ -1,6 +1,5 @@
-import { SignJWT } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSupabaseAuthProvider } from '@mr/core';
+import { createPasswordAuthProvider, issueAccessToken } from '@mr/core';
 import type { Database } from '@mr/db';
 import {
   deleteMember,
@@ -33,6 +32,8 @@ async function stubs(): Promise<Record<string, Mock>> {
   return (await import('@mr/db')) as unknown as Record<string, Mock>;
 }
 
+/** The `sub` claim is `users.id` now, so it has to look like one. */
+const SUBJECT = '33333333-3333-4333-8333-333333333333';
 const secret = 'a-long-enough-secret-for-the-member-route-tests';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const TARGET = '22222222-2222-4222-8222-222222222222';
@@ -41,25 +42,23 @@ function deps(over: Partial<MemberDeps> = {}): MemberDeps {
   return {
     db: {} as Database,
     acceptDb: {} as Database,
-    auth: createSupabaseAuthProvider({ jwtSecret: secret }),
+    auth: createPasswordAuthProvider({ secret }),
     publicBaseUrl: 'https://mevzudar.com',
     contact: { email: 'infomevzudar@gmail.com', instagram: 'https://www.instagram.com/infomevzudar/' },
     ...over,
   };
 }
 
-async function bearer(email = 'sahip@buro.av.tr'): Promise<string> {
-  const token = await new SignJWT({ email })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('sub-owner')
-    .setAudience('authenticated')
-    .setExpirationTime('1h')
-    .sign(new TextEncoder().encode(secret));
+async function bearer(username = 'sahip'): Promise<string> {
+  const { token } = await issueAccessToken(
+    { userId: SUBJECT, username },
+    { secret },
+  );
   return `Bearer ${token}`;
 }
 
-const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, email: 'sahip@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
-const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
+const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, username: 'sahip', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
+const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
 
 /** A wrapped driver error, as drizzle actually delivers a trigger's refusal. */
 function wrapped(message: string): Error {
@@ -246,20 +245,25 @@ describe('accepting an invitation', () => {
   });
 
   /**
-   * The binding that makes a leaked link worthless. A link gets forwarded and
-   * pasted into group chats; without this, holding one would be enough to join a
-   * law firm that handles client files.
+   * What is left of the binding, now that there is no address to bind to.
+   *
+   * The link used to be worthless without the mailbox it was sent to. Since
+   * 2026-09-25 the invitee has no address on file, so what stands in its place
+   * is that redeeming a link requires an account of one's own: the token names
+   * nobody, and `app.accept_invitation` refuses a user id that does not exist.
+   * The link is still single-use, still expires in seven days, and can still be
+   * withdrawn from the panel.
    */
-  it('refuses a link issued for a different address', async () => {
+  it('refuses a link redeemed by nobody', async () => {
     const s = await stubs();
-    s.acceptInvitation!.mockRejectedValue(new Error('invitation is for another address'));
+    s.acceptInvitation!.mockRejectedValue(new Error('unknown user'));
 
     const response = await postAcceptInvitation(deps(), await bearer(), {
       davetKodu: 'd'.repeat(43),
     });
 
-    expect(response.status).toBe(403);
-    expect(JSON.parse(response.body as string).error).toContain('başka bir e-posta');
+    expect(response.status).toBe(401);
+    expect(JSON.parse(response.body as string).error).toContain('hesap');
   });
 
   it('tells the holder of an expired link what to do about it', async () => {

@@ -50,7 +50,7 @@ export function GET(): Response {
     '- Her değişikliği sekiz ayrı özet stilinde yazar; her alıntı kaynak metinle otomatik karşılaştırılır, doğrulanamayan alıntı üretime çıkmaz.',
     '- Takip listesi: bir kanunu numarasıyla takip edersiniz, ona dokunan her düzenleme işaretlenir ve hiçbir öncelik kuralı onu geri plana atamaz.',
     '- Uyum takvimi: metinden okunan yürürlük ve son tarihler Outlook/Google Takvim aboneliğine düşer.',
-    '- Müvekkil bilgilendirmesi büronun kendi Gmail hesabından, avukat onayından sonra gider (Outlook / Microsoft 365 yakında).',
+    '- Müvekkil bilgilendirmesi büronun kendi posta kutusundan (SMTP: Gmail, Microsoft 365, Yandex ya da büronun kendi sunucusu), avukat onayından sonra gider.',
     '',
     '## Ne yapmaz (ürünün kırmızı çizgileri)',
     '',

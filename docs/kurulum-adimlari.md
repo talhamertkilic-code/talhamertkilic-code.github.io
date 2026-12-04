@@ -56,163 +56,62 @@ DATABASE_URL=postgresql://postgres:<SIFREN>@db.arcbxiywnlmrlqwoiftr.supabase.co:
 > Şifrede `@ : / ?` gibi karakterler varsa URL-encode gerekir (`@` → `%40`).
 > Karışıklık olmasın diye şifreyi sadece harf ve rakamdan seçmek en kolayı.
 
-### 1.3 Diğer Supabase değerleri (şimdilik gerekmiyor)
+### 1.3 Supabase'den başka bir şey gerekmiyor
 
-Panel giriş sistemi yazıldığında lazım olacak:
+Supabase bu projede yalnızca **veritabanı barındırıyor**. Kimlik doğrulama
+25 Eylül 2026'dan beri bizim: giriş adı, şifre ve kendi imzaladığımız jetonlar
+(`AUTH_JWT_SECRET`, aşağıda). `SUPABASE_URL` ve `SUPABASE_JWT_SECRET` kaldırıldı;
+`.env`'de duruyorlarsa silebilirsin, hiçbir kod okumuyor.
 
-- `SUPABASE_URL=https://arcbxiywnlmrlqwoiftr.supabase.co`
-- `SUPABASE_JWT_SECRET`: Settings → API → JWT Settings
+Bu, KVKK taşınabilirlik kararının doğrudan sonucu: kişisel verinin Türkiye'ye
+taşınabilmesi gerekiyordu ve kimlik, taşınamayan tek parçaydı.
 
 ---
 
-## 2. Google OAuth (büroların kendi hesabından mail göndermesi için)
+## 2. Giriş anahtarı ve posta kutusu
 
-Ürünün en kritik parçası: hukuk bürosu maili **kendi Gmail hesabından** gönderir.
+### 2.1 `AUTH_JWT_SECRET`
 
-**Önemli:** Doğrulanmamış uygulama 100 kullanıcıya kadar çalışır. Yani ilk pilot
-bürolarla hemen başlayabilirsin; kullanıcı onay ekranında "Google bu uygulamayı
-doğrulamadı" uyarısı görür ve *Advanced → Go to ...* diyerek geçer. Doğrulama
-başvurusunu paralelde yaparız.
+Erişim jetonlarını bununla imzalayıp bununla doğruluyoruz. Üret, **yazma**:
 
-### 2.0 Doğru projede olduğundan emin ol
-
-Üstteki proje seçicide **`Mevzudar`** yazmalı. Başka bir projedeysen OAuth
-istemcisi oraya kurulur ve işler karışır. Proje yoksa: proje seçici →
-**New Project** → isim `Mevzudar` → **Create** → sonra o projeyi seç.
-
-### 2.1 Gmail API'yi etkinleştir
-
-1. Sol üstteki hamburger menü (☰) → **APIs & Services** → **Library**
-2. Arama kutusuna `Gmail API` yaz
-3. **Gmail API**'ye tıkla → **Enable**
-
-> Bu adım atlanırsa OAuth kurulur ama mail göndermeye çalışınca hata alırsın ve
-> hata mesajı sebebi açıkça söylemez. En sık takılınan yer burasıdır.
-
-### 2.2 OAuth ayarları — "Google Auth Platform"
-
-> **Dikkat:** Google bu ekranı yeniledi. Eski tek sayfalık *OAuth consent screen*
-> artık yok; ayarlar **Google Auth Platform** altında sol menüde bölündü.
-> Eski anlatımlardaki karşılıklar:
->
-> | Eski isim | Yeni yeri |
-> |---|---|
-> | Consent screen (uygulama adı, e-posta) | **Branding** |
-> | External / Internal, test kullanıcıları | **Audience** |
-> | **Scopes** | **Data Access** |
-> | Credentials → OAuth client ID | **Clients** |
-
-**a) Branding**
-
-1. Sol menü → **Branding**
-2. **App name:** `Mevzudar`
-3. **User support email:** kendi mailin
-4. **Developer contact information:** kendi mailin
-5. **Save**
-
-**b) Audience**
-
-1. Sol menü → **Audience**
-2. User type: **External**
-3. **Test users** → **Add users** → kendi mailin ve pilot büroların maili
-4. **Save**
-
-> **Test kullanıcısı olmadan hiçbir şey çalışmaz.** Uygulama "Testing"
-> durumundayken Google yalnızca bu listedeki hesapların onay vermesine izin
-> verir — ne Gmail bağlanır ne Google ile giriş yapılır. Ölçüldü (2026-09-13):
-> liste boştu.
->
-> "Testing"de hassas kapsamların (gmail.send) yenileme token'ı **7 günde**
-> düşer; bağlı posta kutusu haftada bir yeniden bağlanmak zorunda kalır. Denemede
-> sorun değil; pilot büroyla başlamadan önce yayın durumu değiştirilmeli
-> (canlıya çıkış listesi 1.4).
-
-**c) Data Access — scope ekleme**
-
-1. Sol menü → **Data Access**
-2. **Add or remove scopes**
-3. Listeden şunları işaretle (liste boşsa en alttaki **Manually add scopes**
-   kutusuna yapıştır):
-
-   ```
-   https://www.googleapis.com/auth/gmail.send
-   https://www.googleapis.com/auth/userinfo.email
-   https://www.googleapis.com/auth/userinfo.profile
-   openid
-   ```
-
-4. **Update** → sayfanın altındaki **Save**
-
-`gmail.send` hassas kapsam, diğer üçü hassas değil. `userinfo.email`, bağlanan
-adresi bilmek için posta bağlama akışında isteniyor; `openid` ve `profile`
-panele Google ile giriş için. İstenen her kapsam burada tanımlı olmalı —
-doğrulama başvurusunda Google tanımsız kapsamı reddeder.
-
-> **Sadece bu scope'u ekle.** `gmail.readonly`, `gmail.modify` veya
-> `gmail.compose` eklersen uygulama "restricted" sınıfına girer ve yıllık CASA
-> güvenlik denetimi zorunlu olur (pahalı, haftalar sürer). `gmail.send`
-> "sensitive" sınıfta — sadece doğrulama yeter, denetim gerekmez.
->
-> Bu aynı zamanda bir tasarım kararı: posta kutusunu okuma yetkisi hiç
-> istemiyoruz, çünkü okumadığımız veri sızamaz.
-
-### 2.3 OAuth istemcisini oluştur
-
-1. Sol menü → **Clients**
-2. **Create client**
-3. Application type: **Web application**
-4. Name: `Mevzudar Backend`
-5. **Authorized redirect URIs** → **Add URI** — iki adres:
-
-   ```
-   http://localhost:3000/auth/google/callback
-   https://<SUPABASE_PROJE_REF>.supabase.co/auth/v1/callback
-   ```
-
-   Birincisi posta kutusu bağlama (API bu yola döner — koddaki
-   `GOOGLE_CALLBACK_PATH`; ikisi harfi harfine aynı olmalı). İkincisi panele
-   Google ile giriş (Supabase Auth). Alan adı alınınca üretim adresi de eklenir.
-6. **Create**
-
-> **Dönüş adresi kodla konsolda farklıydı** (2026-09-13): kod
-> `/oauth/google/callback` gönderiyordu, konsolda `/auth/google/callback`
-> kayıtlıydı; Google ilk yanıtta `redirect_uri_mismatch` ile reddediyordu. Kod
-> düzeltildi. Kontrol etmek için giriş gerekmez: Google'ın yetki adresine
-> `redirect_uri` ile istek atılır, kayıtlı değilse hata sayfasına, kayıtlıysa
-> giriş sayfasına yönlendirir.
-
-Çıkan **Client ID** ve **Client secret** değerlerini `.env` dosyasına yaz:
-
-```
-GOOGLE_OAUTH_CLIENT_ID=<KOPYALADIGIN_CLIENT_ID>.apps.googleusercontent.com
-GOOGLE_OAUTH_CLIENT_SECRET=<KOPYALADIGIN_CLIENT_SECRET>
+```bash
+openssl rand -base64 48
 ```
 
-> Client secret bir daha tam olarak gösterilmez; kaybedersen aynı ekrandan yeni
-> bir secret üretebilirsin.
+Boş bırakırsan API ayağa kalkar ve bütün ürün uçlarına 501 döner — çökmez,
+çalışmaz. Bu anahtarı eline geçiren herkes, herhangi bir büronun herhangi bir
+kullanıcısı adına jeton üretebilir; parola yöneticisinde tut.
 
-### 2.4 Panele Google ile giriş — Supabase
+Değiştirirsen bütün açık oturumlar geçersiz olur (kimse veri kaybetmez, herkes
+yeniden giriş yapar). Bir sızıntı şüphesinde yapılacak şey budur.
 
-Ürün kararı: panele yalnızca Google ile girilir, ayrı şifre yok.
+### 2.2 Büroların posta kutusu — yapılandırılacak bir şey yok
 
-1. Supabase paneli → **Authentication** → **Sign In / Providers**
-2. **Google** → **Enable**
-3. **Client ID** ve **Client Secret**: 2.3'teki istemcinin değerleri (`.env`'dekiler)
-4. **Save**
-5. Aynı sayfada **Email** sağlayıcısını kapat — şifreyle kayıt açık kalırsa
-   "yalnızca Google" kararı kâğıt üstünde kalır.
+Ürünün en kritik parçası: hukuk bürosu maili **kendi posta kutusundan** gönderir.
+25 Eylül 2026'ya kadar bu bir OAuth bağlantısıydı ve her sağlayıcı için ayrı bir
+kurulum gerekiyordu — Google Cloud projesi, onay ekranı, doğrulama başvurusu,
+Azure uygulama kaydı. Hepsi kaldırıldı.
 
-Durumu görmek için: `GET <SUPABASE_URL>/auth/v1/settings` (anon anahtarla) —
-`external.google` `true`, `external.email` `false` olmalı. 2026-09-13'te
-böyle ayarlandı (öncesinde Google kapalı, yalnızca e-posta açıktı).
+Artık büro, panelde **SMTP** bilgilerini giriyor: sunucu, port, şifreleme,
+kullanıcı adı, şifre. Bunun üç sonucu var:
 
-**Secret'ın doğru girildiğini giriş yapmadan sınamak:** Supabase'e
-`/auth/v1/authorize?provider=google` isteği atılır, dönen Google adresindeki
-`state` ile Supabase'in `/auth/v1/callback` ucuna sahte bir `code` gönderilir.
-Supabase kodu Google'da, kayıtlı Client ID ve secret ile takas etmeye çalışır;
-auth günlüğünde Google'ın cevabı görünür: `invalid_grant` ("Malformed auth
-code") = secret doğru, yalnızca kod sahte; `invalid_client` = secret yanlış.
-Kimse giriş yapmaz, kullanıcı oluşmaz.
+1. **Senin tarafında kurulacak bir şey yok.** OAuth istemcisi, onay ekranı,
+   kapsam listesi, doğrulama başvurusu — hiçbiri yok.
+2. **Her sağlayıcı çalışıyor.** Google Workspace, Microsoft 365, Yandex 360,
+   Zoho, iCloud ve büronun kendi hostingi. Eskiden kendi alan adını kendi
+   sunucusunda barındıran bir büro hiçbir şey bağlayamıyordu; Türkiye'deki
+   büroların önemli bir kısmı bu durumda.
+3. **Kırmızı çizgi #7 yapısal hâle geldi.** Kapsam denetlemeye gerek yok: SMTP'nin
+   okuma komutu yoktur. Bu kimlik bilgisi bir gelen kutusunu açamaz, çünkü
+   protokol bunu ifade edemiyor.
+
+Sağlayıcı başına tuzaklar (Google'ın uygulama şifresi, Microsoft'un kiracı
+genelinde kapalı gelen SMTP AUTH'u, Yandex'in istemci erişimi ayarı) panelde,
+sağlayıcı seçildiği anda yazıyor — `packages/delivery/src/providers.ts`. Doğru
+yer orası: bunu okuyacak kişi sen değil, bağlantıyı kuran avukat.
+
+Tek gereken ortam değişkeni `TOKEN_ENCRYPTION_KEY` (bölüm 4): büronun SMTP
+şifresi onunla mühürleniyor.
 
 ---
 
@@ -258,18 +157,20 @@ Kimse giriş yapmaz, kullanıcı oluşmaz.
 
 ---
 
-## 4. Şifreleme anahtarı (OAuth token'larını korumak için)
+## 4. Şifreleme anahtarı (büroların posta kutusu şifresini korumak için)
 
-`.env`'deki `TOKEN_ENCRYPTION_KEY`, büroların Gmail token'larını veritabanında
-şifrelemek için kullanılıyor — veritabanı sızsa bile token kullanılamaz kalsın
-diye. Üretmek için:
+`.env`'deki `TOKEN_ENCRYPTION_KEY`, büroların SMTP şifrelerini veritabanında
+mühürlemek için kullanılıyor — veritabanı sızsa bile şifreler kullanılamaz
+kalsın diye. Mühür büro kimliğine bağlanır (AAD = org id): bir şifre başka bir
+büronun satırına taşınırsa açılmaz. Üretmek için:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-Çıkan değeri `.env`'e yaz. **Bu anahtarı kaybedersen kayıtlı bütün token'lar
-çözülemez hale gelir**, bir yere de yedekle.
+Çıkan değeri `.env`'e yaz. **Bu anahtarı kaybedersen kayıtlı bütün posta
+kutusu şifreleri çözülemez hâle gelir** ve her büronun yeniden bağlanması
+gerekir; bir yere yedekle.
 
 ---
 
@@ -277,11 +178,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 | Alan | Ne zaman gerekecek |
 |---|---|
-| `IYZICO_*` | Ödeme entegrasyonunda (Faz 5) |
+| `PAYMENT_PROVIDER*` | Ödeme entegrasyonunda (Faz 5); sağlayıcı henüz seçilmedi (PayTR ya da iyzico) |
 | `ESP_API_KEY` | Bizim adımıza bildirim maili atarken (Faz 4) |
 | `INTAKE_IMAP_*` | Kurum e-bültenlerine abone olduğumuzda |
 | `WHATSAPP_*`, `SLACK_WEBHOOK_URL` | Telegram yeterli olduğu sürece gerekmiyor |
-| `MICROSOFT_OAUTH_*` | Outlook kullanan bürolar geldiğinde |
 | `HEALTHCHECK_PING_URL` | Üretime çıkarken (healthchecks.io ücretsiz) |
 
 ---

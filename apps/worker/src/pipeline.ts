@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  aiSpendState,
   cachedRobots,
   createDraftAndQueueTargeting,
   orgsSubscribedTo,
@@ -10,6 +11,7 @@ import {
   type Database,
 } from '@mr/db';
 import { contentHash, publicationWindowSchema, type PublicationWindow } from '@mr/core';
+import { noteSpend } from './spend.js';
 import {
   bumpUseCount,
   findCachedSummaries,
@@ -65,6 +67,7 @@ import {
   transcribePdf,
   type Classification,
   type SummaryStyle,
+  type TokenUsage,
 } from '@mr/ai';
 
 /**
@@ -1296,8 +1299,17 @@ export async function runResmiGazete(
   let documentsStored = 0;
   let documentsAlreadyKnown = 0;
 
+  /**
+   * Where the money stands, read once and kept current by every call recorded.
+   *
+   * Read before the loop rather than per item: the fuse only moves when this
+   * pass spends something, and `noteSpend` hands back the new state each time.
+   */
+  let spend = await aiSpendState(deps.db);
+  let halted = false;
+
   let budget = maxItems;
-  for (const { item, indexUrl, issueDate, issueNumber } of candidates) {
+  for (const [itemIndex, { item, indexUrl, issueDate, issueNumber }] of candidates.entries()) {
     // The cap. What is left waits for the next pass, which reads this index
     // again because it is still marked unread.
     if (budget <= 0) {
@@ -1509,6 +1521,17 @@ export async function runResmiGazete(
     }
     const classifyCost = estimateClassifyCostUsd(deps.classifyModel, classifyUsage);
     totalCost += classifyCost;
+    // Recorded before the document row exists, so with no document id. The
+    // ledger is the authority for money (20260926140000); `crawl_runs.cost_usd`
+    // stays as the per-pass total an operator reads beside the pass.
+    await noteSpend(deps, {
+      kind: 'classify',
+      model: deps.classifyModel,
+      costUsd: classifyCost,
+      ...(sourceId ? { sourceId } : {}),
+      inputTokens: classifyUsage.inputTokens,
+      outputTokens: classifyUsage.outputTokens,
+    });
 
     const storeDocument = async () => {
       if (deps.dryRun || !sourceId) return null;
@@ -1568,7 +1591,33 @@ export async function runResmiGazete(
     // practice - once, for the lawyer.
     const audiences = summaryLensesFor(classification);
 
+    // The fuse, checked where the expensive work starts and nowhere else. It is
+    // not a budget: `warn` has already raised its alarm and changed nothing, and
+    // `stop` is set where only a bug reaches (20260926140000). The items left
+    // behind stay marked unread, so the pass after the fuse is reset reads them
+    // from the beginning - the same mechanism a crashed pass uses.
+    if (audiences.length > 0 && spend.verdict === 'stop') {
+      deps.log({
+        event: 'summarise_halted_on_spend',
+        todayUsd: spend.todayUsd,
+        monthUsd: spend.monthUsd,
+        remaining: candidates.length - itemIndex,
+      });
+      // This item and every item after it, so the indexes they came from are all
+      // marked unread and the next pass reads them from the beginning.
+      for (const later of candidates.slice(itemIndex)) leave(later.indexUrl);
+      halted = true;
+      break;
+    }
+
     const summaries: ProcessedItem['summaries'] = [];
+    /**
+     * The usage of the call that produced the summaries being stored.
+     *
+     * One call writes every style asked of it, so this is the call's figure and
+     * not each row's share of it - `ai_calls` is where money is added up.
+     */
+    let lastUsage: TokenUsage | null = null;
     const citations: string[] = [];
     const verifiedForPersist: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
     let itemCost = classifyCost;
@@ -1584,7 +1633,23 @@ export async function runResmiGazete(
         styles,
       });
 
-      if (result.usage) itemCost += estimateCostUsd(deps.summaryModel, result.usage);
+      if (result.usage) {
+        const callCost = estimateCostUsd(deps.summaryModel, result.usage);
+        itemCost += callCost;
+        // Kept per call rather than per summary, because the call is the unit
+        // that costs money: one call writes every style asked of it.
+        lastUsage = result.usage;
+        spend = await noteSpend(deps, {
+          kind: 'summarise',
+          model: deps.summaryModel,
+          costUsd: callCost,
+          ...(sourceId ? { sourceId } : {}),
+          inputTokens: result.usage.inputTokens,
+          outputTokens: result.usage.outputTokens,
+          cacheReadTokens: result.usage.cacheReadTokens,
+          cacheWriteTokens: result.usage.cacheWriteTokens,
+        });
+      }
 
       if (!result.ok) {
         deps.log({ event: 'summary_rejected', url: item.url, reason: result.reason, failed: result.failed });
@@ -1628,8 +1693,11 @@ export async function runResmiGazete(
           bodyTr: s.bodyTr,
           promptVersion: PROMPT_VERSION,
           model: deps.summaryModel,
-          inputTokens: 0,
-          outputTokens: 0,
+          // The producing call's usage, not this row's share of it - see the
+          // comment on `ai_calls`. Zero here until 2026-09-26, on all 245 rows,
+          // which made the columns look like a cost record and answer nothing.
+          inputTokens: lastUsage?.inputTokens ?? 0,
+          outputTokens: lastUsage?.outputTokens ?? 0,
           citations: verifiedForPersist,
         });
         stored.push({ id: summaryId, style: s.style, audience: s.audience });
@@ -1661,7 +1729,8 @@ export async function runResmiGazete(
           notes_tr = ${
             `${read.length} fihrist okundu, ${candidates.length} yeni kalem, ` +
             `${itemsAlreadyRead} zaten kayıtlı` +
-            (leftForNextPass > 0 ? `, ${leftForNextPass} sonraki geçişe kaldı.` : '.')
+            (leftForNextPass > 0 ? `, ${leftForNextPass} sonraki geçişe kaldı` : '') +
+            (halted ? ' — harcama sigortası attı, özetleme durduruldu.' : '.')
           }
     where id = ${crawlRunId}::uuid
   `);

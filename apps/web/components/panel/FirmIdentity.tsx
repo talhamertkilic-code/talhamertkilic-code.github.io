@@ -265,7 +265,8 @@ function ClientEmailSettings() {
               </div>
             </div>
             <p className="mt-2 text-[12px] text-text-on-paper-muted">
-              E-posta büronuzun kendi hesabından gider; gönderen adı Gmail hesabınızdaki addır.
+              E-posta büronuzun kendi posta kutusundan gider; gönderen adresi Ayarlar’da bağladığınız
+              adrestir.
             </p>
           </div>
         </>

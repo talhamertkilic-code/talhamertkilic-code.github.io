@@ -88,7 +88,7 @@ export async function loadPendingItems(
         and r.deleted_at is null
         and not exists (
           select 1 from suppression_list sl
-          where sl.org_id = r.org_id and sl.email = r.email
+          where sl.org_id = r.org_id and sl.email_hash = app.suppression_hash(r.email)
         )
         and coalesce(d.body_tr, s.body_tr) is not null
       order by di.recipient_id, di.is_critical desc, di.created_at
@@ -116,7 +116,7 @@ export async function cancelItemsForDepartedRecipients(
            or r.deleted_at is not null
            or exists (
              select 1 from suppression_list sl
-             where sl.org_id = r.org_id and sl.email = r.email
+             where sl.org_id = r.org_id and sl.email_hash = app.suppression_hash(r.email)
            )
          )
       returning di.id
@@ -186,11 +186,14 @@ export interface SendableDelivery extends Record<string, unknown> {
   unsubscribe_token: string;
   attempt_count: number;
   sender_address: string;
-  /** Which provider's token endpoint and sender this account goes through. */
-  provider: 'gmail' | 'microsoft';
-  refresh_token_ciphertext: string;
+  /** The firm's SMTP connection. The password is sealed; only the worker opens it. */
+  smtp_host: string;
+  smtp_port: number;
+  smtp_security: 'tls' | 'starttls';
+  smtp_username: string;
+  smtp_password_ciphertext: string;
+  smtp_allow_invalid_cert: boolean;
   token_key_version: number;
-  scopes_granted: string[];
   daily_send_limit: number;
   email_account_id: string;
   sent_today: number;
@@ -232,10 +235,13 @@ export async function loadSendableDelivery(
         r.unsubscribe_token,
         ea.id              as email_account_id,
         ea.email_address   as sender_address,
-        ea.provider::text  as provider,
-        ea.refresh_token_ciphertext,
+        ea.smtp_host,
+        ea.smtp_port,
+        ea.smtp_security::text as smtp_security,
+        ea.smtp_username,
+        ea.smtp_password_ciphertext,
+        ea.smtp_allow_invalid_cert,
         ea.token_key_version,
-        ea.scopes_granted,
         ea.daily_send_limit,
         ods.reply_to_address,
         ods.brand_color,
@@ -268,7 +274,7 @@ export async function loadSendableDelivery(
         and r.deleted_at is null
         and not exists (
           select 1 from suppression_list sl
-          where sl.org_id = r.org_id and sl.email = r.email
+          where sl.org_id = r.org_id and sl.email_hash = app.suppression_hash(r.email)
         )
         and app.org_has_entitlement(${orgId}::uuid, 'client_delivery.enabled')
     `);
@@ -432,57 +438,36 @@ export async function activeEmailAccountId(
 }
 
 /**
- * Honour an unsubscribe, everywhere it has to land.
+ * Honour an unsubscribe: stop the mail, block the address, erase the person.
  *
- * Four writes, one transaction. Recording the opt-out but leaving a queued email
- * in place would send one more message to somebody who has just told us to stop
- * - which is both the legal failure and the one they will remember.
+ * All of it happens inside `app.honour_unsubscribe`, in one transaction, and
+ * that is deliberate rather than tidy. The four writes used to be issued from
+ * here one after another, and the failure mode of getting half-way through is
+ * specific: the opt-out is recorded, a queued email is left in place, and the
+ * next worker pass sends one more message to somebody who has just said stop.
  *
- * Idempotent: a second click, a prefetching mail client, a retry all reach the
- * same state without a second audit entry being wrong.
+ * Since 2026-09-25 it also erases the client, because that is what the link in
+ * the email now promises. The block survives them - `suppression_list` holds a
+ * salted hash, so re-importing a spreadsheet next month still cannot reach
+ * somebody who left - and the `deliveries` rows survive too, because ETK puts
+ * the burden of proving consent on the firm for three years. What does not
+ * survive is the address, the profile and the consent note.
+ *
+ * On the owner connection. This is called from the one unauthenticated endpoint
+ * in the product: there is no session, no tenant context and no user, and the
+ * token in the URL is the entire credential.
+ *
+ * Idempotent. A second click, a prefetching mail client and a retry all reach
+ * the same state; the second call finds no such token, because the erasure
+ * rewrote it, and "not found" is exactly what a stranger's guess also gets.
  */
 export async function honourUnsubscribe(
   db: Database,
   token: string,
-): Promise<{ found: boolean }> {
-  return db.transaction(async (tx) => {
-    const rows = await tx.execute<{ id: string; org_id: string; email: string }>(sql`
-      update recipients
-         set opted_out_at = coalesce(opted_out_at, now())
-       where unsubscribe_token = ${token}
-       returning id, org_id, email
-    `);
-
-    const recipient = rows[0];
-    if (!recipient) return { found: false };
-
-    await tx.execute(sql`
-      insert into suppression_list (org_id, email, reason)
-      values (${recipient.org_id}::uuid, ${recipient.email}, 'unsubscribe')
-      on conflict (org_id, email) do nothing
-    `);
-
-    await tx.execute(sql`
-      update delivery_items
-         set status = 'cancelled',
-             cancelled_reason = 'Alıcı abonelikten çıktı.'
-       where recipient_id = ${recipient.id}::uuid and status in ('pending', 'bundled')
-    `);
-
-    await tx.execute(sql`
-      update deliveries
-         set status = 'cancelled', failure_reason = 'Alıcı abonelikten çıktı.'
-       where recipient_id = ${recipient.id}::uuid and status in ('pending', 'sending')
-    `);
-
-    await tx.execute(sql`
-      insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
-      values (
-        ${recipient.org_id}::uuid, NULL, 'recipient.opted_out', 'recipients',
-        ${recipient.id}::uuid, '{"channel":"one_click"}'::jsonb
-      )
-    `);
-
-    return { found: true };
-  });
+): Promise<{ found: boolean; erased: boolean }> {
+  const rows = await db.execute<{ found: boolean; erased: boolean }>(sql`
+    select * from app.honour_unsubscribe(${token})
+  `);
+  const row = rows[0];
+  return { found: row?.found === true, erased: row?.erased === true };
 }

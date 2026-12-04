@@ -606,11 +606,57 @@ export const ORG = {
   dpaAcceptedAt: '2026-09-10T09:12:00+03:00' as string | null,
 } as const;
 
-export const CURRENT_USER = {
-  email: 'talha@ornekhukuk.com',
-  roleTr: 'Yönetici',
-  role: 'owner' as 'owner' | 'lawyer' | 'assistant',
-} as const;
+/**
+ * The legal texts.
+ *
+ * `GET /ben` answers `bekleyenMetinler` and `GET /yasal/kabuller` the register
+ * - both wired since 2026-09-27 (PanelContext.tsx). What is left here is the
+ * shape and the display labels, shared by the gate, the DPA dialog and the
+ * settings screen's register.
+ */
+export type LegalDocumentKey = 'kvkk_aydinlatma' | 'kullanim_kosullari' | 'veri_isleme_sozlesmesi';
+
+export interface LegalAcceptance {
+  document: LegalDocumentKey;
+  titleTr: string;
+  version: string;
+  href: string;
+  acceptedAt: string;
+  byUsername: string;
+}
+
+export const LEGAL_VERSION = '2026-09-28';
+
+export const LEGAL_TITLES: Record<LegalDocumentKey, string> = {
+  kvkk_aydinlatma: 'KVKK Aydınlatma Metni',
+  kullanim_kosullari: 'Kullanım Koşulları',
+  veri_isleme_sozlesmesi: 'Veri İşleyen Sözleşmesi',
+};
+
+export const LEGAL_HREFS: Record<LegalDocumentKey, string> = {
+  kvkk_aydinlatma: '/yasal/kvkk-aydinlatma',
+  kullanim_kosullari: '/yasal/kullanim-kosullari',
+  veri_isleme_sozlesmesi: '/yasal/veri-isleme-sozlesmesi',
+};
+
+export const LEGAL_ACCEPTANCES: readonly LegalAcceptance[] = [
+  {
+    document: 'veri_isleme_sozlesmesi',
+    titleTr: LEGAL_TITLES.veri_isleme_sozlesmesi,
+    version: LEGAL_VERSION,
+    href: LEGAL_HREFS.veri_isleme_sozlesmesi,
+    acceptedAt: '2026-09-10T09:12:00+03:00',
+    byUsername: 'talha',
+  },
+];
+
+/** The three roles `GET /ben` and every membership row use. */
+export type MembershipRoleKey = 'owner' | 'lawyer' | 'assistant';
+
+/** The Turkish label for a role, wherever one is shown - one mapping, not six. */
+export function roleLabelTr(role: MembershipRoleKey): 'Yönetici' | 'Hukukçu' | 'Asistan' {
+  return role === 'owner' ? 'Yönetici' : role === 'lawyer' ? 'Hukukçu' : 'Asistan';
+}
 
 export interface Member {
   email: string;

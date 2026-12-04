@@ -369,19 +369,22 @@ interface EmailSender {
 ```
 
 `OutboundEmail`: gönderen, alıcı, konu, gövde (metin + HTML), `List-Unsubscribe`
-başlıkları. Token yenileme sağlayıcı protokolüdür, o da bu pakettedir; şifre
-çözme çağıranda kalır.
+başlıkları. Şifre çözme çağıranda kalır.
 
-İlk sağlayıcı Gmail (`gmail.send`, Google sınıfı: sensitive). Microsoft Graph
-`Mail.Send` ikinci adaptördür ve arayüzü değiştirmez. `gmail.readonly`,
-`gmail.modify`, `gmail.compose` ve `https://mail.google.com/` **istenmez**
-(kırmızı çizgi #7); `scopes_granted` bunu gönderim öncesi doğrular.
+**Güncelleme 2026-09-25:** ilk iki adaptör Gmail ve Microsoft Graph'tı; ikisi de
+silindi, yerine tek bir SMTP bağlantısı geldi (`smtp.ts`, migration
+`20260925102000`). Gerekçe kapsam değil erişimdi: her sağlayıcı ayrı kurulum
+istiyordu ve kendi alan adını kendi sunucusunda barındıran büro hiçbir şey
+bağlayamıyordu.
+
+Kırmızı çizgi #7 bununla birlikte bir kontrol olmaktan çıkıp özellik hâline
+geldi: doğrulanacak `scopes_granted` yok, çünkü SMTP'nin okuma komutu yok.
 
 ### 3.5 Ret (unsubscribe)
 
 ETK gereği her e-posta çalışan bir ret yolu taşır. Bu bir HTTP ucu gerektirir;
-depoda henüz `apps/api` yok, asgari bir tane açılır — OAuth callback ve ret ucu,
-başka hiçbir şey.
+depoda henüz `apps/api` yok, asgari bir tane açılır — ret ucu ve o sırada
+gereken posta kutusu bağlama ucu, başka hiçbir şey.
 
 - Başlıklar: `List-Unsubscribe: <https://.../abonelik/{token}>, <mailto:...>` ve
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click`
@@ -618,12 +621,15 @@ nezaket katmanını gerçek bir HTTP sunucusuna karşı çalıştırıyor.
   ayırt edilemez. `app.assert_delivery_is_permitted` artık hem alıcının onaylı
   listede olmasını hem de listenin onaydan beri değişmemiş olmasını arıyor
   (migration `20260910180000`).
-- ~~**Microsoft Graph adaptörü yazılmadı.**~~ **Kapatıldı 2026-09-14:**
-  `packages/delivery/src/microsoft.ts` — yalnızca temsilci `Mail.Send`, MIME
-  gönderim (abonelikten çıkma başlıkları korunur), dönen yenileme belirtecinin
-  gönderimden önce saklanması. Kurulum: `docs/microsoft-365-kurulumu.md`.
-  Eski not: `EmailSender` arayüzü hazır; Gmail
-  çalışıyor.
-- **Kimlik doğrulama `SUPABASE_PROJECT_REF` ile çalışır** (ES256/JWKS; gizli
-  anahtar gerekmez). `SUPABASE_JWT_SECRET` yalnızca asimetrik anahtara geçmemiş
-  projeler için duruyor. İkisi de boşsa bütün ürün uçları 501 döner.
+- ~~**Microsoft Graph adaptörü yazılmadı.**~~ ~~**Kapatıldı 2026-09-14.**~~
+  **Kaldırıldı 2026-09-25:** Gmail ve Microsoft Graph adaptörlerinin ikisi de
+  silindi ve yerlerine tek bir SMTP bağlantısı geldi
+  (`packages/delivery/src/smtp.ts`, migration `20260925102000`). Gerekçe, kapsam
+  değil erişimdi: OAuth sağlayıcı başına kurulum ister ve kendi alan adını kendi
+  sunucusunda barındıran bir büroya hiçbir şey sunmuyordu. `EmailSender` arayüzü
+  yerinde duruyor — bir uygulaması var ve önce üç vardı; arayüz zaten çokluk
+  için değil, taşıma katmanının taslak nedir bilmemesi içindi.
+- **Kimlik doğrulama bizim** (2026-09-25, migration `20260925101000`): giriş adı
+  ve şifre, `AUTH_JWT_SECRET` ile imzalanan kısa ömürlü erişim jetonu, döndürülen
+  yenileme jetonu. Supabase yalnızca veritabanı barındırıyor. Boşsa bütün ürün
+  uçları 501 döner.

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { trialMailboxKey, type MembershipRole, type TrialPlanKey } from '@mr/core';
+import type { LegalDocument, MembershipRole, TrialPlanKey } from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
 
@@ -19,18 +19,27 @@ import { withTenant } from './client.js';
  */
 
 /**
- * No name - the person's or the firm's. Decided 2026-09-13: the product keeps
- * the address it needs to sign someone in and write to them, and nothing it
- * does not (migration 20260913140000 dropped both columns).
+ * A name, a password and a package. Nothing else.
+ *
+ * No person's name and no firm's name (2026-09-13, migration 20260913140000),
+ * and since 2026-09-25 no address either: identity is a username we hold and a
+ * password we only ever see the hash of. Where to send a notification is asked
+ * separately, in the panel, and may be left empty.
  */
-export interface SignUpInput {
-  /** The `sub` claim: the identity provider's id for this person. */
-  authSubject: string;
-  email: string;
+export interface RegisterInput {
+  username: string;
+  /** scrypt, from `hashPassword`. The password itself never reaches this layer. */
+  passwordHash: string;
+  /**
+   * The one-time recovery code, hashed. Optional only so a test can leave it
+   * out; the API always sets one, because without an address on file it is the
+   * only way back into a firm whose owner forgets their password.
+   */
+  recoveryCodeHash?: string | undefined;
   /**
    * Which package the trial runs on: `solo` or `buro`, from the card the firm
    * clicked. Partner is quoted rather than sold, so it is not trialable and
-   * `app.sign_up` refuses it.
+   * `app.register` refuses it.
    */
   planKey?: TrialPlanKey;
 }
@@ -42,9 +51,9 @@ export interface Membership {
   role: MembershipRole;
   planKey: string;
   /**
-   * Whether this signup got the trial.
+   * Whether this registration got the trial.
    *
-   * False when the mailbox has claimed one before - including for an account
+   * False when the username has claimed one before - including for an account
    * that has since been deleted. The firm is still created; it just starts
    * needing a subscription, and the caller has to be able to say so.
    */
@@ -64,20 +73,19 @@ export const TRIAL_DAYS = 5;
  * `app.org_has_entitlement` reads as no entitlements - a firm that signed up and
  * silently cannot use the product.
  *
- * Through `app.sign_up`, a SECURITY DEFINER function, because this runs on the
+ * Through `app.register`, a SECURITY DEFINER function, because this runs on the
  * API's connection and that connection is mr_app in production. The statements
  * used to be written here; measured on 2026-09-14, the first of them failed as
  * mr_app with "permission denied for table users" - signing up worked only in
- * development, where the app connection falls back to the owner. The function
- * takes the two facts the verified token gives and the mailbox key computed
- * from one of them, and decides the rest itself (20260914120000).
+ * development, where the app connection falls back to the owner.
+ *
+ * Not idempotent the way `app.sign_up` was, and it cannot be: that one was
+ * keyed on a provider's subject claim, so a double-submitted form arrived with
+ * the same identity and could return the existing firm. A registration form
+ * submitted twice is a second attempt at the same username, and the honest
+ * answer is that the name is taken.
  */
-export async function signUp(db: Database, input: SignUpInput): Promise<Membership> {
-  // An address we cannot normalise gets no trial rather than a free one: the
-  // only way to reach this is a provider that verified something that is not an
-  // address, and the safe direction is the closed one.
-  const mailboxKey = trialMailboxKey(input.email);
-
+export async function register(db: Database, input: RegisterInput): Promise<Membership> {
   const rows = await db.execute<{
     user_id: string;
     org_id: string;
@@ -86,10 +94,15 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     plan_key: string;
     trial_granted: boolean;
     trial_ends_at: string | null;
-  }>(sql`select * from app.sign_up(${input.authSubject}, ${input.email}, ${mailboxKey}, ${input.planKey ?? 'solo'})`);
+  }>(sql`
+    select * from app.register(
+      ${input.username}, ${input.passwordHash},
+      ${input.recoveryCodeHash ?? null}, ${input.planKey ?? 'solo'}
+    )
+  `);
 
   const row = rows[0];
-  if (!row) throw new Error('sign_up returned no firm');
+  if (!row) throw new Error('register returned no firm');
 
   return {
     userId: row.user_id,
@@ -104,7 +117,7 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
 
 export interface CurrentContext {
   userId: string;
-  email: string;
+  username: string;
   orgId: string;
   orgSlug: string;
   role: MembershipRole;
@@ -112,10 +125,21 @@ export interface CurrentContext {
   planNameTr: string;
   pricingMode: string;
   subscriptionStatus: string;
+  /**
+   * The same authority `authenticate()` gates every route on
+   * (`app.subscription_is_live`), read here so the panel can draw the right
+   * screen before it hits a 402 rather than after - a status string alone
+   * cannot say whether a `past_due` row is still in its grace period.
+   */
+  subscriptionLive: boolean;
+  /** Null when there is no subscription row. */
+  currentPeriodEnd: Date | null;
   /** Whether the firm may keep a client list and send to it. */
   clientDeliveryEnabled: boolean;
   /** Null until the firm accepts the data-processing agreement. */
   dpaAcceptedAt: Date | null;
+  /** Texts this person still has to accept before the panel opens. */
+  pendingLegal: LegalDocument[];
   /** How many sources are switched on, and how many exist to switch on. */
   activeSourceCount: number;
   availableSourceCount: number;
@@ -140,7 +164,7 @@ export interface CurrentContext {
  */
 export async function currentContext(
   db: Database,
-  authSubject: string,
+  userId: string,
 ): Promise<CurrentContext | null> {
   // Through app.current_context: before the firm is known there is no tenant
   // context, and memberships and organizations are invisible to mr_app without
@@ -148,7 +172,7 @@ export async function currentContext(
   // the production connection (found 2026-09-14, 20260914120000).
   const rows = await db.execute<{
     user_id: string;
-    email: string;
+    username: string;
     org_id: string;
     org_slug: string;
     role: MembershipRole;
@@ -156,21 +180,24 @@ export async function currentContext(
     plan_name_tr: string | null;
     pricing_mode: string | null;
     subscription_status: string | null;
+    subscription_live: boolean;
+    current_period_end: string | null;
     client_delivery: boolean;
     dpa_accepted_at: string | null;
+    pending_legal: string[] | null;
     active_sources: number;
     available_sources: number;
     seat_limit: number | null;
     seats_used: number;
     backfilled_at: string | null;
-  }>(sql`select * from app.current_context(${authSubject})`);
+  }>(sql`select * from app.current_context(${userId}::uuid)`);
 
   const row = rows[0];
   if (!row) return null;
 
   return {
     userId: row.user_id,
-    email: row.email,
+    username: row.username,
     orgId: row.org_id,
     orgSlug: row.org_slug,
     role: row.role,
@@ -178,8 +205,11 @@ export async function currentContext(
     planNameTr: row.plan_name_tr ?? 'Solo',
     pricingMode: row.pricing_mode ?? 'unpriced',
     subscriptionStatus: row.subscription_status ?? 'expired',
+    subscriptionLive: row.subscription_live,
+    currentPeriodEnd: row.current_period_end ? new Date(row.current_period_end) : null,
     clientDeliveryEnabled: row.client_delivery,
     dpaAcceptedAt: row.dpa_accepted_at ? new Date(row.dpa_accepted_at) : null,
+    pendingLegal: (row.pending_legal ?? []) as LegalDocument[],
     activeSourceCount: Number(row.active_sources),
     availableSourceCount: Number(row.available_sources),
     seatLimit: row.seat_limit ?? null,
@@ -266,30 +296,6 @@ export async function chooseTrialPlan(
 export interface AccountClosure {
   outcome: 'closed' | 'left';
   erasedRecipients: number;
-}
-
-/**
- * Accept the data processing agreement, on the firm's behalf.
- *
- * KVKK m.12/2: the firm is the controller for its clients and we are the
- * processor, and no client may be recorded until the two have a written
- * contract - `recipients_require_dpa` refuses the first insert otherwise. The
- * function behind this existed from the start and nothing in the API called it,
- * so a Büro firm had no way to switch on the one thing it pays for.
- *
- * `app.accept_dpa` decides who may: the owner, and only in their own name
- * (20260919150000). Accepting twice keeps the first date, which is the one that
- * matters as evidence.
- */
-export async function acceptDpa(db: Database, orgId: string, userId: string): Promise<Date> {
-  return withTenant(db, orgId, async (tx) => {
-    const rows = await tx.execute<{ accepted_at: string | Date | null }>(sql`
-      select app.accept_dpa(${orgId}::uuid, ${userId}::uuid) as accepted_at
-    `);
-    const at = rows[0]?.accepted_at;
-    if (!at) throw new Error('accept_dpa returned no date');
-    return at instanceof Date ? at : new Date(at);
-  }, userId);
 }
 
 /**

@@ -147,7 +147,7 @@ async function loadTargetingInputs(
       (r.opted_out_at is not null) as opted_out,
       exists (
         select 1 from suppression_list s
-        where s.org_id = r.org_id and s.email = r.email
+        where s.org_id = r.org_id and s.email_hash = app.suppression_hash(r.email)
       ) as suppressed
     from recipients r
     -- The org_id condition is not redundant with withTenant: this runs on the

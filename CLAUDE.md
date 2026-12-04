@@ -33,19 +33,38 @@ değişiklik yanlıştır — kural değil.
 6. **Gerekenden fazla veri tutulmaz.** Alıcıdan (müvekkil) yalnızca e-posta,
    segment, onay kaydı ve **kapalı listelerden** oluşan profil (konu, sektör,
    lisans, dil — `packages/core/src/domain/profile.ts`, veritabanında CHECK ile
-   de sınırlı; serbest metin profil alanı açılmaz); kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
-   müvekkilin, ne kullanıcının, ne büronun (2026-09-13, `20260913140000_no_names`).
+   de sınırlı; serbest metin profil alanı açılmaz).
+
+   **Kullanıcıdan e-posta da tutulmaz** (2026-09-25, `20260925101000`): kimlik bir
+   giriş adı ve şifrenin geri çevrilemez özetidir; `users.email` ve
+   `users.auth_subject` düşürüldü. Bildirim adresi isteğe bağlıdır ve ayrı
+   yerdedir (`notification_preferences.notify_email`) — kimlik değil, teslim
+   adresidir; vermeyen kullanıcıya bildirim gitmez. Bunun bedeli, unutulan şifre
+   için gönderilecek bir bağlantının da olmamasıdır; yerine kayıtta bir kez
+   gösterilen **kurtarma kodu** vardır. Eksiklik değil, aynı kararın iki yüzü.
+
+   **Ad tutulmaz** — ne müvekkilin, ne kullanıcının, ne büronun
+   (2026-09-13, `20260913140000_no_names`).
    Telefon (`20260913150000`), adres, vergi numarası, fatura bilgisi de
    tutulmaz; ödeme ve fatura ödeme kuruluşunda kalır. İmza da tutulmaz
    (`20260914140000`): büro kimliğinden sunucuda yalnızca marka rengi durur;
    logo, büro adı ve imza (antet) kullanıcının tarayıcısında kalır ve web/Word
    dışa aktarımı orada üretilir (`apps/web/lib/letterhead.ts`). Pazarlama e-postası yok. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
    tutulmayan veri çalınamaz.
-7. **Gmail okuma ve taslak scope'ları istenmez** — `gmail.readonly`, `gmail.modify`,
-   `gmail.compose`, `https://mail.google.com/`. Sadece `gmail.send` (Google
-   sınıfı: sensitive) ve Microsoft Graph `Mail.Send` kullanılır. `gmail.compose`
-   restricted'tır ve yıllık CASA güvenlik denetimi gerektirir.
+7. **Posta kutusu okunmaz.** 2026-09-25'e kadar bu bir scope listesiydi
+   (`gmail.send` evet; `gmail.readonly`, `gmail.modify`, `gmail.compose`,
+   `https://mail.google.com/` asla). Artık **yapısal**: büro posta kutusunu
+   SMTP ile bağlıyor (`20260925102000`) ve SMTP'nin okuma komutu yoktur. Bu
+   kimlik bilgisi bir gelen kutusunu açamaz çünkü protokol bunu ifade edemiyor.
+
+   OAuth'tan çıkma gerekçesi kapsam değil erişimdi: her sağlayıcı ayrı kurulum
+   ister ve kendi alan adını kendi sunucusunda barındıran büro — Türkiye'de
+   yaygın — hiçbir şey bağlayamıyordu. **Geri dönülmez:** bir OAuth adaptörü
+   eklemek, kaldırılan scope denetimini ve tüm sağlayıcı kurulumunu geri getirir.
 8. **Kullanıcının şahsi e-Devlet/GİB kimliğiyle hiçbir sisteme giriş yapılmaz.**
+   Panele giriş için de üçüncü taraf hesabı istenmez: ne Google, ne Microsoft.
+   Kimlik bizimdir ve bu, kişisel verinin Türkiye'ye taşınabilmesi kuralının
+   (aşağıda, Taşınabilirlik) kimliğe uygulanmış hâlidir.
 9. **Kuyruk mesajları kişisel veri taşımaz, yalnızca kimlik (id) taşır.** pgmq
    mesajı silmez, **arşivler**; kuyruğa yazılan bir e-posta adresi ait olduğu
    `recipients` satırından uzun yaşar ve hem saklama politikasını hem silme
@@ -54,6 +73,14 @@ değişiklik yanlıştır — kural değil.
    (`mr_app`) kuyruklara hiç erişemez; yalnızca `app.enqueue_from_app()`
    üzerinden, o firmanın kendi teslim çalıştırmasını ve kendi taslağının
    çevirisini isteyebilir (20260914111000).
+10. **Abonelikten çıkan müvekkilin kişisel verisi silinir.** Her müvekkil
+    iletisinin altındaki bağlantı onaylandığında (`app.honour_unsubscribe`,
+    `20260925105000`) çıkış kaydedilir, kuyruktakiler iptal edilir ve müvekkil
+    yerinde silinir. Ayakta kalan iki şey: `deliveries` satırları (ETK ispat
+    yükü, 3 yıl, içinde ad ve adres yok) ve `suppression_list`'teki **tuzlanmış
+    özet** — adresin kendisi değil. Özet, aynı adresin yeniden eklenip
+    yazılmasını engeller; bir yasağın, yasakladığı kişiyi saklamadan durabilmesi
+    için başka yolu yoktur.
 
 ---
 
@@ -99,6 +126,85 @@ ikinci bir yol açıldığı gün baypas edilir.
   geçirip kaydetmeden onay veremez. Onay anında o dilin metni taslağa kopyalanır.
   Yeni bir dil `TRANSLATION_COLUMNS` (`packages/db/src/drafts.ts`), dondurma
   tetikleyicisi ve `app.enqueue_from_app` birlikte değiştirilerek eklenir.
+- **`packages/delivery` tek bir taşıma bilir: SMTP.** Büronun posta kutusu da,
+  bizim bildirim kutumuz da aynı yerden çıkar (`smtp.ts`); ikisi yalnızca
+  kimlik bilgisinin nereden geldiğiyle ayrılır — biri `email_accounts` satırı,
+  diğeri `SMTP_URL`. `EmailSender` arayüzü duruyor ama çokluk için değil:
+  taşıma katmanının taslak, kiracı ve paket kavramlarından habersiz kalması
+  için. Bağlantı **kaydedilmeden önce denenir** (`verifySmtpConnection`);
+  denenmemiş bir posta kutusu, hukukçu bir mektubu onayladıktan saatler sonra,
+  işçide patlar ve o noktada beş alandan hangisinin yanlış olduğunu kimse
+  söyleyemez.
+
+  **Kendi sunucusunu işleten büro için tek istisna sertifikadır.** Türkiye'de
+  paylaşımlı hosting (cPanel/Plesk) çoğu zaman büronun değil sağlayıcının adına
+  düzenlenmiş bir sertifika sunar; Node bağlantıyı reddeder. Bu bürolar dışarıda
+  bırakılmaz ama sessizce de kabul edilmez: `email_accounts.smtp_allow_invalid_cert`
+  yalnızca **bir doğrulama denemesi sertifika yüzünden başarısız olduktan sonra**
+  sorulur, varsayılanı `false`'tur, satırda ve denetim kaydında durur
+  (`20260925110000`). Bağlantı yine TLS'tir; vazgeçilen tek şey karşı tarafın
+  adının doğrulanmasıdır. Google, Microsoft, Yandex ya da Zoho kullanan bir
+  büroya bu soru **hiç sorulmaz**.
+
+- **Bize ait bildirimler müvekkil postasıyla aynı yoldan gitmez.** Bekleyen
+  taslak, süre hatırlatması ve takip edilen kanunun değişmesi — üçü de bizden
+  hukukçuya gider, `SMTP_URL` ile, ETK kapsamı dışında ve abonelikten çıkma
+  jetonu olmadan. Taşıdıkları tek şey kamuya açık mevzuat bilgisi ve sayılardır;
+  müvekkil adı, adresi ya da özet metni **konmaz**.
+
+  Üye hakkında elimizdeki tek adres `notification_preferences.notify_email`'dir
+  ve onu üye kendisi yazar (kimlik kullanıcı adıdır — kırmızı çizgi #6). Boşsa
+  doğru davranış sessizliktir; "adres yok" bir hata değil, varsayılandır.
+
+  Aynı değişikliğin iki kez duyurulmasını `watched_law_notices` (kullanıcı ×
+  kanun × tarih) engeller: konsolide metnin değişmesi bize ait bir satıra
+  asılamaz, çünkü `legislation_updates` küresel ve bir kanun bir haftada iki kez
+  değişebilir. Bildirim **neyin değiştiğini söylemez** — o metni henüz okumadık
+  ve bir kanun hakkında emin konuşmak bu ürünün affedilmez hatasıdır.
+
+- **Boş kuyruk gittikçe daha seyrek sorulur.** Ölçüldü (2026-09-26): `pgmq.read`
+  468.879 çağrıyla veritabanı zamanının **%22,9'uydu**, yanındaki kalp atışı
+  469.080 yazımla %6,4 daha — neredeyse tamamı boş bir kuyruğa sorulmuş soru.
+  Altı kuyruk iki saniyede bir sorunca günde 259.000 soru eder ve bu hattın işi
+  dakikalarla ölçülen cron tıklarıyla gelir. Sabit bir aralık ikisini birden
+  yapamaz, o yüzden aralık sabit değildir: her boş okuma beklemeyi yarısı kadar
+  büyütür (`QUEUE_IDLE_MAX_MS`, tavan 30 sn), ilk mesaj tabana döndürür.
+  Bedeli açıkça söylenir — en kötü ihtimalle bir mesaj tavan kadar bekler; bu
+  sistemde her üretici ya bir cron tıkı ya da onaya basan bir hukukçudur.
+
+  Aynı ölçümün ikinci bulgusu: `cron.job_run_details` 22.009 satır ve 5,3 MB'la
+  30 MB'lık veritabanının **en büyük tablosuydu** — zamanlayıcının günlüğü, ürünün
+  bildiği her şeyden büyük. pg_cron kendi satırlarını hiç silmez; artık saklama
+  süpürgesi siliyor (`cron_job_run_details`, 14 gün).
+
+- **Harcamanın tavanı bütçe değil sigortadır.** Model çağrılarının önünde hiçbir
+  şey yoktu: `sources.daily_request_budget` istek sayar, nezaket için; para
+  saymıyordu. Artık her çağrı `ai_calls`'a yazılıyor (`20260926140000`) ve iki
+  eşik var — **uyarı** alarm üretir, iş durmaz; **kesme** özetlemeyi durdurur.
+
+  İkisinin farkı tasarımın kendisidir. Ay yoğun geçti diye özetlemeyi durdurmak,
+  parasını ödeyen büronun aldığı şeyi elinden almaktır ve gerekçesi onun hizmeti
+  değil bizim muhasebemizdir. O yüzden kesme eşiği bütçenin olduğu yere değil,
+  **yalnızca bir hatanın ulaşabileceği** yere konur: ölçülen en yoğun gün $1,37
+  ve en kötü makul ay ~$200 iken günlük kesme $60, aylık $600. Meşru bir $200'lık
+  ay sigortaya hiç dokunmaz. Dördü de `app_settings` satırı, dağıtım gerektirmez.
+
+  Sigorta attığında hiçbir şey kaybolmaz: duran geçiş kalemlerini
+  `index_fingerprints.unread_items` ile işaretli bırakır, sonraki geçiş baştan
+  okur. Maliyetin tek doğru toplamı `ai_calls`'tır; `summaries.input_tokens` o
+  satırı üreten **çağrının** kullanımıdır, satırın payı değildir.
+
+- **Dışa bağlantı açan tek uç, adresi de portu da denetler.** `POST
+  /ayarlar/posta/dene` ve `PUT /ayarlar/posta` çağıranın seçtiği host:port'a
+  bağlanır ve yanıtları "dinleyen yok", "şifre yanlış", "sertifika bozuk" diye
+  ayırır — yani sınırsız bırakılırsa başkasının ağını haritalayan bir tarayıcıdır,
+  hem de nezaket sözleşmesinin dayandığı sabit çıkış IP'mizden (kırmızı çizgi #5).
+  Port yalnızca 25/465/587/2525 olabilir; loopback, link-local (169.254.169.254
+  dahil) ve özel aralıklar reddedilir; saatte 12 deneme (`RATE_LIMITS.mailboxProbe`).
+  Kural `packages/delivery`'de **değil** route'ta: kütüphane ne söylenirse ona
+  bağlanır, testler 127.0.0.1'deki gerçek SMTP sunucusuyla böyle koşuyor. Gevşetme
+  tek bir parametre (`allowUnsafeSmtpTarget`) ve üretimde asla true değildir.
+
 - **`packages/fetcher` hiçbir iş mantığı bilmez.** Sadece "bu URL'i nazikçe getir".
   Kaynak, kiracı, özet kavramlarından haberi yoktur.
 - **`packages/ai` hiçbir kiracı bilmez.** Sadece "bu metni bu stilde özetle".
@@ -132,6 +238,58 @@ ikinci bir yol açıldığı gün baypas edilir.
   yetki ise kendi SQL'ini çalıştırabilen birine karşı. Bu tablolara mr_app
   yazma yetkisi geri verilmez; bir şey kırıldıysa doğru yol bir SECURITY
   DEFINER fonksiyondur. Kanıtlar: `red-lines.live.test.ts` → "who may do what".
+- **Silme görünür olur: her satır ne zaman ve kim tarafından kaldırıldığını
+  söyler.** Kural `deletion_conventions` tablosunda yazılı (`20260925104000`) ve
+  `npm run db:audit` bunu şemaya karşı doğrular: listede olmayan kiracı tablosu
+  denetimden geçmez. İşareti olmayan tablo da listededir — gerekçesiyle.
+
+  İki gerekçe özellikle kaydedilmiştir. `memberships`'te **işaret yoktur**: üyelik
+  bir erişim iznidir ve kaldırılan bir izin satır olarak kalsaydı, onu görmezden
+  gelmeyi unutan tek bir sorgu erişimi geri verirdi; kim ne zaman çıkarıldı
+  sorusunu `audit_log` yanıtlar. `relevance_rules`'ta da yoktur: `state` alanı
+  zaten aynı şeyi söylüyor ve iki alan bir soruya iki cevap verir.
+
+  Soft delete eklemek sütun eklemek değildir. Kolon işe yaramaz; işe yarayan,
+  her okuyucunun işaretli satırı görmeyi bırakmasıdır. `20260925104000` bu yüzden
+  dört SQL fonksiyonunu yeniden yazar ve `20260925107000` onlardan birinin
+  **eski sürümden kopyalanarak bir yetki kontrolünü düşürdüğünü** kaydeder:
+  fonksiyon, onu getiren migration'dan değil, veritabanının kataloğundan
+  (`pg_get_functiondef`) yeniden üretilir.
+
+- **Hukuki metin onayı kanıttır, günlük değil.** `legal_acceptances`
+  (`20260925103000`) her kabulde metnin **SHA-256 özetini** saklar; sürüm etiketi
+  sonradan değiştirilebilir, özet değiştirilemez. Özeti istemci göndermez —
+  sunucu, sunduğu metinden hesaplar; istemcinin seçtiği bir özet hiçbir şeyi
+  kanıtlamaz. Tek yazan `app.accept_legal_document`; `mr_app` okuyabilir,
+  yazamaz, tıpkı `subscriptions` ve `suppression_list` gibi.
+
+  KVKK Aydınlatma Metni ve Kullanım Koşulları **panele girmeden önce** kişi
+  başına onaylanır ve kabul edilmeden her ürün ucu 451 döner
+  (`app.pending_legal_documents`). Veri İşleyen Sözleşmesi burada değildir:
+  müvekkil verisine kapı tutar, panele değil — Solo bürosu ona hiç ihtiyaç
+  duymaz ve Büro bürosuna ilk müvekkili eklerken sorulur.
+
+- **Panelin kimlik/hukuki onay/abonelik durumu tek okumadır: `GET /ben`.**
+  2026-09-27'ye kadar bu üçü `apps/web/lib/panel-data.ts`'teki sabit örnek
+  veriydi ve onay kapısı **her tam sayfa yüklemesinde sıfırlanıyordu** — API
+  gerçekten kabulü kaydediyordu ama ekran hiç sormuyordu, o yüzden aynı iki
+  metni kişi tekrar tekrar onaylıyormuş gibi görünüyordu. `PanelContext.tsx`
+  artık açılışta `GET /ben`'i okur; ekrandaki paket, `bekleyenMetinler` ve
+  onay kaydı sunucudan gelir, mock'tan değil.
+
+  Abonelik canlılığı da aynı yerden: `app.current_context`
+  (`20260927110000`) artık `app.subscription_is_live`'ı **doğrudan çağırır** —
+  `authenticate()`'in her gerçek uca uyguladığı otoritenin ta kendisi — çünkü
+  bir durum metni (`'trialing'`, `'past_due'`) tek başına "şu an canlı mı"
+  sorusuna cevap değildir: `past_due` on dört gün canlıdır, on beşinci gün
+  değildir. İki ayrı kopya bu farkı bir gün unutup birbirinden ayrışırdı; tek
+  fonksiyon ayrışmayı imkânsız kılar. Panel `abonelikCanli: false` görünce
+  deneme/ödeme kilidini gösterir, çocuk ekranları hiç render etmez — kilit
+  ekranının altında müvekkil listesi ya da taslak kutusu asla belirmez.
+
+  Müvekkil listesi, taslaklar ve posta kutusu ekranları hâlâ `panel-data.ts`
+  örnek verisiyle çalışır; bu ayrı ve büyük bir faz (panel↔API).
+
 - **İstekten gelen her kimlik, sorguda kiracıya karşı da doğrulanır** — RLS
   birincil kontrol, açık `org_id` koşulu emniyet ağıdır. Worker zaten owner
   bağlantısıyla koşar ve orada RLS hiç devrede değildir, dolayısıyla `withTenant`
@@ -238,6 +396,40 @@ Supabase ile başlıyoruz ama kişisel veri TR'ye taşınabilmeli.
 - Hedefleme (§7.2) için zorunlu regresyon testi: yatırımcı belgesi girişimci
   alıcının listesinde çıkmamalı.
 - Alıntı doğrulaması başarısız olan özet üretime çıkamaz.
+- **SMTP sahte bir sunucuya karşı test edilir, sahte bir `sendMail`'e değil.**
+  `startSmtpSink` (packages/delivery) 127.0.0.1'de protokolün yeterince
+  büyük bir kısmını konuşur; gerçek nodemailer istemcisi EHLO, AUTH ve DATA
+  adımlarını bir sağlayıcıya karşı yapacağı gibi yapar ve hiçbir şey makineden
+  çıkmaz. Posta kutusu bağlama uçları bunun üzerinde koşar: şifrenin kabul
+  edilmediği durumda **hiçbir şeyin kaydedilmediği** ancak gerçek bir konuşmayla
+  gösterilebilir.
+- **Bir akış, uçlarından en az bir kez gerçekten yürütülür.** Sahte veritabanıyla
+  yazılmış birim testi, akışın *kendi kurgusunu* doğrular; kurgu yanlışsa test
+  de yanlışı onaylar. Ölçüldü (2026-09-26): şifre kurtarma birim testi
+  "başarısız sıfırlamada da kodu harca" diye bir gereksinim yazmıştı ve geçiyordu;
+  gerçek API'ye iki istek atınca (önce yanlış kod, sonra doğru kod) ikisi de 403
+  döndü — yanlış tahmin gerçek kodu yok ediyordu ve büro sahibinin başka yolu
+  yoktu. Sahte veritabanı bunu yakalayamaz, çünkü sahte olan tam da yanlış olan
+  şeydi. Kimlik, posta kutusu bağlama ve gönderim gibi akışlarda birim testinin
+  yanında ya canlı test (`*.live.test.ts`) ya da uçtan uca bir koşu bulunur.
+
+- **Tarayıcıdan geçmeyen akış test edilmemiştir.** Ölçüldü (2026-09-26): 1.572
+  birim testi geçerken üç hata birlikte duruyordu ve üçünü de tek bir tarayıcı
+  geçişi buldu — `apiBase()` sitenin kendi kökenine düşüyordu, Next kendi sayfa
+  route'una gelen POST'a **200 + HTML** dönüyordu, `api()` ayrıştırılamayan 200'ü
+  boş başarı sayıyordu ve kayıt ekranı **hiç oluşturulmamış bir hesabın kurtarma
+  kodunu** gösteriyordu; kökeni düzeltince de API'de CORS olmadığı için panelden
+  çıkan her çağrı preflight'ta bloklanıyordu. Hiçbiri 404 değildi; kodun uydurduğu
+  bir başarıydı.
+
+  `npm run e2e:panel` (`apps/web/e2e/panel-akisi.mjs`) bu geçişi tekrar yapar; iki
+  sunucu ayakta olmalı ve gerçek bir büro yazar, sonra `app.close_account` ile
+  kapatılır. Aynı hata sınıfını sunucusuz sabitleyen birim testleri
+  `apps/web/lib/api.test.ts`'te.
+
+- **Kimlik testleri yavaştır ve öyle kalmalıdır.** scrypt, OWASP'ın önerdiği
+  parametrelerde çağrı başına ~100 ms sürer; bu, işin kendisidir. Süiti
+  hızlandırmak için parametre düşürmek, saldırganın maliyetini düşürmektir.
 - **API'nin veri yolları üretimdeki rolle test edilir.** Diğer canlı testler owner
   bağlantısıyla koşar; o bağlantı RLS'yi atlar ve her yetkiye sahiptir, dolayısıyla
   mr_app'te patlayacak bir fonksiyonu yakalamaz. 2026-09-14'te üçü böyleydi:
@@ -264,12 +456,16 @@ Supabase ile başlıyoruz ama kişisel veri TR'ye taşınabilmeli.
 
 ```
 npm run build       # tüm workspace'leri derle
-npm run typecheck   # tip kontrolü
+npm run typecheck   # tip kontrolü (apps/web dahil — kök tsconfig onu referans
+                    # almıyor, o yüzden ayrıca `tsc --noEmit` ile koşar; eksikken
+                    # web'deki iki tip hatası yalnızca `next build`'de görünüyordu)
 npm run test        # vitest
 npm run lint        # eslint
 npm run db:generate # drizzle migration üret
 npm run db:migrate  # migration uygula
 npm run db:audit    # canlı şemayı güvenlik açısından denetle
+npm run e2e:panel   # gerçek tarayıcıyla site+API akışı (iki sunucu ayakta olmalı,
+                    # gerçek bir büro yazar — testten sonra close_account ile kapat)
 npm run ops:status  # canlı sistem ne yapıyor: alarmlar, huni, kuyruklar, işçiler
 ```
 

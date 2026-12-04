@@ -618,7 +618,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               </p>
               <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
                 Bu değişikliği hangi müvekkillerinizin ilgilendirdiğini sistem önerir ve onayınızla
-                büronuzun kendi Gmail hesabından onlara gönderir.
+                büronuzun kendi posta kutusundan onlara gönderir.
               </p>
               <p className="mt-2 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
                 Solo’da özetin tamamı sizde: düzenler, onaylar, arşivlersiniz. Müvekkile gönderim

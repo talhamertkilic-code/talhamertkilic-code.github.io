@@ -118,8 +118,8 @@ async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
  * mr_app first, and the ones about triggers and constraints do not, because
  * those apply to everybody.
  *
- * The DPA is set directly rather than through app.accept_dpa, which wants a
- * user; what is under test here is not that path.
+ * The DPA is set directly rather than through app.accept_legal_document, which
+ * wants a session and an actor; what is under test here is not that path.
  */
 async function firm(tx: Tx, slug: string, planKey: string): Promise<string> {
   const [org] = await tx`
@@ -187,8 +187,8 @@ const nextSeat = (): number => (seat += 1);
 async function lawyer(tx: Tx, orgId: string): Promise<string> {
   const n = nextSeat();
   const [user] = await tx`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${orgId}-${n}`}, ${`avukat-${orgId}-${n}@probe.test`})
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${orgId}-${n}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk')
     returning id
   `;
   const userId = String(user?.['id']);
@@ -213,8 +213,8 @@ async function asApp(tx: Tx, orgId: string, actorUserId?: string): Promise<void>
 async function member(tx: Tx, orgId: string, role: 'owner' | 'lawyer' | 'assistant'): Promise<string> {
   const tag = Math.random().toString(36).slice(2, 10);
   const [user] = await tx`
-    insert into users (auth_subject, email)
-    values (${`member-${role}-${tag}`}, ${`${role}-${tag}@probe.test`}) returning id
+    insert into users (username, password_hash)
+    values ('u' || substr(md5(${`member-${role}-${tag}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `;
   const userId = String(user?.['id']);
   await tx`
@@ -246,10 +246,10 @@ async function rejects(tx: Tx, body: (sp: Tx) => Promise<unknown>): Promise<stri
 /** A delivery ready to be claimed, for one recipient. */
 async function delivery(tx: Tx, orgId: string, recipientId: string): Promise<string> {
   const [account] = await tx`
-    insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                refresh_token_ciphertext, token_key_version)
-    values (${orgId}::uuid, 'gmail', ${`buro-${orgId}@probe.test`},
-            array['https://www.googleapis.com/auth/gmail.send'], 'x', 1)
+    insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                smtp_username, smtp_password_ciphertext, token_key_version)
+    values (${orgId}::uuid, ${`buro-${orgId}@probe.test`}, 'smtp.probe.test', 465, 'tls',
+            ${`buro-${orgId}@probe.test`}, 'x', 1)
     returning id
   `;
   const [row] = await tx`
@@ -669,8 +669,8 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       const to = await recipient(tx, org, 'bounced@probe.test');
       const id = await delivery(tx, org, to);
       await tx`
-        insert into suppression_list (org_id, email, reason)
-        values (${org}::uuid, 'bounced@probe.test', 'hard_bounce')
+        insert into suppression_list (org_id, email_hash, reason)
+        values (${org}::uuid, app.suppression_hash('bounced@probe.test'), 'hard_bounce')
       `;
 
       const message = await rejects(tx, (sp) => sp`select app.claim_delivery_for_sending(${id}::uuid)`);
@@ -801,6 +801,9 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'consent_source',
       'created_at',
       'deleted_at',
+      // Who deleted it. NULL means the system did: the retention sweep, or the
+      // client's own unsubscribe, which erases them (20260925105000).
+      'deleted_by_user_id',
       'email',
       'id',
       // The profile (20260913160000): closed lists, checked by constraints -
@@ -842,6 +845,10 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       // row survives because deleting it would take audit_log and deliveries
       // with it, and those are the two that have to stay.
       'closed_at',
+      // Who closed it. The deletion convention (20260925104000) pairs every
+      // marker with an actor, so "which rows are deleted and by whom?" has one
+      // answer across the schema rather than seven.
+      'closed_by_user_id',
       'created_at',
       'dpa_accepted_at',
       'dpa_accepted_by_user_id',
@@ -849,7 +856,24 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'slug',
       'updated_at',
     ]);
-    expect(of('users')).toEqual(['auth_subject', 'created_at', 'email', 'id', 'updated_at']);
+    // A person is a name and two hashes. `auth_subject` and `email` were
+    // dropped on 2026-09-25 when identity stopped being Google's: an address we
+    // never wrote to was collected for no purpose the product had, and one that
+    // is not collected cannot leak. Where a notification goes is an optional
+    // field on `notification_preferences`, which is a delivery address rather
+    // than an identity.
+    expect(of('users')).toEqual([
+      'created_at',
+      'id',
+      'locked_until',
+      'password_hash',
+      'password_updated_at',
+      'recovery_code_hash',
+      'recovery_code_set_at',
+      'sign_in_failures',
+      'updated_at',
+      'username',
+    ]);
     // The Partner request carries what the firm wrote and a seat estimate; the
     // phone number went in 20260913150000.
     expect(of('partner_inquiries')).toEqual([
@@ -867,35 +891,47 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   });
 
   /**
-   * Red line #7. gmail.compose is restricted rather than merely sensitive: asking
-   * for it puts an annual CASA security audit between us and being able to send
-   * at all, and reading a lawyer's mailbox is not a capability this product
-   * should be able to acquire by accident.
+   * Red line #7, which stopped needing a check and became a property.
+   *
+   * There used to be a CHECK here refusing `gmail.compose`, `gmail.readonly`
+   * and Graph's `Mail.Read`, because an OAuth grant *could* have carried them.
+   * The mailbox moved to SMTP on 2026-09-25 and SMTP has no read verb at all -
+   * the protocol cannot express "open this inbox" - so there is no scope column
+   * left to constrain.
+   *
+   * What is worth holding instead is the shape of a live connection: a row that
+   * claims to be connected and is missing any part of it is a mailbox that
+   * fails on its first send, after a lawyer has approved a letter.
    */
-  it('refuses a mail scope that can read or draft', async () => {
+  it('refuses a connected mailbox that could not actually send', async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-a', 'buro');
 
-      for (const [provider, scope] of [
-        ['gmail', 'https://www.googleapis.com/auth/gmail.compose'],
-        ['gmail', 'https://www.googleapis.com/auth/gmail.readonly'],
-        ['gmail', 'https://mail.google.com/'],
-        // Outlook and Microsoft 365 (2026-09-14): the same line, in Graph's words.
-        ['microsoft', 'https://graph.microsoft.com/Mail.Read'],
-        ['microsoft', 'https://graph.microsoft.com/Mail.ReadWrite'],
-        ['microsoft', 'https://graph.microsoft.com/Mail.Send.Shared'],
-      ] as const) {
-        const message = await rejects(
-          tx,
-          (sp) => sp`
-            insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                        refresh_token_ciphertext, token_key_version)
-            values (${org}::uuid, ${provider}::email_provider, ${`x-${scope}@probe.test`},
-                    array[${scope}]::text[], 'x', 1)
-          `,
-        );
-        expect(message).toContain('scopes_are_send_only');
-      }
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                      smtp_username, token_key_version)
+          values (${org}::uuid, 'avukat@probe.test', 'smtp.probe.test', 465, 'tls',
+                  'avukat@probe.test', 1)
+        `,
+      );
+      expect(message).toContain('live_row_is_complete');
+    });
+  });
+
+  /** And the column that carried the scopes is gone rather than ignored. */
+  it('keeps no column that could hold a read permission', async () => {
+    await inRolledBackTx(async (tx) => {
+      const columns = await tx`
+        select column_name from information_schema.columns
+         where table_schema = 'public' and table_name = 'email_accounts'
+      `;
+      const names = columns.map((c) => String(c['column_name']));
+
+      expect(names).not.toContain('scopes_granted');
+      expect(names).not.toContain('provider');
+      expect(names).not.toContain('refresh_token_ciphertext');
     });
   });
 
@@ -1342,15 +1378,13 @@ describe('the trial ends', () => {
   it('starts on the package the firm chose, and refuses one that is not sold', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-subject-buro', 'probe-buro@example.test',
-                                  'probe-buro@example.test', 'buro')
+        select * from app.register('probe-subject-buro', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'buro')
       `;
       expect(row?.['plan_key']).toBe('buro');
       expect(row?.['trial_granted']).toBe(true);
 
       const message = await rejects(tx, (sp) => sp`
-        select * from app.sign_up('probe-subject-partner', 'probe-partner@example.test',
-                                  'probe-partner@example.test', 'partner')
+        select * from app.register('probe-subject-partner', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'partner')
       `);
       expect(message).toMatch(/solo or buro/i);
     });
@@ -1359,8 +1393,7 @@ describe('the trial ends', () => {
   it('does not buy a day by switching packages', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-subject-switch', 'probe-switch@example.test',
-                                  'probe-switch@example.test', 'solo')
+        select * from app.register('probe-subject-switch', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'solo')
       `;
       const orgId = String(row?.['org_id']);
       const userId = String(row?.['user_id']);
@@ -1382,8 +1415,7 @@ describe('the trial ends', () => {
   it('cannot be restarted after it is over', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-subject-restart', 'probe-restart@example.test',
-                                  'probe-restart@example.test', 'solo')
+        select * from app.register('probe-subject-restart', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'solo')
       `;
       const orgId = String(row?.['org_id']);
       const userId = String(row?.['user_id']);
@@ -1403,14 +1435,13 @@ describe('the trial ends', () => {
   it('is not the owner’s to hand to somebody who is not the owner', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-subject-role', 'probe-role@example.test',
-                                  'probe-role@example.test', 'buro')
+        select * from app.register('probe-subject-role', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'buro')
       `;
       const orgId = String(row?.['org_id']);
 
       const [other] = await tx`
-        insert into users (auth_subject, email)
-        values ('probe-subject-assistant', 'probe-assistant@example.test') returning id
+        insert into users (username, password_hash)
+        values ('u' || substr(md5('probe-subject-assistant'), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `;
       const otherId = String(other?.['id']);
       await tx`
@@ -1439,10 +1470,10 @@ describe('the trial ends', () => {
 describe('a revoked mailbox', () => {
   async function mailbox(tx: Tx, orgId: string): Promise<string> {
     const [row] = await tx`
-      insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                  refresh_token_ciphertext, token_key_version)
-      values (${orgId}::uuid, 'gmail', ${`buro-${orgId}@probe.test`},
-              array['https://www.googleapis.com/auth/gmail.send'], 'v1.sealed-probe', 1)
+      insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                  smtp_username, smtp_password_ciphertext, token_key_version)
+      values (${orgId}::uuid, ${`buro-${orgId}@probe.test`}, 'smtp.probe.test', 465, 'tls',
+              ${`buro-${orgId}@probe.test`}, 'v1.sealed-probe', 1)
       returning id
     `;
     return String(row?.['id']);
@@ -1456,7 +1487,7 @@ describe('a revoked mailbox', () => {
       await tx`update email_accounts set revoked_at = now() where id = ${id}::uuid`;
 
       const [after] = await tx`
-        select refresh_token_ciphertext as key, revoked_at from email_accounts where id = ${id}::uuid
+        select smtp_password_ciphertext as key, revoked_at from email_accounts where id = ${id}::uuid
       `;
       expect(after?.['key']).toBeNull();
       expect(after?.['revoked_at']).not.toBeNull();
@@ -1467,12 +1498,12 @@ describe('a revoked mailbox', () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-keyless', 'buro');
       const message = await rejects(tx, (sp) => sp`
-        insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                    refresh_token_ciphertext, token_key_version)
-        values (${org}::uuid, 'gmail', 'keyless@probe.test',
-                array['https://www.googleapis.com/auth/gmail.send'], null, 1)
+        insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                    smtp_username, smtp_password_ciphertext, token_key_version)
+        values (${org}::uuid, 'keyless@probe.test', 'smtp.probe.test', 465, 'tls',
+                'keyless@probe.test', null, 1)
       `);
-      expect(message).toMatch(/email_accounts_live_row_has_a_key/i);
+      expect(message).toMatch(/email_accounts_live_row_is_complete/i);
     });
   });
 });
@@ -1491,8 +1522,8 @@ describe('closing the account', () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-close', 'buro');
       const [user] = await tx`
-        insert into users (auth_subject, email)
-        values ('probe-close-subject', 'sahip@probe.test') returning id
+        insert into users (username, password_hash)
+        values ('u' || substr(md5('probe-close-subject'), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `;
       const userId = String(user?.['id']);
       await tx`
@@ -1500,10 +1531,10 @@ describe('closing the account', () => {
       `;
       const clientId = await recipient(tx, org, 'client@probe.test');
       await tx`
-        insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                    refresh_token_ciphertext, token_key_version)
-        values (${org}::uuid, 'gmail', 'buro@probe.test',
-                array['https://www.googleapis.com/auth/gmail.send'], 'v1.sealed', 1)
+        insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                    smtp_username, smtp_password_ciphertext, token_key_version)
+        values (${org}::uuid, 'buro@probe.test', 'smtp.probe.test', 465, 'tls',
+                'buro@probe.test', 'v1.sealed', 1)
       `;
       await tx`
         insert into watched_laws (org_id, law_number) values (${org}::uuid, '6698')
@@ -1523,7 +1554,7 @@ describe('closing the account', () => {
       expect(String(client?.['email'])).toMatch(/@erased\.invalid$/);
 
       const [mailbox] = await tx`
-        select refresh_token_ciphertext as key, revoked_at from email_accounts where org_id = ${org}::uuid
+        select smtp_password_ciphertext as key, revoked_at from email_accounts where org_id = ${org}::uuid
       `;
       expect(mailbox?.['key']).toBeNull();
       expect(mailbox?.['revoked_at']).not.toBeNull();
@@ -1531,9 +1562,11 @@ describe('closing the account', () => {
       const [watched] = await tx`select count(*)::int as n from watched_laws where org_id = ${org}::uuid`;
       expect(Number(watched?.['n'])).toBe(0);
 
-      const [who] = await tx`select email, auth_subject from users where id = ${userId}::uuid`;
-      expect(String(who?.['email'])).toMatch(/@erased\.invalid$/);
-      expect(String(who?.['auth_subject'])).not.toBe('probe-close-subject');
+      // The identity, with nothing left to sign in with. There is no address to
+      // overwrite any more, which is a stronger guarantee than overwriting one.
+      const [who] = await tx`select username, password_hash from users where id = ${userId}::uuid`;
+      expect(String(who?.['username'])).toMatch(/^kapatildi-/);
+      expect(who?.['password_hash']).toBeNull();
 
       // Kept: the accountability record, and the firm's own row to hang it on.
       const [audit] = await tx`
@@ -1557,36 +1590,37 @@ describe('closing the account', () => {
   it('is not a firm anybody can sign in to afterwards', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-close-signin', 'probe-signin@example.test',
-                                  'probe-signin@example.test', 'solo')
+        select * from app.register('probe-close-signin', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'solo')
       `;
       const org = String(row?.['org_id']);
       const userId = String(row?.['user_id']);
 
-      const before = await tx`select * from app.resolve_membership('probe-close-signin')`;
+      const before = await tx`select * from app.resolve_membership(${userId}::uuid)`;
       expect(before.length).toBe(1);
 
       await tx`select set_config('app.current_org_id', ${org}, true)`;
       await tx`select * from app.close_account(${userId}::uuid)`;
 
-      // Two locks: the identity no longer matches, and a closed firm resolves
-      // to nothing even if one did.
-      const after = await tx`select * from app.resolve_membership('probe-close-signin')`;
+      // Three locks: the name no longer matches, there is no password to
+      // present, and a closed firm resolves to nothing even if there were.
+      const after = await tx`select * from app.resolve_membership(${userId}::uuid)`;
       expect(after.length).toBe(0);
+
+      const [credential] = await tx`select password_hash from users where id = ${userId}::uuid`;
+      expect(credential?.['password_hash']).toBeNull();
     });
   });
 
   it('lets somebody who is not the owner leave without closing the firm', async () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`
-        select * from app.sign_up('probe-leave-owner', 'probe-leave-owner@example.test',
-                                  'probe-leave-owner@example.test', 'buro')
+        select * from app.register('probe-leave-owner', 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', NULL, 'buro')
       `;
       const org = String(row?.['org_id']);
 
       const [other] = await tx`
-        insert into users (auth_subject, email)
-        values ('probe-leave-assistant', 'asistan@probe.test') returning id
+        insert into users (username, password_hash)
+        values ('u' || substr(md5('probe-leave-assistant'), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `;
       const otherId = String(other?.['id']);
       await tx`
@@ -1774,8 +1808,8 @@ describe('who may sign', () => {
     const org = await firm(tx, `sign-${role}-${Math.random().toString(36).slice(2, 8)}`, 'buro');
     const [src] = await tx`select id from sources where status = 'active' limit 1`;
     const [user] = await tx`
-      insert into users (auth_subject, email)
-      values (${`sign-${role}-${org}`}, ${`${role}-${org}@probe.test`}) returning id
+      insert into users (username, password_hash)
+      values ('u' || substr(md5(${`sign-${role}-${org}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
     `;
     const userId = String(user?.['id']);
     await tx`
@@ -1833,8 +1867,8 @@ describe('who may sign', () => {
       const other = await firm(tx, `sign-other-${Math.random().toString(36).slice(2, 8)}`, 'buro');
       const [src] = await tx`select id from sources where status = 'active' limit 1`;
       const [stranger] = await tx`
-        insert into users (auth_subject, email)
-        values (${`outsider-${org}`}, ${`outsider-${org}@probe.test`}) returning id
+        insert into users (username, password_hash)
+        values ('u' || substr(md5(${`outsider-${org}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `;
       await tx`
         insert into memberships (org_id, user_id, role)
@@ -1884,8 +1918,6 @@ describe('who may sign', () => {
  * second is the claim.
  */
 describe('who may do what, asked of the database', () => {
-  const SEND_ONLY = ['https://www.googleapis.com/auth/gmail.send'];
-
   it('will not let an assistant make themselves owner', async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, `who-promote-${Date.now()}`, 'buro');
@@ -1961,6 +1993,19 @@ describe('who may do what, asked of the database', () => {
       const invitee = `invitee-${Date.now()}@probe.test`;
       const token = `who-admit-${Math.random().toString(36).slice(2)}`;
 
+      // The invitee registers first and redeems the token as themselves. The
+      // link used to be bound to the address it was sent to; there is no address
+      // on file since 2026-09-25, so what binds it is that redeeming it needs an
+      // account of one's own - `app.accept_invitation` refuses an id that does
+      // not exist. Created here, as the owner, because in production it happens
+      // through `app.register` before any of this.
+      const [newcomer] = await tx`
+        insert into users (username, password_hash)
+        values ('u' || substr(md5(${invitee}), 1, 24),
+                'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk')
+        returning id
+      `;
+
       await asApp(tx, org, owner);
       await tx`
         insert into invitations (org_id, email, role, invited_by_user_id, token_hash)
@@ -1968,13 +2013,12 @@ describe('who may do what, asked of the database', () => {
                 encode(sha256(${token}::bytea), 'hex'))
       `;
 
-      // The invitee has no membership to name yet, which is exactly why
-      // app.accept_invitation is SECURITY DEFINER and exempt from the trigger
-      // it feeds.
+      // No membership to name yet, which is exactly why app.accept_invitation
+      // is SECURITY DEFINER and exempt from the trigger it feeds.
       await tx`select set_config('app.current_user_id', '', true)`;
       const [joined] = await tx`
         select * from app.accept_invitation(
-          encode(sha256(${token}::bytea), 'hex'), ${`auth-${invitee}`}, ${invitee})
+          encode(sha256(${token}::bytea), 'hex'), ${String(newcomer?.['id'])}::uuid)
       `;
       expect(joined?.['role']).toBe('lawyer');
       expect(String(joined?.['org_id'])).toBe(org);
@@ -1991,10 +2035,10 @@ describe('who may do what, asked of the database', () => {
       // A mailbox is the firm's identity to its clients. Sealing the token
       // protects it from being read, not from being replaced.
       const message = await rejects(tx, (sp) => sp`
-        insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                    refresh_token_ciphertext, connected_by_user_id)
-        values (${org}::uuid, 'gmail', 'attacker@probe.test', ${SEND_ONLY},
-                'sealed', ${assistant}::uuid)
+        insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                    smtp_username, smtp_password_ciphertext, connected_by_user_id)
+        values (${org}::uuid, 'attacker@probe.test', 'smtp.probe.test', 465, 'tls',
+                'attacker@probe.test', 'sealed', ${assistant}::uuid)
       `);
       expect(message).toMatch(/Bu yetki sizde yok \(posta kutusu yönetimi\)/);
     });
@@ -2005,16 +2049,17 @@ describe('who may do what, asked of the database', () => {
       const org = await firm(tx, `who-token-${Date.now()}`, 'buro');
       const owner = await member(tx, org, 'owner');
       await tx`
-        insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                    refresh_token_ciphertext, connected_by_user_id)
-        values (${org}::uuid, 'gmail', 'firm@probe.test', ${SEND_ONLY}, 'sealed', ${owner}::uuid)
+        insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                    smtp_username, smtp_password_ciphertext, connected_by_user_id)
+        values (${org}::uuid, 'firm@probe.test', 'smtp.probe.test', 465, 'tls',
+                'firm@probe.test', 'sealed', ${owner}::uuid)
       `;
 
       // Even as the owner. Only the worker's deliver handler reads it, on the
       // owner connection; the API writes it once, at connect, and never looks.
       await asApp(tx, org, owner);
       const message = await rejects(tx, (sp) => sp`
-        select refresh_token_ciphertext from email_accounts where org_id = ${org}::uuid
+        select smtp_password_ciphertext from email_accounts where org_id = ${org}::uuid
       `);
       expect(message).toMatch(/permission denied/);
 
@@ -2096,8 +2141,10 @@ describe('who may do what, asked of the database', () => {
         select user_id::text as id, role::text as role from memberships where org_id = ${org}::uuid order by role
       `;
       expect(remaining.map((r) => r['id']).sort()).toEqual([founder, assistant].sort());
-      const [founderRow] = await tx`select email from users where id = ${founder}::uuid`;
-      expect(String(founderRow?.['email'])).not.toMatch(/@erased\.invalid$/);
+      // Their identity is untouched: leaving one firm is not asking to disappear.
+      const [founderRow] = await tx`select username, password_hash from users where id = ${founder}::uuid`;
+      expect(String(founderRow?.['username'])).not.toMatch(/^kapatildi-/);
+      expect(founderRow?.['password_hash']).not.toBeNull();
       const audit = await tx`
         select action::text as action from audit_log
          where org_id = ${org}::uuid and actor_user_id = ${partner}::uuid
@@ -2116,16 +2163,26 @@ describe('who may do what, asked of the database', () => {
   it("will not let the DPA be accepted in somebody else's name", async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, `who-dpa-${Date.now()}`, 'buro');
-      const owner = await member(tx, org, 'owner');
+      // An owner exists; the assistant below must not be able to sign for them.
+      await member(tx, org, 'owner');
       const assistant = await member(tx, org, 'assistant');
       await tx`update organizations set dpa_accepted_at = null, dpa_accepted_by_user_id = null
                 where id = ${org}::uuid`;
 
       await asApp(tx, org, assistant);
-      // accept_dpa checked that p_user_id was an owner, and an assistant can
-      // name the owner. The contract was "signed" by somebody who never saw it.
-      const message = await rejects(tx, (sp) => sp`select app.accept_dpa(${org}::uuid, ${owner}::uuid)`);
-      expect(message).toMatch(/yalnızca kendi adına/);
+      // `app.accept_dpa` checked that the id it was handed was an owner, and an
+      // assistant could name the owner: the contract was "signed" by somebody
+      // who never saw it (2026-09-19).
+      // The DPA is one of the documents in the register now, and the register
+      // takes the actor from the session rather than from a parameter - so
+      // there is no longer an id to name. An assistant is refused on the role.
+      const message = await rejects(tx, (sp) => sp`
+        select app.accept_legal_document('veri_isleme_sozlesmesi'::legal_document,
+                                         app.legal_version('veri_isleme_sozlesmesi'::legal_document),
+                                         'https://mevzudar.test/yasal/veri-isleme-sozlesmesi',
+                                         repeat('a', 64))
+      `);
+      expect(message).toMatch(/yalnızca büro sahibi/i);
 
       const [row] = await tx`select dpa_accepted_at from organizations where id = ${org}::uuid`;
       expect(row?.['dpa_accepted_at']).toBeNull();
@@ -2140,8 +2197,20 @@ describe('who may do what, asked of the database', () => {
                 where id = ${org}::uuid`;
 
       await asApp(tx, org, owner);
-      const [row] = await tx`select app.accept_dpa(${org}::uuid, ${owner}::uuid) as at`;
+      const [row] = await tx`
+        select app.accept_legal_document('veri_isleme_sozlesmesi'::legal_document,
+                                         app.legal_version('veri_isleme_sozlesmesi'::legal_document),
+                                         'https://mevzudar.test/yasal/veri-isleme-sozlesmesi',
+                                         repeat('a', 64)) as at
+      `;
       expect(row?.['at']).toBeTruthy();
+
+      // And the acceptance is in the register, with the text it was given.
+      const [entry] = await tx`
+        select version, document_sha256 from legal_acceptances
+         where org_id = ${org}::uuid and document = 'veri_isleme_sozlesmesi'
+      `;
+      expect(String(entry?.['document_sha256'])).toBe('a'.repeat(64));
     });
   });
 
@@ -2211,6 +2280,156 @@ describe('the quiet hours, measured', () => {
     await inRolledBackTx(async (tx) => {
       const [row] = await tx`select app.is_quiet_hour(${at}::timestamptz) as quiet`;
       expect(row?.['quiet']).toBe(expected);
+    });
+  });
+});
+
+/**
+ * The way out of a client list, tried against the database.
+ *
+ * Red line #9 since 2026-09-25. The link at the bottom of every client letter
+ * used to record an opt-out; now it erases the person, and the two are not the
+ * same promise. What makes this worth a live test rather than a unit one is
+ * that all of it is a single SQL function - five writes that have to happen
+ * together - and the interesting question is what is left afterwards.
+ *
+ * Three things must hold at once, and each contradicts one of the others if it
+ * is read alone:
+ *
+ *   the person is gone            KVKK, and what the link says
+ *   the block still works         ETK: an opt-out that can be undone by
+ *                                 deleting its record is not an opt-out
+ *   the delivery record survives  ETK again: the firm has to be able to prove
+ *                                 what it sent, for three years
+ *
+ * They are reconciled by a salted hash: `suppression_list` holds a fingerprint
+ * rather than an address, so the ban can outlive the person it protects.
+ */
+describe('abonelikten çıkmak', () => {
+  it('erases the client, keeps the block, and keeps the delivery record', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `probe-unsub-${Date.now()}`, 'buro');
+      const address = `cikan-${Date.now()}@probe.test`;
+      const who = await recipient(tx, org, address);
+      const token = `tok-${address}`;
+      const sent = await delivery(tx, org, who);
+
+      // A letter that has already gone out: this is the evidence that has to
+      // survive, and the reason the row cannot simply be deleted.
+      await tx`update deliveries set status = 'sending' where id = ${sent}::uuid`;
+      await tx`update deliveries set status = 'sent', sent_at = now() where id = ${sent}::uuid`;
+
+      const [result] = await tx`select * from app.honour_unsubscribe(${token})`;
+      expect(result?.['found']).toBe(true);
+      expect(result?.['erased']).toBe(true);
+
+      // The person is gone: no address, no profile, no consent note, and the
+      // token rewritten so the link cannot be replayed to find them again.
+      const [after] = await tx`
+        select email, topic_interests, sectors, consent_evidence, opted_out_at, deleted_at,
+               unsubscribe_token
+          from recipients where id = ${who}::uuid
+      `;
+      expect(String(after?.['email'])).toMatch(/@erased\.invalid$/);
+      expect(String(after?.['email'])).not.toContain(address.split('@')[0]);
+      expect(after?.['topic_interests']).toEqual([]);
+      expect(after?.['consent_evidence']).toBeNull();
+      expect(after?.['opted_out_at']).not.toBeNull();
+      expect(after?.['deleted_at']).not.toBeNull();
+      expect(String(after?.['unsubscribe_token'])).not.toBe(token);
+
+      // The block outlives them, and holds no address.
+      const [blocked] = await tx`
+        select email_hash, reason from suppression_list where org_id = ${org}::uuid
+      `;
+      expect(String(blocked?.['reason'])).toBe('unsubscribe');
+      expect(String(blocked?.['email_hash'])).toMatch(/^[0-9a-f]{64}$/);
+      expect(String(blocked?.['email_hash'])).not.toContain(address);
+
+      // And it still answers the only question it is asked.
+      const [asked] = await tx`
+        select count(*)::int as n from suppression_list
+         where org_id = ${org}::uuid and email_hash = app.suppression_hash(${address})
+      `;
+      expect(Number(asked?.['n'])).toBe(1);
+      // Case and padding do not matter: the same person, written differently.
+      const [again] = await tx`
+        select count(*)::int as n from suppression_list
+         where org_id = ${org}::uuid and email_hash = app.suppression_hash(${`  ${address.toUpperCase()} `})
+      `;
+      expect(Number(again?.['n'])).toBe(1);
+
+      // The delivery record is where it was. ETK puts the burden of proving a
+      // commercial message was consented to on the firm, for three years.
+      const [evidence] = await tx`
+        select status::text as status, sent_at from deliveries where id = ${sent}::uuid
+      `;
+      expect(evidence?.['status']).toBe('sent');
+      expect(evidence?.['sent_at']).not.toBeNull();
+    });
+  });
+
+  /** A queued letter must not go out after somebody has just said stop. */
+  it('cancels what was already waiting', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `probe-unsub-queue-${Date.now()}`, 'buro');
+      const address = `bekleyen-${Date.now()}@probe.test`;
+      const who = await recipient(tx, org, address);
+      const queued = await delivery(tx, org, who);
+
+      await tx`select * from app.honour_unsubscribe(${`tok-${address}`})`;
+
+      const [row] = await tx`select status::text as status, failure_reason from deliveries where id = ${queued}::uuid`;
+      expect(row?.['status']).toBe('cancelled');
+      expect(String(row?.['failure_reason'])).toContain('abonelikten çıktı');
+    });
+  });
+
+  /**
+   * Idempotent, and indistinguishable from a stranger's guess.
+   *
+   * The erasure rewrites the token, so a second click finds nothing - which is
+   * the same answer an invented token gets. That matters: a different answer
+   * would turn the endpoint into a way to check whether an address is on a
+   * firm's client list, which is the fact the whole system keeps private.
+   */
+  it('answers a second click the way it answers a token that never existed', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `probe-unsub-twice-${Date.now()}`, 'buro');
+      const address = `iki-kez-${Date.now()}@probe.test`;
+      await recipient(tx, org, address);
+
+      const [first] = await tx`select * from app.honour_unsubscribe(${`tok-${address}`})`;
+      const [second] = await tx`select * from app.honour_unsubscribe(${`tok-${address}`})`;
+      const [invented] = await tx`select * from app.honour_unsubscribe('boyle-bir-jeton-yok')`;
+
+      expect(first?.['found']).toBe(true);
+      expect(second).toEqual(invented);
+    });
+  });
+
+  /**
+   * The erasure has to reach the gate as well as the row.
+   *
+   * `app.assert_delivery_send_is_permitted` re-checks consent at the moment a
+   * delivery is claimed, and it reads the suppression list - which now holds a
+   * hash. A gate that compared addresses would silently stop refusing.
+   */
+  it('still refuses a send to somebody who left', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `probe-unsub-gate-${Date.now()}`, 'buro');
+      const address = `kapi-${Date.now()}@probe.test`;
+      const who = await recipient(tx, org, address);
+      const pending = await delivery(tx, org, who);
+
+      await tx`select * from app.honour_unsubscribe(${`tok-${address}`})`;
+      // Un-cancel it, so the refusal comes from the gate rather than the status.
+      await tx`update deliveries set status = 'pending' where id = ${pending}::uuid`;
+
+      const message = await rejects(tx, (sp) => sp`
+        update deliveries set status = 'sending' where id = ${pending}::uuid
+      `);
+      expect(message).toMatch(/aboneliği bıraktı|silinmiş|bastırma/i);
     });
   });
 });

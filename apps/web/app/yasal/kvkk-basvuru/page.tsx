@@ -29,7 +29,7 @@ export default function KvkkApplicationPage() {
           ücretsiz sonuçlandırılır.
         </p>
       }
-      version="1.0"
+      version="1.1"
       sections={[
         {
           id: 'once',
@@ -56,8 +56,14 @@ export default function KvkkApplicationPage() {
           content: (
             <ul>
               <li>
-                <strong>E-posta:</strong> Sistemimizde kayıtlı e-posta adresinizden{' '}
-                <a href={`mailto:${COMPANY.email}?subject=${encodeURIComponent('KVKK başvurusu')}`}>{COMPANY.email}</a>
+                <strong>E-posta:</strong> Panele kaydettiğiniz bildirim adresinizden{' '}
+                <a href={`mailto:${COMPANY.email}?subject=${encodeURIComponent('KVKK başvurusu')}`}>{COMPANY.email}</a>.
+                Hesabınızda e-posta adresi tutmadığımız için başka bir adresten gelen başvurularda, hesabın size ait
+                olduğunu panele giriş yaparak doğrulamanızı isteriz.
+              </li>
+              <li>
+                <strong>Panel:</strong> Hesabınızı ve ona bağlı verileri <em>Hesabım</em> sayfasından kendiniz
+                kapatabilirsiniz; silme talebi için ayrıca başvurmanız gerekmez.
               </li>
               <li>
                 <strong>KEP:</strong> <CompanyField field="kepAddress" label="KEP adresi" /> (güvenli elektronik
@@ -88,8 +94,8 @@ export default function KvkkApplicationPage() {
               </ol>
               <p>
                 bulunmalıdır. Bu liste Tebliğ’in başvuru için aradığı bilgilerdir; bunları yalnızca başvurunuzu
-                sonuçlandırmak için kullanırız ve ürünün veritabanına kaydetmeyiz. Başvuru hesabınızda kayıtlı
-                olmayan bir adresten gelirse kimliğinizi doğrulamak için ek bilgi isteyebiliriz.
+                sonuçlandırmak için kullanırız ve ürünün veritabanına kaydetmeyiz. Başvurunun size ait
+                olduğundan emin olamazsak kimliğinizi doğrulamak için ek bilgi isteyebiliriz.
               </p>
             </>
           ),
@@ -102,8 +108,9 @@ export default function KvkkApplicationPage() {
               Başvurunuz bize ulaştığı tarihten itibaren en geç 30 gün içinde, talebinizin niteliğine göre
               sonuçlandırılır ve size yazılı ya da elektronik olarak bildirilir. İşlem ücretsizdir; ayrıca bir
               maliyet gerektirmesi hâlinde Kurulca belirlenen tarifedeki ücret alınabilir. Başvurunuz reddedilir,
-              verilen cevabı yetersiz bulur ya da süresinde cevap alamazsanız, Kişisel Verileri Koruma Kurulu’na
-              şikâyette bulunabilirsiniz.
+              verilen cevabı yetersiz bulur ya da süresinde cevap alamazsanız, cevabı öğrendiğiniz tarihten
+              itibaren 30 gün ve her hâlde başvuru tarihinden itibaren 60 gün içinde Kişisel Verileri Koruma
+              Kurulu’na şikâyette bulunabilirsiniz (KVKK m.14).
             </p>
           ),
         },

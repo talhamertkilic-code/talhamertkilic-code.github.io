@@ -8,7 +8,7 @@ import {
   type Database,
 } from '@mr/db';
 import { dnsInstructions, verifySendingDomain } from '@mr/delivery';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**

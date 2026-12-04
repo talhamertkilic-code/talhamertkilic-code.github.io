@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { ValidationError, type MembershipRole } from '@mr/core';
+import type { MembershipRole } from '@mr/core';
 import { withTenant, type Database } from './client.js';
 
 /**
@@ -73,24 +73,23 @@ export async function inviteMember(
   const token = randomBytes(32).toString('base64url');
 
   return withTenant(db, orgId, async (tx) => {
-    // Somebody who is already in the firm does not need a link, and issuing one
-    // would produce a puzzle: a link that appears to work and changes nothing.
-    const existing = await tx.execute<{ n: number }>(sql`
-      select count(*)::int as n
-      from memberships m
-      join users u on u.id = m.user_id
-      where m.org_id = ${orgId}::uuid and lower(u.email) = lower(${email})
-    `);
-    if ((existing[0]?.n ?? 0) > 0) {
-      throw new ValidationError('Bu e-posta adresi zaten büronuzun bir üyesine ait.');
-    }
+    // There used to be a check here for "this address already belongs to a
+    // member", and it cannot exist any more: members have no address on file
+    // (2026-09-25). The invitation is addressed to a colleague so a link can be
+    // sent; what happens on the other end is a registration, and the seat limit
+    // is what refuses a firm that has run out of room.
+    //
+    // An owner who invites somebody already in the firm now gets a link that
+    // cannot be redeemed twice rather than a refusal, which is a worse message
+    // and the honest cost of not holding addresses.
 
     // Re-inviting is a new link, not a second pending row. Two outstanding
     // invitations for one person means revoking one and believing the person is
     // locked out - so the old one dies here, which also makes a link the owner
     // has lost track of stop working the moment they issue another.
     await tx.execute(sql`
-      update invitations set revoked_at = now(), updated_at = now()
+      update invitations
+         set revoked_at = now(), revoked_by_user_id = ${invitedByUserId}::uuid, updated_at = now()
       where org_id = ${orgId}::uuid
         and lower(email) = lower(${email})
         and accepted_at is null and revoked_at is null
@@ -114,9 +113,11 @@ export async function inviteMember(
 
 export interface PendingInvitation {
   id: string;
+  /** Where the link was sent. The invitee's address, not an identity we keep. */
   email: string;
   role: InvitableRole;
-  invitedByEmail: string | null;
+  /** The login name of whoever issued it. */
+  invitedByUsername: string | null;
   createdAt: Date;
   expiresAt: Date;
   /** Expired but not yet swept: shown as expired rather than hidden. */
@@ -125,7 +126,8 @@ export interface PendingInvitation {
 
 export interface FirmMember {
   userId: string;
-  email: string;
+  /** The name they sign in with. There is no address on file for a member. */
+  username: string;
   role: MembershipRole;
   joinedAt: Date;
 }
@@ -168,11 +170,11 @@ export async function listMembers(
   return withTenant(db, orgId, async (tx) => {
     const memberRows = await tx.execute<{
       user_id: string;
-      email: string;
+      username: string;
       role: MembershipRole;
       created_at: string | Date;
     }>(sql`
-      select m.user_id, u.email, m.role, m.created_at
+      select m.user_id, u.username, m.role, m.created_at
       from memberships m
       join users u on u.id = m.user_id
       where m.org_id = ${orgId}::uuid
@@ -183,11 +185,11 @@ export async function listMembers(
       id: string;
       email: string;
       role: InvitableRole;
-      invited_by_email: string | null;
+      invited_by_username: string | null;
       created_at: string | Date;
       expires_at: string | Date;
     }>(sql`
-      select i.id, i.email, i.role, u.email as invited_by_email, i.created_at, i.expires_at
+      select i.id, i.email, i.role, u.username as invited_by_username, i.created_at, i.expires_at
       from invitations i
       left join users u on u.id = i.invited_by_user_id
       where i.org_id = ${orgId}::uuid
@@ -208,7 +210,7 @@ export async function listMembers(
       },
       members: memberRows.map((r) => ({
         userId: r.user_id,
-        email: r.email,
+        username: r.username,
         role: r.role,
         joinedAt: asDate(r.created_at),
       })),
@@ -216,7 +218,7 @@ export async function listMembers(
         id: r.id,
         email: r.email,
         role: r.role,
-        invitedByEmail: r.invited_by_email,
+        invitedByUsername: r.invited_by_username,
         createdAt: asDate(r.created_at),
         expiresAt: asDate(r.expires_at),
         expired: asDate(r.expires_at).getTime() <= now,
@@ -234,7 +236,8 @@ export async function revokeInvitation(
 ): Promise<boolean> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
-      update invitations set revoked_at = now(), updated_at = now()
+      update invitations
+         set revoked_at = now(), revoked_by_user_id = ${actorUserId}::uuid, updated_at = now()
       where id = ${invitationId}::uuid
         and org_id = ${orgId}::uuid
         and accepted_at is null and revoked_at is null
@@ -256,18 +259,21 @@ export interface AcceptedMembership {
  * On the owner connection, and this is the one place in the product where that
  * is right: the person accepting has no membership yet, so there is no tenant
  * context to set and the row is invisible to any policy-scoped query. Every
- * check - revoked, accepted, expired, wrong address - is made inside
- * `app.accept_invitation`, so no second code path can join somebody to a firm by
- * forgetting one.
+ * check - revoked, accepted, expired - is made inside `app.accept_invitation`,
+ * so no second code path can join somebody to a firm by forgetting one.
+ *
+ * The invitee registers first and redeems the token as themselves. It used to be
+ * bound to the address they signed in with, which made a leaked link worthless
+ * without that mailbox; there is no address on file since 2026-09-25, so what
+ * binds it now is that the token is single-use, expires in seven days, and can
+ * be withdrawn from the panel the moment the owner suspects it went astray.
  */
 export async function acceptInvitation(
   db: Database,
-  input: { token: string; authSubject: string; email: string },
+  input: { token: string; userId: string },
 ): Promise<AcceptedMembership> {
   const rows = await db.execute<{ org_id: string; user_id: string; role: MembershipRole }>(sql`
-    select * from app.accept_invitation(
-      ${hashToken(input.token)}, ${input.authSubject}, ${input.email}
-    )
+    select * from app.accept_invitation(${hashToken(input.token)}, ${input.userId}::uuid)
   `);
 
   const row = rows[0];

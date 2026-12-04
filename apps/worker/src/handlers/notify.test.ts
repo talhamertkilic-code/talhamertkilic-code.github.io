@@ -33,6 +33,8 @@ vi.mock('@mr/db', async (importOriginal) => {
     resolveAlert: vi.fn(),
     dueDeadlineReminders: vi.fn(),
     recordDeadlineReminders: vi.fn(),
+    dueWatchedLawNotices: vi.fn(),
+    recordWatchedLawNotices: vi.fn(),
   };
 });
 
@@ -63,7 +65,7 @@ const logs: Record<string, unknown>[] = [];
 const posted: OutboundEmail[] = [];
 
 function senderThat(send: EmailSender['send']): EmailSender {
-  return { provider: 'gmail', send };
+  return { send };
 }
 
 const recording = senderThat(async (email) => {
@@ -99,6 +101,7 @@ beforeEach(async () => {
   ]);
   s['digestFingerprint']?.mockReturnValue('fp-1');
   s['alreadySent']?.mockResolvedValue(false);
+  s['dueWatchedLawNotices']?.mockResolvedValue([]);
 });
 
 describe('notifying a lawyer', () => {
@@ -318,5 +321,151 @@ describe('reminding a lawyer of a date on the calendar', () => {
     });
     await notify({ sender: refused })(message({ job: 'deadline-reminders' }));
     expect(s['recordDeadlineReminders']).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The law a firm follows has been amended.
+ *
+ * The watch list's missing half, and the one event the inbox cannot show:
+ * mevzuat.gov.tr republishing a law's consolidated text is not a Gazette item
+ * we crawl into a draft. Until 2026-09-26 it was visible only to somebody who
+ * opened the watch page and compared a number to the one they remembered.
+ */
+describe('telling a firm a law it follows has changed', () => {
+  const notice = (over: Record<string, unknown> = {}) => ({
+    userId: lawyer.userId,
+    orgId: lawyer.orgId,
+    email: lawyer.email,
+    lawNumber: 6102,
+    lawNameTr: 'Türk Ticaret Kanunu',
+    updatedOn: '2026-09-24',
+    title: '6102 sayılı Türk Ticaret Kanunu',
+    url: 'https://www.mevzuat.gov.tr/mevzuat?MevzuatNo=6102&MevzuatTur=1&MevzuatTertip=5',
+    ...over,
+  });
+
+  it('sends one message naming the law, the date and the text', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+
+    const result = await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(result).toEqual({ ok: true });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.subject).toContain('6102');
+    expect(posted[0]?.textBody).toContain('Türk Ticaret Kanunu');
+    expect(posted[0]?.textBody).toContain('24 Eylül 2026');
+    expect(posted[0]?.textBody).toContain('mevzuat.gov.tr');
+  });
+
+  /**
+   * Four separate emails about four laws is how a notification channel gets
+   * muted, and then the one that mattered is the one nobody opened.
+   */
+  it('groups every law due for one person into one message', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([
+      notice(),
+      notice({ lawNumber: 6698, lawNameTr: 'Kişisel Verilerin Korunması Kanunu', updatedOn: '2026-09-25' }),
+    ]);
+
+    await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.subject).toContain('2 kanunun');
+    expect(posted[0]?.textBody).toContain('6102');
+    expect(posted[0]?.textBody).toContain('6698');
+  });
+
+  it('sends a separate message to each person, and records each', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([
+      notice(),
+      notice({ userId: '7f3a1c22-0000-4000-8000-0000000000c4', email: 'ortak@buro.example' }),
+    ]);
+
+    await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(posted).toHaveLength(2);
+    expect(s['recordWatchedLawNotices']).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * The product's one unforgivable failure would be sounding certain about a
+   * law it has not read. We know the text changed; we have not read the new one.
+   */
+  it('says what happened and never what changed', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+
+    await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(posted[0]?.textBody).toContain('neyin değiştiğini');
+    expect(posted[0]?.textBody).toMatch(/kendiniz okumadan/i);
+  });
+
+  /** A service notification about the firm's own account: no ETK, no one-click. */
+  it('points at the settings page rather than claiming one-click', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+
+    await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(posted[0]?.oneClickUnsubscribe).toBe(false);
+    expect(posted[0]?.unsubscribeUrl).toContain('/ayarlar/bildirimler');
+  });
+
+  /** Nothing to say is not a failure, and must not produce an empty email. */
+  it('sends nothing when no followed law has moved', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([]);
+
+    expect(await notify()(message({ job: 'watched-law-notices' }))).toEqual({ ok: true });
+    expect(posted).toHaveLength(0);
+    expect(s['recordWatchedLawNotices']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A rejected address will be rejected again in an hour. Recording it stops the
+   * loop; the alert is what brings a person to look.
+   */
+  it('records a permanent failure so it is not retried every hour, and alerts', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+    const sender = senderThat(async () => {
+      throw new EmailSendError('550 5.1.1 unknown recipient', false);
+    });
+
+    await notify({ sender })(message({ job: 'watched-law-notices' }));
+
+    expect(s['recordWatchedLawNotices']).toHaveBeenCalled();
+    expect(s['raiseAlert']).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({ dedupeKey: 'notify:watched-law-failures' }),
+    );
+  });
+
+  /** A transient one is left unrecorded, so the next hour tries again. */
+  it('leaves a transient failure to be retried', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+    const sender = senderThat(async () => {
+      throw new EmailSendError('451 4.3.0 try again', true);
+    });
+
+    await notify({ sender })(message({ job: 'watched-law-notices' }));
+
+    expect(s['recordWatchedLawNotices']).not.toHaveBeenCalled();
+  });
+
+  /** The lawyer's address is personal data too; a log line is a copy of it. */
+  it('never writes the address to the log', async () => {
+    const s = await stubs();
+    s['dueWatchedLawNotices']?.mockResolvedValue([notice()]);
+
+    await notify()(message({ job: 'watched-law-notices' }));
+
+    expect(JSON.stringify(logs)).not.toContain('avukat@buro.example');
   });
 });

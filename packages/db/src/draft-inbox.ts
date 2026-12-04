@@ -294,7 +294,8 @@ export async function changeDraftRecipient(
     const owned = await tx.execute<{ opted_out: boolean; suppressed: boolean; language: string }>(sql`
       select (r.opted_out_at is not null) as opted_out, r.language,
              exists (
-               select 1 from suppression_list s where s.org_id = r.org_id and s.email = r.email
+               select 1 from suppression_list s
+                where s.org_id = r.org_id and s.email_hash = app.suppression_hash(r.email)
              ) as suppressed
         from recipients r
        where r.id = ${input.recipientId}::uuid and r.org_id = ${orgId}::uuid and r.deleted_at is null

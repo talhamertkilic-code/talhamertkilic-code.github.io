@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Shell } from '@/components/panel/Shell';
-import { CONTACT, LIVE_SOURCE_COUNT, MICROSOFT_SENDING_AVAILABLE } from '@/lib/product';
+import { CONTACT, LIVE_SOURCE_COUNT } from '@/lib/product';
 
 export const metadata = { title: 'Yardım' };
 
@@ -23,8 +23,8 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
           yayınlar <Link href="/panel">Yayımlananlar</Link> kutusuna flaş bültenle birlikte düşer.
         </p>
         <p>
-          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, Gmail posta kutunuzu
-          bağlayın (Outlook / Microsoft 365 yakında),
+          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, posta kutunuzu SMTP
+          ayarlarıyla bağlayın (hangi sağlayıcı olursa),
           müvekkillerinizi onay kaynaklarıyla ekleyin. Bu adımlar Yayımlananlar sayfasının üstündeki
           kurulum kartında da durur.
         </p>
@@ -69,37 +69,71 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    id: 'gmail',
-    title: 'Posta kutusunu bağlarken hangi izni istiyorsunuz?',
+    id: 'posta-kutusu',
+    title: 'Posta kutusunu bağlarken ne istiyorsunuz?',
     body: (
       <>
         <p>
-          Yalnızca gönderme izni: Gmail’de <span className="cite">gmail.send</span> (yakında gelecek Outlook /
-          Microsoft 365’te de yalnızca <span className="cite">Mail.Send</span>). Posta kutunuzu okuma, taslak
-          oluşturma ya da silme
-          izni istemeyiz. Sağlayıcının verdiği erişim anahtarı veritabanımızda ayrıca şifrelenerek saklanır.
+          Sağlayıcınızın giden posta (SMTP) ayarlarını: sunucu, port, şifreleme türü, kullanıcı adı ve
+          şifre. Bunları panelde girersiniz; başka bir sitede oturum açmanız gerekmez. Şifreniz
+          veritabanında ayrıca şifrelenerek saklanır ve hiçbir ekranda geri gösterilmez.
         </p>
         <p>
-          Bağlantıyı Ayarlar’dan ya da Google hesabınızın güvenlik sayfasından (“Üçüncü taraf erişimi”)
-          istediğiniz an kaldırabilirsiniz. Bağlamak gönderim
-          başlatmaz; hiçbir ileti onayınız olmadan çıkmaz.
+          <strong>Gelen kutunuz okunamaz.</strong> SMTP yalnızca gönderim protokolüdür; okuma diye bir
+          komutu yoktur. Taslaklarınıza, kişilerinize, takviminize ya da dosyalarınıza da erişilmez.
+        </p>
+        <p>
+          Bağlantı kaydedilmeden önce denenir: sunucuya bağlanılamıyorsa ya da şifre kabul edilmiyorsa
+          kayıt yapılmaz ve nedeni ekranda yazar. Bağlantıyı Ayarlar’dan istediğiniz an kaldırabilirsiniz;
+          şifre aynı anda silinir. Bağlamak gönderim başlatmaz — hiçbir ileti onayınız olmadan çıkmaz.
         </p>
       </>
     ),
   },
   {
-    id: 'microsoft-365',
-    title: 'Microsoft 365’te “yönetici onayı gerekli” uyarısı çıkıyor',
+    id: 'sifre-hangisi',
+    title: 'Hangi şifreyi gireceğim? Hesabımın şifresi çalışmıyor',
     body: (
       <>
         <p>
-          Bazı büroların Microsoft 365 yöneticisi, çalışanların üçüncü taraf uygulamalara kendi başına izin
-          vermesini kapatır. Bu durumda oturum ekranı yönetici onayı ister. Yöneticiniz Microsoft Entra
-          yönetim merkezinde Mevzudar’a bir kez onay verdiğinde bağlantıyı tamamlayabilirsiniz.
+          Büyük sağlayıcılar hesabın kendi şifresini SMTP’de kabul etmez; bunun yerine{' '}
+          <strong>uygulama şifresi</strong> isterler. Gmail ve Google Workspace’te 2 adımlı doğrulamayı
+          açıp 16 harfli bir uygulama şifresi oluşturursunuz; Yahoo, Yandex ve iCloud da aynı şekilde
+          çalışır. Şifreyi boşluksuz yazın: sağlayıcılar okunsun diye dörtlü gruplar hâlinde gösterir.
         </p>
         <p>
-          Onay yalnızca <span className="cite">Mail.Send</span> ve oturum bilgisini kapsar; yöneticiniz onay
-          ekranında bunu görür. Posta kutularını okuma izni istenmez.
+          Microsoft 365’te ayrıca <span className="cite">SMTP AUTH</span> ayarının o posta kutusu için
+          açık olması gerekir; kiracı genelinde kapalı gelir ve yöneticiniz yönetim merkezinden açar.
+        </p>
+        <p>
+          Kendi alan adınız hosting firmanızdaysa sunucu genellikle{' '}
+          <span className="cite">mail.alanadiniz.com.tr</span> olur ve panelinizde “E-posta hesapları →
+          Bağlantı ayarları” altında yazar. 465 çalışmazsa 587 + STARTTLS deneyin.
+        </p>
+        <p>
+          Paylaşımlı hostingde sertifika çoğu zaman sizin adınıza değil sağlayıcının sunucu adına
+          düzenlenmiştir; bu durumda “sunucunun kimliği doğrulanamadı” deriz ve size onay kutusunu
+          <strong> ancak o zaman</strong> gösteririz. İşaretlerseniz bağlantı yine şifreli kalır;
+          vazgeçilen tek şey karşı tarafın adının doğrulanmasıdır ve kararınız kaydedilir. Kalıcı çözüm
+          hosting firmanızdan alan adınıza ait bir sertifika istemektir.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'sifremi-unuttum',
+    title: 'Mevzudar şifremi unuttum',
+    body: (
+      <>
+        <p>
+          Kayıt olurken size bir kez gösterilen <strong>kurtarma kodunuzla</strong> sıfırlayabilirsiniz.
+          E-posta adresinizi tutmadığımız için size sıfırlama bağlantısı gönderemeyiz; tutmadığımız bir
+          adres de sızamaz, ve bu ikisi aynı kararın iki yüzüdür.
+        </p>
+        <p>
+          Kodunuz da yoksa: büro üyesiyseniz büronuzun sahibi panelden şifrenizi sıfırlayabilir. Büro
+          sahibiyseniz ve kodunuz yoksa hesabı açmamızın bir yolu yoktur — kimliğinizi doğrulayacak
+          hiçbir veri elimizde değildir. Kodu bir parola yöneticisinde saklayın.
         </p>
       </>
     ),
@@ -141,6 +175,26 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
         <p>
           <Link href="/panel/takvim">Uyum takvimi</Link> sayfasından abonelik adresi oluşturup tarihleri Outlook,
           Google ya da Apple takviminize ekleyebilirsiniz. Takvimde müvekkil bilgisi bulunmaz.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'bildirim-adresi',
+    title: 'Bildirimler nereye geliyor? Hiç e-posta almıyorum',
+    body: (
+      <>
+        <p>
+          Girişte e-posta adresi istemediğimiz için elimizde size ait bir adres yoktur. Bildirim
+          istiyorsanız <strong>Hesap → Bildirimler</strong> altına bir adres yazarsınız; orası boşken
+          sıklık ayarınız ne olursa olsun hiçbir ileti gönderilmez, bekleyenleri yalnızca panelde
+          görürsünüz.
+        </p>
+        <p>
+          Bu adres yalnızca bildirim için kullanılır: giriş bilgisi değildir, şifre sıfırlamada
+          kullanılmaz ve istediğiniz an boşaltarak silebilirsiniz. İletiler bekleyen taslak sayısını,
+          süresi yaklaşan yükümlülükleri ve takip ettiğiniz bir kanunun metninin değiştiğini söyler;
+          müvekkil adı, adresi ya da özet metni hiçbir zaman konmaz.
         </p>
       </>
     ),
@@ -221,7 +275,7 @@ export default function HelpPage() {
     <Shell title="Yardım" lede="İlk haftada sorulanlar ve bize nasıl ulaşacağınız">
       <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
-          {GUIDES.filter((guide) => MICROSOFT_SENDING_AVAILABLE || guide.id !== 'microsoft-365').map((guide, i) => (
+          {GUIDES.map((guide, i) => (
             <details
               key={guide.id}
               id={guide.id}

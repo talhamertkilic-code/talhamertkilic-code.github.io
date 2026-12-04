@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AuthProvider } from '@mr/core';
 import { legislationUpdatesBetween, type Database, type LegislationUpdateRow } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**

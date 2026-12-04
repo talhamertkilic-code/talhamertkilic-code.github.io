@@ -1,4 +1,4 @@
-import { index, pgEnum, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { index, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 import { organizations } from './tenancy.js';
 
@@ -57,6 +57,8 @@ export const recipients = pgTable(
 
     /** Soft delete so delivery history stays auditable for the ETK retention period. */
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /** Null when the system deleted it: retention, or the client's own unsubscribe. */
+    deletedByUserId: uuid('deleted_by_user_id'),
     ...timestamps,
   },
   (t) => [
@@ -69,15 +71,22 @@ export const recipients = pgTable(
 /**
  * Addresses that must never be written to again: hard bounces, complaints and
  * opt-outs. Checked before every send, ahead of any targeting logic.
+ *
+ * It holds fingerprints, not addresses. Unsubscribing erases the client
+ * (`app.honour_unsubscribe`), and a block that kept a copy of the very address
+ * just erased would have made that erasure a fiction. A salted hash answers the
+ * only question this table is asked - "is this address blocked?" - and cannot be
+ * read back into a list of people.
  */
 export const suppressionList = pgTable(
   'suppression_list',
   {
     id: primaryId(),
     orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
-    email: text('email').notNull(),
+    /** `app.suppression_hash(address)`: sha256 of the normalised address plus a per-installation salt. */
+    emailHash: text('email_hash').notNull(),
     reason: text('reason').notNull(),
     suppressedAt: timestamp('suppressed_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique('suppression_list_org_email_unique').on(t.orgId, t.email)],
+  (t) => [unique('suppression_list_org_hash_unique').on(t.orgId, t.emailHash)],
 );

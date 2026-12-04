@@ -21,7 +21,7 @@ Faz 1 (kaynak toplama çekirdeği) sırada.
 | `docs/specs/veri-alim-dayanikliligi.md` | Yedek plan zinciri, yoklama ritmi, ölü adam düğmesi |
 | `docs/compliance/kvkk-veri-guvenligi-programi.md` | KVKK 2024/1718 kararına karşı tam uyum programı |
 | `docs/compliance/veri-yasam-dongusu.md` | Saklama, arşivleme ve imha politikası |
-| `docs/kurulum-adimlari.md` | Anahtarlar nereden alınır (Supabase, Google OAuth, Telegram) |
+| `docs/kurulum-adimlari.md` | Anahtarlar nereden alınır (Supabase veritabanı, giriş anahtarı, Telegram) |
 | `docs/canliya-cikis-kontrol-listesi.md` | Dev→canlı geçişinde sessizce bozulacak şeyler |
 
 ## Kurulum

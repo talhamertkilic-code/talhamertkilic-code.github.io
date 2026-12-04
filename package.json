@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "tsc --build --force",
+    "typecheck": "tsc --build --force && npm run typecheck -w @mr/web",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint . && npm run lint -w @mr/web",
@@ -27,7 +27,8 @@
     "ops:act": "npm run ops:act -w @mr/db --",
     "telegram:kur": "npm run telegram:kur -w @mr/worker --",
     "bildirim:kur": "npm run bildirim:kur -w @mr/worker --",
-    "site:sources": "npm run site:sources -w @mr/db"
+    "site:sources": "npm run site:sources -w @mr/db",
+    "e2e:panel": "node apps/web/e2e/panel-akisi.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

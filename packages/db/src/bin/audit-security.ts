@@ -54,8 +54,17 @@ const ACCEPTED = new Map<string, string>([
   ['unindexed-fk:draft_recipients.draft_recipients_decided_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
   ['unindexed-fk:draft_revisions.draft_revisions_edited_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
   ['unindexed-fk:email_accounts.email_accounts_connected_by_user_id_fkey', 'One row per firm.'],
-  ['unindexed-fk:oauth_states.oauth_states_org_id_fkey', 'Rows live ten minutes; the table is never more than a handful of rows.'],
-  ['unindexed-fk:oauth_states.oauth_states_user_id_fkey', 'Same.'],
+  // The deletion convention's actor columns (20260925104000). Every one of them
+  // answers "who removed this row?" and none of them is ever a lookup path: the
+  // question is asked of a row somebody already has in front of them. All are
+  // ON DELETE SET NULL onto `users`, which is a table nothing deletes from -
+  // closing an account pseudonymises the row rather than removing it.
+  ['unindexed-fk:calendar_feeds.calendar_feeds_deleted_by_user_id_fkey', 'One row per firm; ON DELETE SET NULL onto a table nothing deletes from.'],
+  ['unindexed-fk:email_accounts.email_accounts_revoked_by_user_id_fkey', 'One live row per firm; same as connected_by_user_id above.'],
+  ['unindexed-fk:invitations.invitations_revoked_by_user_id_fkey', 'Read by org and token, never by who revoked it; retention clears the table.'],
+  ['unindexed-fk:organizations.organizations_closed_by_user_id_fkey', 'Asked of one firm at a time, and only after it is closed.'],
+  ['unindexed-fk:recipients.recipients_deleted_by_user_id_fkey', 'Recipients are read by org and email; the deleter is shown beside a row already in hand.'],
+  ['unindexed-fk:watched_laws.watched_laws_deleted_by_user_id_fkey', 'Read by org, and at most two hundred rows per firm.'],
   ['unindexed-fk:operator_alerts.operator_alerts_source_id_sources_id_fk', 'Small table, triaged by status and severity.'],
   ['unindexed-fk:org_sources.org_sources_source_id_sources_id_fk', 'Covered by the index on (org_id, is_enabled); at most 23 rows per firm.'],
   ['unindexed-fk:subscriptions.subscriptions_plan_id_plans_id_fk', 'One row per firm, three plans.'],
@@ -125,6 +134,55 @@ async function run(databaseUrl: string): Promise<number> {
       order by 1
     `) {
       record('tenant-table-rls-not-forced', row.relname);
+    }
+
+    /*
+     * Every tenant table says how a row is removed from it.
+     *
+     * `deletion_conventions` (20260925104000) is the list, and this is what
+     * makes it a rule rather than a document: a table carrying `org_id` that is
+     * not named there fails the audit, and a convention naming a column that
+     * does not exist fails it too.
+     *
+     * The entry costs one row and one sentence, and writing it is the point -
+     * the cheap path is adding `deleted_at`, and the expensive path is having
+     * to say out loud why a table never loses rows. Before this list, the
+     * schema had three different words for deleted and four tables with no word
+     * at all, and "which rows here are deleted?" had no answer short of reading
+     * every table definition.
+     */
+    for (const row of await sql<{ relname: string }[]>`
+      select c.relname
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id'
+                         and a.attnum > 0 and not a.attisdropped
+      where n.nspname = 'public' and c.relkind = 'r'
+        and not exists (
+          select 1 from public.deletion_conventions d where d.table_name = c.relname
+        )
+      order by 1
+    `) {
+      record('table-without-deletion-convention', row.relname);
+    }
+
+    for (const row of await sql<{ table_name: string; missing: string }[]>`
+      select d.table_name, col.name as missing
+      from public.deletion_conventions d
+      cross join lateral (values (d.marker_column), (d.actor_column)) as col(name)
+      where col.name is not null
+        and col.name <> 'NULL'
+        and not exists (
+          select 1
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          join pg_attribute a on a.attrelid = c.oid and a.attname = col.name
+                             and a.attnum > 0 and not a.attisdropped
+          where n.nspname = 'public' and c.relname = d.table_name
+        )
+      order by 1, 2
+    `) {
+      record('deletion-convention-names-a-missing-column', `${row.table_name}.${row.missing}`);
     }
 
     // Two functions with one name.

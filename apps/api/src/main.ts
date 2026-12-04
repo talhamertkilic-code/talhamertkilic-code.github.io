@@ -4,11 +4,10 @@ import {
   clientAddress,
   SENSITIVE_KEYS,
   loggableError,
+  createPasswordAuthProvider,
   createRateLimiter,
-  createSupabaseAuthProvider,
   decodeEncryptionKey,
   loadConfig,
-  supabaseJwksUrl,
   type RateLimitRule,
 } from '@mr/core';
 import {
@@ -21,16 +20,24 @@ import { parseChatIds, sendToAll } from '@mr/alerts';
 import { CRAWLER_UA } from '@mr/fetcher';
 import { botPage } from './bot-page.js';
 import pino from 'pino';
+import { authErrorResponse } from './authenticate.js';
 import {
-  authErrorResponse,
-  completeGoogleFlow,
-  completeMicrosoftFlow,
-  disconnectMailbox,
-  startGoogleFlow,
-  startMicrosoftFlow,
-  type MicrosoftOAuthDeps,
-  type OAuthDeps,
-} from './oauth-routes.js';
+  deleteMailbox,
+  getMailbox,
+  postMailboxTest,
+  putMailbox,
+  type MailboxDeps,
+} from './mailbox-routes.js';
+import {
+  postChangePassword,
+  postRecoverPassword,
+  postRefresh,
+  postRegister,
+  postSignIn,
+  postSignOut,
+  type AuthRoutesDeps,
+} from './auth-routes.js';
+import { createLegalRoutes, type LegalDeps } from './legal-routes.js';
 import { createDsrRequest, eraseSubject, exportSubject, type DsrDeps } from './dsr-routes.js';
 import {
   getDraft,
@@ -73,10 +80,10 @@ import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relev
 import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery-settings-routes.js';
 import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
-import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
+import { getMe, type OnboardingDeps } from './onboarding-routes.js';
 import { patchPlan } from './plan-routes.js';
-import { deleteAccount, postAcceptDpa } from './account-routes.js';
-import { getOperations, operationsPreflight } from './operations-routes.js';
+import { deleteAccount } from './account-routes.js';
+import { getOperations, permittedOrigin } from './operations-routes.js';
 import {
   deleteInvitation,
   deleteMember,
@@ -85,6 +92,7 @@ import {
   patchMemberRole,
   postAcceptInvitation,
   postInvite,
+  postMemberPasswordReset,
   postPartnerInquiry,
   type MemberDeps,
 } from './member-routes.js';
@@ -98,10 +106,9 @@ import { loggablePath } from './loggable-path.js';
  * authentication. The opt-out link has to be: it is printed in an email and
  * clicked by somebody who has no account with us and never will.
  *
- * The mailbox routes are the exception: they authenticate. Starting a flow needs
- * the firm owner's bearer token, and the callback - which arrives from Google
- * with no session at all - is bound to a firm only by a single-use state. See
- * oauth-routes.ts for why that state is treated as a credential.
+ * Signing in is the other unauthenticated surface, and it is small on purpose:
+ * register, sign in, refresh, sign out, recover. Everything else resolves a
+ * membership first. See auth-routes.ts for why the refusals are all one message.
  */
 
 const config = loadConfig();
@@ -146,96 +153,79 @@ const unsubscribe = createUnsubscribeHandler({
 /**
  * How access tokens are verified.
  *
- * The project reference is enough and is preferred: Supabase publishes an ES256
- * public key, so nothing secret is held for verification, there is no
- * verification key that can leak, and a rotation needs no redeploy. The shared
- * HS256 secret is the fallback for a project that has not moved to asymmetric
- * keys - a value that both signs and verifies is one leak away from anybody
- * minting a token for any user of any firm.
+ * Ours since 2026-09-25: one secret, signing and verifying in the same process.
+ * There is no project reference and no JWKS endpoint, because there is no third
+ * party left in the sign-in path - which is what made identity portable to
+ * Turkey along with the rest of the data (CLAUDE.md).
  */
-const auth = config.SUPABASE_PROJECT_REF
-  ? createSupabaseAuthProvider({ jwksUrl: supabaseJwksUrl(config.SUPABASE_PROJECT_REF) })
-  : config.SUPABASE_JWT_SECRET
-    ? createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET })
-    : null;
+const auth = config.AUTH_JWT_SECRET
+  ? createPasswordAuthProvider({ secret: config.AUTH_JWT_SECRET })
+  : null;
+
+if (!auth) {
+  logger.warn('Authentication is disabled: AUTH_JWT_SECRET is required to sign and verify access tokens');
+}
 
 /**
- * Where Google sends the browser back after a mailbox is connected.
+ * Registering and signing in.
  *
- * One constant for the address we give Google and the route that answers it,
- * because they drifted apart once: the code sent `/oauth/google/callback`
- * while the Google console, the setup guide and the go-live checklist all said
- * `/auth/google/callback`. Measured 2026-09-13 against Google itself - the
- * address the code sent was refused with `redirect_uri_mismatch` before any
- * sign-in page, so no firm could have connected a mailbox. The console entry is
- * the one that is hard to change (it is shared with production), so the code
- * follows it.
+ * Two connections, and the split is the point: anything a signed-in person does
+ * goes through mr_app, where row-level security decides, and the three calls
+ * made before anybody is signed in go through the owner connection, because at
+ * that moment there is no member and no tenant to scope to.
  */
-const GOOGLE_CALLBACK_PATH = '/auth/google/callback';
+const authRoutes: AuthRoutesDeps | null = auth
+  ? {
+      db: db.app,
+      ownerDb: db.owner,
+      auth,
+      secret: config.AUTH_JWT_SECRET as string,
+      log: (event) => logger.info(event),
+    }
+  : null;
 
 /**
- * Microsoft's redirect URI, registered in the Azure app registration under
- * "Web" (docs/microsoft-365-kurulumu.md). Same shape as Google's so the site's
- * rewrite list stays one pattern.
- */
-const MICROSOFT_CALLBACK_PATH = '/auth/microsoft/callback';
-
-/**
- * Sending configuration, resolved once at boot.
+ * The firm's sending mailbox, over SMTP.
  *
- * Null when a deployment has not been given the Google client or the encryption
- * key - which is a valid way to run this: the whole Solo package needs neither.
- * The routes then answer 501 rather than half-working.
+ * Null when the deployment has no encryption key, which is a valid way to run
+ * this: the whole Solo package needs none of it. The routes then answer 501
+ * rather than half-working - and storing a mailbox password without a key to
+ * seal it is the one thing that must never be the fallback.
  */
-const oauth: OAuthDeps | null =
-  config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET &&
-  config.TOKEN_ENCRYPTION_KEY && auth
+const mailbox: MailboxDeps | null =
+  auth && config.TOKEN_ENCRYPTION_KEY
     ? {
         // The RLS-bound connection: these routes act for a signed-in user, so
         // every query they make must be decided by row-level security rather
         // than by this code being careful.
         db: db.app,
         auth,
-        clientId: config.GOOGLE_OAUTH_CLIENT_ID,
-        clientSecret: config.GOOGLE_OAUTH_CLIENT_SECRET,
-        // Must match the Google console entry character for character.
-        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}${GOOGLE_CALLBACK_PATH}`,
-        appUrl: config.PUBLIC_BASE_URL,
         encryptionKey: decodeEncryptionKey(config.TOKEN_ENCRYPTION_KEY),
         log: (event) => logger.info(event),
+        // Production connects only to a real mail server: one of the four SMTP
+        // ports, and not an address on this machine's own network. Lifted outside
+        // production for the local SMTP server the tests talk to.
+        allowUnsafeSmtpTarget: config.NODE_ENV !== 'production',
       }
     : null;
 
-if (!oauth) {
+if (!mailbox) {
   logger.warn(
-    'Gmail connection is disabled: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, ' +
-      'TOKEN_ENCRYPTION_KEY and a Supabase project ref are all required',
+    'Client mailbox connection is disabled: TOKEN_ENCRYPTION_KEY and AUTH_JWT_SECRET are both required',
   );
 }
 
-/** Outlook and Microsoft 365. Independent of Google's: a deployment may offer either, or both. */
-const microsoftOauth: MicrosoftOAuthDeps | null =
-  config.MICROSOFT_OAUTH_CLIENT_ID && config.MICROSOFT_OAUTH_CLIENT_SECRET &&
-  config.TOKEN_ENCRYPTION_KEY && auth
-    ? {
-        db: db.app,
-        auth,
-        tenant: config.MICROSOFT_OAUTH_TENANT_ID,
-        clientId: config.MICROSOFT_OAUTH_CLIENT_ID,
-        clientSecret: config.MICROSOFT_OAUTH_CLIENT_SECRET,
-        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}${MICROSOFT_CALLBACK_PATH}`,
-        appUrl: config.PUBLIC_BASE_URL,
-        encryptionKey: decodeEncryptionKey(config.TOKEN_ENCRYPTION_KEY),
-        log: (event) => logger.info(event),
-      }
-    : null;
+/** The legal texts and the register of who accepted them. */
+const legal: LegalDeps | null = auth
+  ? {
+      db: db.app,
+      auth,
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      log: (event) => logger.info(event),
+    }
+  : null;
 
-if (!microsoftOauth) {
-  logger.warn(
-    'Outlook / Microsoft 365 connection is disabled: MICROSOFT_OAUTH_CLIENT_ID, ' +
-      'MICROSOFT_OAUTH_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY are required',
-  );
-}
+const legalRoutes = legal ? createLegalRoutes(legal) : null;
 
 /**
  * KVKK tooling for the firm to answer its own clients.
@@ -268,21 +258,48 @@ const rateLimiter = createRateLimiter();
  */
 /**
  * The API's own settings, as the operations panel shows them: flags, never
- * values. Whether Microsoft sending is switched on, whether Google sign-in is
- * configured, whether rate limits trust a proxy - the questions an operator
- * asks first when something about sign-in or sending looks wrong.
+ * values. Whether sign-in is configured, whether a firm can connect a mailbox,
+ * whether rate limits trust a proxy - the questions an operator asks first when
+ * something about signing in or sending looks wrong.
  */
 const apiStartedAt = new Date().toISOString();
 function apiReport(): Record<string, unknown> {
   return {
     startedAt: apiStartedAt,
     nodeEnv: config.NODE_ENV,
-    googleOAuth: oauth !== null,
-    microsoftOAuth: microsoftOauth !== null,
+    signIn: authRoutes !== null,
+    clientMailbox: mailbox !== null,
     trustProxy: config.TRUST_PROXY,
     separateAppRole: config.DATABASE_URL_APP !== undefined,
   };
 }
+
+/**
+ * The origins the panel is served from.
+ *
+ * The site and the API are different origins by design - `mevzudar.com` and
+ * `api.mevzudar.com` - so every call the panel makes is cross-origin and needs a
+ * header saying so. There was none: only `/operasyon` had CORS, and measured in a
+ * browser on 2026-09-26 the registration POST to `/kayit` was blocked at the
+ * preflight with "No 'Access-Control-Allow-Origin' header is present". Nothing in
+ * the panel could have worked in production.
+ *
+ * Same allowlist shape as the operations board, and the same rule: an origin is
+ * echoed back only if it is on the list. Never `*` - these responses carry session
+ * tokens, and a wildcard would let any page on the internet read them.
+ */
+const panelCors = {
+  allowedOrigins: [
+    new URL(config.PUBLIC_BASE_URL).origin,
+    ...(config.WEB_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter((o) => o.length > 0),
+  ],
+  // Any localhost port outside production, so `next dev` on 3000 reaches an API
+  // on 3001 without a second setting.
+  allowLocalhost: config.NODE_ENV !== 'production',
+};
 
 const operationsCors = {
   allowedOrigins: [
@@ -505,6 +522,49 @@ function send(res: ServerResponse, response: HttpResponse): void {
   res.end(response.body);
 }
 
+/**
+ * The CORS headers this request's origin has earned, or none.
+ *
+ * Computed once and merged into every response by `route`, rather than added at
+ * each door. Fifty routes cannot each remember a header, and the one that forgets
+ * is the one a firm's panel calls.
+ */
+function panelCorsHeaders(req: IncomingMessage): Record<string, string> {
+  const origin = req.headers.origin;
+  if (!origin) return {};
+  // Both allowlists: the panel's, and the operations board's, which may be served
+  // from somewhere else entirely (`OPS_ALLOWED_ORIGINS`).
+  const permitted =
+    permittedOrigin(origin, panelCors.allowedOrigins, panelCors.allowLocalhost) ??
+    permittedOrigin(origin, operationsCors.allowedOrigins, operationsCors.allowLocalhost);
+  // Vary either way: a cache must not hand one origin's answer to another.
+  return permitted
+    ? { 'Access-Control-Allow-Origin': permitted, Vary: 'Origin' }
+    : { Vary: 'Origin' };
+}
+
+/**
+ * The preflight, answered for every path before routing.
+ *
+ * A browser sends this before any cross-origin call carrying `Authorization`, and
+ * it carries no credentials of its own - so there is nothing to authenticate and
+ * nothing to rate limit, only a question about headers. Answered in one place
+ * because fifty routes cannot each remember to.
+ */
+function preflight(req: IncomingMessage): HttpResponse {
+  return {
+    status: 204,
+    contentType: 'text/plain; charset=utf-8',
+    body: '',
+    headers: {
+      ...panelCorsHeaders(req),
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+      'Access-Control-Max-Age': '600',
+    },
+  };
+}
+
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   const method = req.method ?? 'GET';
@@ -513,7 +573,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // session: one shared operator token, and data that belongs to no tenant.
   if (url.pathname === '/operasyon') {
     const origin = req.headers.origin;
-    if (method === 'OPTIONS') { send(res, operationsPreflight(operationsCors, origin)); return; }
+    // The preflight for this path is answered before routing, by `preflight`,
+    // which consults this allowlist too.
     if (method === 'GET') {
       const refused = limited(req, RATE_LIMITS.authenticated, 'operasyon');
       if (refused) { send(res, refused); return; }
@@ -596,111 +657,124 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  if (url.pathname.startsWith('/oauth/microsoft') || url.pathname === MICROSOFT_CALLBACK_PATH) {
-    if (!microsoftOauth) {
+  /**
+   * Signing in, and everything around it.
+   *
+   * The only authenticated-adjacent surface a stranger can reach, so every one
+   * of these is rate limited by address and the refusals are deliberately
+   * indistinguishable from each other (auth-routes.ts).
+   */
+  if (
+    url.pathname === '/kayit' ||
+    url.pathname === '/giris' ||
+    url.pathname === '/oturum/yenile' ||
+    url.pathname === '/cikis' ||
+    url.pathname === '/sifre' ||
+    url.pathname === '/sifre/kurtar'
+  ) {
+    if (!authRoutes) {
       send(res, {
         status: 501,
         contentType: 'application/json; charset=utf-8',
-        body: JSON.stringify({ error: 'Outlook / Microsoft 365 bağlantısı bu kurulumda yapılandırılmamış.' }),
+        body: JSON.stringify({ error: 'Kimlik doğrulama yapılandırılmamış.' }),
       });
       return;
     }
 
     try {
-      if (url.pathname === '/oauth/microsoft/start' && method === 'POST') {
-        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-start');
+      if (url.pathname === '/kayit' && method === 'POST') {
+        // Each one creates a firm. Unbounded, this endpoint is how somebody
+        // fills the organizations table as fast as they can make requests.
+        const refused = limited(req, RATE_LIMITS.signUp, 'kayit');
         if (refused) { send(res, refused); return; }
-        send(res, await startMicrosoftFlow(microsoftOauth, req.headers.authorization));
+        send(res, await postRegister(authRoutes, await readJsonBody(req)));
         return;
       }
-      if (url.pathname === MICROSOFT_CALLBACK_PATH && method === 'GET') {
-        const refused = limited(req, RATE_LIMITS.oauthCallback, 'oauth-callback');
+      if (url.pathname === '/giris' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.signIn, 'giris');
         if (refused) { send(res, refused); return; }
-        send(
-          res,
-          await completeMicrosoftFlow(microsoftOauth, {
-            code: url.searchParams.get('code') ?? undefined,
-            state: url.searchParams.get('state') ?? undefined,
-            error: url.searchParams.get('error') ?? undefined,
-          }),
-        );
+        send(res, await postSignIn(authRoutes, await readJsonBody(req)));
         return;
       }
-      // Disconnecting is provider-neutral - one live account per firm - so it
-      // shares Google's route; this path exists so a Microsoft-only deployment
-      // has one too.
-      if (url.pathname === '/oauth/microsoft/disconnect' && method === 'POST') {
-        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-disconnect');
+      if (url.pathname === '/oturum/yenile' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.authenticated, 'yenile');
         if (refused) { send(res, refused); return; }
-        send(res, await disconnectMailbox(microsoftOauth, req.headers.authorization));
+        send(res, await postRefresh(authRoutes, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname === '/cikis' && method === 'POST') {
+        send(res, await postSignOut(authRoutes, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname === '/sifre' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.signIn, 'sifre');
+        if (refused) { send(res, refused); return; }
+        send(res, await postChangePassword(authRoutes, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname === '/sifre/kurtar' && method === 'POST') {
+        // The tightest of the lot: a recovery code is the one credential that
+        // is short enough to be worth guessing at all.
+        const refused = limited(req, RATE_LIMITS.recovery, 'kurtar');
+        if (refused) { send(res, refused); return; }
+        send(res, await postRecoverPassword(authRoutes, await readJsonBody(req)));
         return;
       }
     } catch (error) {
-      const response = authErrorResponse(error);
-      if (response) {
-        send(res, response);
-        return;
-      }
+      const response = bodyErrorResponse(error) ?? authErrorResponse(error);
+      if (response) { send(res, response); return; }
       throw error;
     }
   }
 
-  if (url.pathname.startsWith('/oauth/google') || url.pathname === GOOGLE_CALLBACK_PATH) {
-    if (!oauth) {
+  /**
+   * The legal texts, and the register of who accepted them.
+   *
+   * `GET /yasal/metinler` is unauthenticated: the consent dialog is shown to
+   * somebody who has just registered and accepted nothing, and a notice behind a
+   * login is a notice nobody was given.
+   */
+  if (url.pathname.startsWith('/yasal/')) {
+    if (!legalRoutes) {
       send(res, {
         status: 501,
         contentType: 'application/json; charset=utf-8',
-        body: JSON.stringify({ error: 'Posta kutusu bağlama bu kurulumda yapılandırılmamış.' }),
+        body: JSON.stringify({ error: 'Kimlik doğrulama yapılandırılmamış.' }),
       });
       return;
     }
 
     try {
-      if (url.pathname === '/oauth/google/start' && method === 'POST') {
-        // Each start writes an oauth_states row, so an unbounded caller could
-        // grow that table as fast as it can make requests.
-        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-start');
+      if (url.pathname === '/yasal/metinler' && method === 'GET') {
+        const refused = limited(req, RATE_LIMITS.authenticated, 'yasal-metinler');
         if (refused) { send(res, refused); return; }
-        send(res, await startGoogleFlow(oauth, req.headers.authorization));
+        send(res, await legalRoutes.getDocuments());
         return;
       }
-      // GET, because Google redirects a browser here. It is the one endpoint
-      // that acts on a GET, and the single-use state is what makes that safe:
-      // a link scanner following it burns a state rather than connecting anything.
-      if (url.pathname === GOOGLE_CALLBACK_PATH && method === 'GET') {
-        const refused = limited(req, RATE_LIMITS.oauthCallback, 'oauth-callback');
-        if (refused) { send(res, refused); return; }
-        send(
-          res,
-          await completeGoogleFlow(oauth, {
-            code: url.searchParams.get('code') ?? undefined,
-            state: url.searchParams.get('state') ?? undefined,
-            error: url.searchParams.get('error') ?? undefined,
-          }),
-        );
+      const refused = limited(req, RATE_LIMITS.authenticated, 'yasal');
+      if (refused) { send(res, refused); return; }
+
+      if (url.pathname === '/yasal/kabul' && method === 'POST') {
+        send(res, await legalRoutes.postAccept(req.headers.authorization, await readJsonBody(req)));
         return;
       }
-      if (url.pathname === '/oauth/google/disconnect' && method === 'POST') {
-        // The one mailbox route that had no limit (2026-09-13 security review).
-        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-disconnect');
-        if (refused) { send(res, refused); return; }
-        send(res, await disconnectMailbox(oauth, req.headers.authorization));
+      if (url.pathname === '/yasal/kabuller' && method === 'GET') {
+        send(res, await legalRoutes.getRegister(req.headers.authorization));
         return;
       }
     } catch (error) {
-      const response = authErrorResponse(error);
-      if (response) {
-        send(res, response);
-        return;
-      }
+      const response = bodyErrorResponse(error) ?? authErrorResponse(error);
+      if (response) { send(res, response); return; }
       throw error;
     }
   }
 
   // The front door. The only endpoints a valid token with no firm behind it may
   // reach: everything below resolves a membership and refuses without one, which
-  // is a closed loop for somebody who has just created an account.
-  if (url.pathname === '/baslangic' || url.pathname === '/ben' || url.pathname === '/davet/kabul') {
+  // is a closed loop for somebody who has just registered. Creating the firm is
+  // no longer one of them - `POST /kayit` does it in the same call that creates
+  // the person.
+  if (url.pathname === '/ben' || url.pathname === '/davet/kabul') {
     if (!product) {
       send(res, {
         status: 501,
@@ -716,10 +790,6 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
       if (url.pathname === '/ben' && method === 'GET') {
         send(res, await getMe(product, req.headers.authorization));
-        return;
-      }
-      if (url.pathname === '/baslangic' && method === 'POST') {
-        send(res, await postSignUp(product, req.headers.authorization, await readJsonBody(req)));
         return;
       }
       // Joining an existing firm: a valid token and no membership, which is the
@@ -820,11 +890,46 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         return;
       }
 
-      // The owner accepts the data processing agreement. Without it the database
-      // refuses every client (KVKK m.12/2), so this is what switches the Büro
-      // package's client email on.
-      if (url.pathname === '/ayarlar/veri-isleme-sozlesmesi' && method === 'POST') {
-        send(res, await postAcceptDpa(product, req.headers.authorization, await readJsonBody(req)));
+      // Connecting the firm's sending mailbox: one SMTP connection, tested
+      // before it is stored. The DPA that used to live at
+      // /ayarlar/veri-isleme-sozlesmesi is now one of the documents behind
+      // POST /yasal/kabul, so that every acceptance lands in one register.
+      if (url.pathname === '/ayarlar/posta' && mailbox) {
+        if (method === 'GET') {
+          send(res, await getMailbox(mailbox, req.headers.authorization));
+          return;
+        }
+        if (method === 'PUT') {
+          // Limited, because this opens a connection to a host and port the
+          // caller chose. See RATE_LIMITS.mailboxProbe.
+          const refused = limited(req, RATE_LIMITS.mailboxProbe, 'posta-kur');
+          if (refused) {
+            send(res, refused);
+            return;
+          }
+          send(res, await putMailbox(mailbox, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+        if (method === 'DELETE') {
+          send(res, await deleteMailbox(mailbox, req.headers.authorization));
+          return;
+        }
+      }
+      if (url.pathname === '/ayarlar/posta/dene' && method === 'POST' && mailbox) {
+        const refused = limited(req, RATE_LIMITS.mailboxProbe, 'posta-dene');
+        if (refused) {
+          send(res, refused);
+          return;
+        }
+        send(res, await postMailboxTest(mailbox, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname.startsWith('/ayarlar/posta') && !mailbox) {
+        send(res, {
+          status: 501,
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify({ error: 'Posta kutusu bağlama bu kurulumda yapılandırılmamış.' }),
+        });
         return;
       }
 
@@ -938,6 +1043,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send(res, await deleteInvitation(members, req.headers.authorization, invitePath[1]));
           return;
         }
+        // The owner hands a colleague a new password. Before the :id routes,
+        // because it is a longer path under the same prefix.
+        const resetPath = /^\/uyeler\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/sifre$/.exec(url.pathname);
+        if (resetPath?.[1] && method === 'POST') {
+          send(res, await postMemberPasswordReset(members, req.headers.authorization, resetPath[1]));
+          return;
+        }
+
         const memberPath = /^\/uyeler\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
         if (memberPath?.[1]) {
           if (method === 'DELETE') {
@@ -1057,6 +1170,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 }
 
 const server = createServer((req, res) => {
+  // Set before routing, so every response carries it and no route can forget.
+  // `writeHead` in `send` merges with what is already set here rather than
+  // replacing it, because the names do not collide.
+  for (const [name, value] of Object.entries(panelCorsHeaders(req))) {
+    res.setHeader(name, value);
+  }
+
+  if ((req.method ?? 'GET') === 'OPTIONS') {
+    send(res, preflight(req));
+    return;
+  }
+
   route(req, res).catch((error: unknown) => {
     logger.error({ err: loggableError(error), path: loggablePath(req.url) }, 'request failed');
     // Never the underlying message: it can name a table or a token.

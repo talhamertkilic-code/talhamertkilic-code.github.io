@@ -229,24 +229,36 @@ export async function setCalendarFeed(
 ): Promise<{ replaced: boolean }> {
   return withTenant(db, orgId, async (tx) => {
     const previous = await tx.execute<{ org_id: string }>(sql`
-      select org_id from calendar_feeds where org_id = ${orgId}::uuid
+      select org_id from calendar_feeds where org_id = ${orgId}::uuid and deleted_at is null
     `);
     await tx.execute(sql`
       insert into calendar_feeds (org_id, token_hash, created_by_user_id)
       values (${orgId}::uuid, ${input.tokenHash}, ${input.userId}::uuid)
+      -- One row per firm, so a new subscription revives the old row with a new
+      -- token. The previous token stops working in the same statement, which is
+      -- what "generate a new address" has to mean.
       on conflict (org_id) do update
         set token_hash = excluded.token_hash,
             created_by_user_id = excluded.created_by_user_id,
-            created_at = now()
+            created_at = now(),
+            deleted_at = null,
+            deleted_by_user_id = null
     `);
     return { replaced: previous.length > 0 };
   });
 }
 
-export async function removeCalendarFeed(db: Database, orgId: string): Promise<{ removed: boolean }> {
+export async function removeCalendarFeed(
+  db: Database,
+  orgId: string,
+  userId: string,
+): Promise<{ removed: boolean }> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ org_id: string }>(sql`
-      delete from calendar_feeds where org_id = ${orgId}::uuid returning org_id
+      update calendar_feeds
+         set deleted_at = now(), deleted_by_user_id = ${userId}::uuid
+       where org_id = ${orgId}::uuid and deleted_at is null
+      returning org_id
     `);
     return { removed: rows.length > 0 };
   });
@@ -263,6 +275,7 @@ export async function hasCalendarFeed(db: Database, orgId: string): Promise<{ si
       select f.created_at
         from calendar_feeds f
        where f.org_id = ${orgId}::uuid
+         and f.deleted_at is null
          and exists (
            select 1 from memberships m
             where m.org_id = f.org_id and m.user_id = f.created_by_user_id

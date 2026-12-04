@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { index, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 
 /** A law firm. The tenant boundary of the whole system. */
@@ -37,20 +37,77 @@ export const organizations = pgTable('organizations', {
    * everything else, plus the identities that could sign back in.
    */
   closedAt: timestamp('closed_at', { withTimezone: true }),
+  /** Who closed it. The deletion convention (20260925104000) pairs every marker with an actor. */
+  closedByUserId: uuid('closed_by_user_id'),
   ...timestamps,
 });
 
 /**
- * A person who logs in. Identity itself lives in the auth provider; this row is
- * the local projection, deliberately thin.
+ * A person who logs in, and everything we know about them.
+ *
+ * Which is: a name they chose, a password hash, and a recovery code hash. No
+ * address, no full name, no provider subject - identity stopped being Google's
+ * on 2026-09-25 (migration 20260925101000) and the columns that carried it were
+ * dropped rather than left empty. Red line #6 is about not holding what we do
+ * not need, and an address we never write to was exactly that.
+ *
+ * Where a notification is sent is a separate, optional field on
+ * `notification_preferences`: a delivery address the member asks us to use, not
+ * an identity we require them to have.
  */
 export const users = pgTable('users', {
   id: primaryId(),
-  /** Subject claim from the auth provider, behind our own AuthProvider interface. */
-  authSubject: text('auth_subject').notNull().unique(),
-  email: text('email').notNull(),
+  /** Lower-cased and unique; `app.normalise_username` is the single definition. */
+  username: text('username').notNull().unique(),
+  /**
+   * scrypt, encoded `scrypt$N$r$p$salt$hash` by packages/core. Null means this
+   * account cannot sign in - which is what closing an account leaves behind.
+   */
+  passwordHash: text('password_hash'),
+  passwordUpdatedAt: timestamp('password_updated_at', { withTimezone: true }).notNull().defaultNow(),
+  /**
+   * The one-time recovery code, hashed the same way.
+   *
+   * We hold no address, so there is no reset link to send; this is the only
+   * thing standing between a forgotten password and a lost firm. Cleared the
+   * moment it is claimed, and reissued by the reset that follows.
+   */
+  recoveryCodeHash: text('recovery_code_hash'),
+  recoveryCodeSetAt: timestamp('recovery_code_set_at', { withTimezone: true }),
+  /** Online guessing, counted where an attacker rotating IP addresses cannot dodge it. */
+  signInFailures: integer('sign_in_failures').notNull().default(0),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
   ...timestamps,
 });
+
+/**
+ * Refresh tokens.
+ *
+ * The access token is verified by signature and looks nothing up, so signing out
+ * has to mean something on this side - and that something is this row. Stored as
+ * a sha256 hash for the same reason invitations are: a read-only leak of this
+ * table would otherwise be a live session for every firm on the platform.
+ *
+ * No policy and no grant to mr_app. The only doors are `app.sign_in_succeeded`,
+ * `app.rotate_session` and `app.revoke_session`, all SECURITY DEFINER.
+ */
+export const authSessions = pgTable(
+  'auth_sessions',
+  {
+    id: primaryId(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    /** Rotation spends a token; the row stays so a replay of it is detectable. */
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedReason: text('revoked_reason'),
+  },
+  (t) => [
+    index('auth_sessions_user_idx').on(t.userId, t.revokedAt),
+  ],
+);
 
 export const membershipRole = pgEnum('membership_role', ['owner', 'lawyer', 'assistant']);
 

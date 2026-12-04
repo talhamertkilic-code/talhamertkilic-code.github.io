@@ -1,8 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import {
   MAILBOX_ADMIN_ROLES,
   ValidationError,
   bearerToken,
+  generateRecoveryCode,
+  hashPassword,
+  normaliseRecoveryCode,
   requireRole,
   type AuthProvider,
 } from '@mr/core';
@@ -14,10 +18,11 @@ import {
   partnerInquiries,
   removeMember,
   requestPartnerConversation,
+  resetMemberPassword,
   revokeInvitation,
   type Database,
 } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -194,7 +199,7 @@ export async function getMembers(
     },
     uyeler: members.map((m) => ({
       id: m.userId,
-      eposta: m.email,
+      kullaniciAdi: m.username,
       rol: m.role,
       katilmaTarihi: m.joinedAt.toISOString(),
       kendisi: m.userId === user.userId,
@@ -203,7 +208,7 @@ export async function getMembers(
       id: i.id,
       eposta: i.email,
       rol: i.role,
-      davetEden: i.invitedByEmail,
+      davetEden: i.invitedByUsername,
       olusturulma: i.createdAt.toISOString(),
       gecerlilikSonu: i.expiresAt.toISOString(),
       // Listed rather than hidden. An owner who invited somebody last month and
@@ -237,7 +242,13 @@ export async function deleteInvitation(
  *
  * A front-door endpoint: the caller has a valid token and no membership, which
  * is exactly the state every other endpoint refuses. It verifies the token and
- * stops there, like signup.
+ * stops there.
+ *
+ * The invitation used to be bound to the address the invitee signed in with, so
+ * a leaked link was worthless without that mailbox. There is no address on file
+ * since 2026-09-25, and what binds it now is that the token is single-use,
+ * expires in seven days, and can be withdrawn from the panel - plus the fact
+ * that redeeming it needs an account of one's own, which registering creates.
  */
 export async function postAcceptInvitation(
   deps: MemberDeps,
@@ -252,8 +263,7 @@ export async function postAcceptInvitation(
   try {
     const membership = await acceptInvitation(deps.acceptDb, {
       token: parsed.data.davetKodu,
-      authSubject: verified.subject,
-      email: verified.email,
+      userId: verified.subject,
     });
 
     deps.log?.({
@@ -286,15 +296,88 @@ export async function postAcceptInvitation(
     if (/already accepted/i.test(message)) {
       return json(409, { error: 'Bu davet daha önce kullanılmış.' });
     }
-    if (/another address/i.test(message)) {
-      return json(403, {
-        error:
-          'Bu davet başka bir e-posta adresi için oluşturulmuş. ' +
-          'Davetin gönderildiği adresle giriş yapın.',
-      });
+    if (/unknown user/i.test(message)) {
+      return json(401, { error: 'Önce bir hesap oluşturmanız gerekiyor.' });
     }
     throw error;
   }
+}
+
+/**
+ * POST /uyeler/:userId/sifre - the owner resets a colleague's password.
+ *
+ * The other half of not holding addresses. A member who forgets their password
+ * has their recovery code and, failing that, this: there is no reset link to
+ * send, so somebody in the firm has to be able to hand them one.
+ *
+ * The owner alone, and never themselves - `app.reset_member_password` refuses
+ * both, and refuses an id that is not in this firm. An owner who has forgotten
+ * their own password uses the recovery code; that is what it is for, and letting
+ * them reset themselves from a session would make the session the credential.
+ *
+ * The new password is generated here rather than chosen by the owner. Two
+ * reasons: a password the owner picked is a password the owner knows, and the
+ * member is told to change it on their first sign-in - which they can, because
+ * they have it.
+ */
+export async function postMemberPasswordReset(
+  deps: MemberDeps,
+  authorization: string | undefined,
+  userId: string,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, MAILBOX_ADMIN_ROLES, 'üye şifresi sıfırlama');
+
+  const temporary = generateTemporaryPassword();
+  const recoveryCode = generateRecoveryCode();
+
+  const done = await resetMemberPassword(deps.db, user.orgId, {
+    actorUserId: user.userId,
+    memberUserId: userId,
+    passwordHash: await hashPassword(temporary),
+    recoveryCodeHash: await hashPassword(normaliseRecoveryCode(recoveryCode)),
+  });
+
+  if (!done) {
+    return json(404, {
+      error:
+        'Bu kişi büronuzun üyesi değil ya da kendi şifreniz söz konusu. ' +
+        'Kendi şifrenizi Hesabım sayfasından değiştirirsiniz.',
+    });
+  }
+
+  // Identifiers only. The password is in the response because it has to reach
+  // the owner somehow, and it is not in the log because a log line outlives it.
+  deps.log?.({ event: 'member_password_reset', orgId: user.orgId, memberUserId: userId });
+
+  return json(200, {
+    geciciSifre: temporary,
+    kurtarmaKodu: recoveryCode,
+    notTr:
+      'Bu şifreyi ve kurtarma kodunu üyeye siz iletin; ikisi de bir kez gösterilir. ' +
+      'Üyenin açık bütün oturumları kapatıldı. İlk girişte şifresini değiştirmesini söyleyin.',
+  });
+}
+
+/**
+ * A password somebody will type once and then change.
+ *
+ * Four words is around 44 bits from this list, which is weak for a password
+ * somebody keeps and ample for one that exists to be replaced - and it can be
+ * read down a telephone, which a random string cannot. Turkish words, because
+ * the person typing it is.
+ */
+function generateTemporaryPassword(): string {
+  const words = [
+    'kitap', 'pencere', 'deniz', 'sokak', 'kahve', 'orman', 'rüzgar', 'köprü',
+    'bahçe', 'çınar', 'kuyu', 'sabah', 'defter', 'anahtar', 'masa', 'bulut',
+    'yelken', 'fener', 'zeytin', 'menekşe', 'çakıl', 'iskele', 'tepe', 'lale',
+    'kayık', 'mercan', 'yonca', 'kestane', 'dalga', 'poyraz', 'ada', 'pusula',
+  ];
+  const bytes = randomBytes(4);
+  // 32 words and 256 values: every byte maps to exactly one word, so the
+  // distribution stays uniform without rejection sampling.
+  return [...bytes].map((byte) => words[byte % words.length]).join('-');
 }
 
 /** DELETE /uyeler/:userId - take somebody out of the firm. */

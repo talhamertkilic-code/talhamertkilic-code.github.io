@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { APPROVER_ROLES, requireRole } from '@mr/core';
 import { getDeliverySettings, setDeliverySettings, type DeliverySettings } from '@mr/db';
 import type { DraftDeps } from './draft-routes.js';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 

@@ -96,9 +96,10 @@ export default function CookiePolicyPage() {
           title: 'Üçüncü taraf siteler',
           content: (
             <p>
-              “Google ile giriş”, Gmail ya da Outlook / Microsoft 365 bağlantısı sırasında sağlayıcının kendi
-              sayfalarına geçersiniz; oradaki çerezler o sağlayıcının politikasına tabidir. Yazı tiplerimizi kendi sunucumuzdan veririz; bu
-              yüzden sayfalarımız bir yazı tipi hizmetine istek göndermez.
+              Mevzudar’a girmek için başka bir sağlayıcının sayfasına geçmezsiniz: giriş adı ve şifre
+              kendi sistemimizdedir, posta kutunuzu bağlarken de sunucu bilgilerini panelde girersiniz.
+              Yazı tiplerimizi kendi sunucumuzdan veririz; bu yüzden sayfalarımız bir yazı tipi
+              hizmetine istek göndermez. Dolayısıyla bu sitede üçüncü taraf çerezi oluşmaz.
             </p>
           ),
         },

@@ -39,6 +39,7 @@ export const de: SiteCopy = {
       { id: 'fiyat', label: 'Preise' },
     ],
     signIn: 'Anmelden',
+    signUp: 'Konto anlegen',
     ctaShort: 'Kostenlos testen',
     ctaLong: (days: number) => `${days} Tage kostenlos testen`,
     language: 'Sprache',
@@ -263,11 +264,6 @@ export const de: SiteCopy = {
         tag: 'Sicherheit auf Zeilenebene',
       },
       {
-        title: 'Wir speichern nur das Nötige',
-        body: 'Vom Mandanten: eine E-Mail-Adresse, ein Segment und Profilmerkmale aus festen Listen — nicht einmal den Namen. Von Ihnen verlangen wir weder Kanzleinamen noch Anschrift oder Rechnungsdaten. Was nicht gespeichert ist, kann nicht gestohlen werden.',
-        tag: 'KVKK · ETK',
-      },
-      {
         title: 'Verstummt eine Quelle, merken wir es zuerst',
         body: 'Wir messen den Veröffentlichungsrhythmus jeder Quelle. Wer länger als erwartet schweigt, uns abweist oder dessen Seite bricht, löst einen Alarm auf dem Telefon unseres Teams aus. Für das Amtsblatt gibt es zudem einen zweiten Weg hinein.',
         tag: 'kein stiller Ausfall',
@@ -337,7 +333,7 @@ export const de: SiteCopy = {
       features: [
         'Alles aus Solo',
         'Team: die Assistenz bereitet vor, die Kanzlei gibt frei',
-        'Versand aus dem eigenen Gmail-Konto der Kanzlei (Outlook / Microsoft 365 folgt in Kürze)',
+        'Versand aus dem eigenen Postfach der Kanzlei — Gmail, Microsoft 365, Yandex oder eigener Server',
         'Liste mit bis zu 50 Mandanten; Massenimport per Excel / CSV',
         'Zielgruppenauswahl nach Mandantenprofil — die Freigabe umfasst die Empfängerliste',
         'Täglicher oder wöchentlicher Mandantenbrief in der Farbe Ihrer Kanzlei',
@@ -402,7 +398,7 @@ export const de: SiteCopy = {
       body: 'Am Tag Ihrer Anmeldung öffnet sich das Panel nicht leer: die Änderungen dieser Woche liegen mit ihren Zusammenfassungen bereit, und daneben jede Vorschrift, deren Umsetzungsfrist noch bevorsteht - gleich wann sie bekannt gemacht wurde. Kein Monatsstapel: das meiste davon wäre längst abgelaufen.',
     },
     'own-mailbox': {
-      name: 'Versand aus dem eigenen Gmail-Konto der Kanzlei (Outlook / Microsoft 365 folgt in Kürze)',
+      name: 'Versand aus dem eigenen Postfach der Kanzlei — Gmail, Microsoft 365, Yandex oder eigener Server',
       short: 'Aus Ihrer eigenen Adresse',
       body: 'Die E-Mail an den Mandanten geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Wir bitten nur um die Erlaubnis zu senden; Ihr Postfach lesen wir nicht, Entwürfe schreiben wir dort nicht.',
     },
@@ -482,7 +478,7 @@ export const de: SiteCopy = {
       },
       {
         q: 'In wessen Namen gehen die E-Mails hinaus?',
-        a: 'In Ihrem. Im Paket Büro verbinden Sie Ihr eigenes Gmail-Konto (Outlook / Microsoft 365 folgt in Kürze), und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Wir bitten nur um die Erlaubnis zu senden — nicht darum, Ihr Postfach zu lesen oder Entwürfe anzulegen.',
+        a: 'In Ihrem. Im Paket Büro verbinden Sie Ihr eigenes Postfach — Gmail, Microsoft 365, Yandex oder Ihren eigenen Server — und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Die Verbindung läuft über SMTP: sie kann senden und Ihr Postfach nicht lesen.',
       },
       {
         q: 'Wer ist nach KVKK verantwortlich?',
@@ -576,71 +572,4 @@ export const de: SiteCopy = {
 
   cookies: COOKIE_COPY.de,
 
-  auth: {
-    legalNav: { terms: 'Bedingungen', kvkk: 'KVKK', contact: 'Kontakt', label: 'Rechtliches' },
-    signUp: {
-      metaTitle: 'Kostenlos testen',
-      metaDescription: (days: number) => `${days} Tage kostenlos. Wir fragen nicht nach Kartendaten.`,
-      title: (days: number) => `${days} Tage kostenlos testen`,
-      lede: 'Melden Sie sich mit Ihrem Google-Konto an, damit ist die Registrierung erledigt. Wir fragen nicht nach Kartendaten; endet der Test, stoppt Ihr Konto von selbst.',
-      haveAccount: 'Sie haben bereits ein Konto?',
-      signIn: 'Anmelden',
-      google: 'Mit Google fortfahren',
-      notes: [
-        'Für Mevzudar legen Sie kein eigenes Passwort an. Die Anmeldung läuft immer über Ihr Google-Konto — es gibt kein Passwort, das vergessen, abfließen oder weitergegeben werden könnte.',
-        'Der kostenlose Test gilt {einmal} je E-Mail-Adresse. Auch wenn Sie Ihr Konto löschen, öffnet sich mit derselben Adresse kein zweiter Test.',
-        'Wir fragen nicht nach Kanzleinamen, Anschrift oder Rechnungsdaten. Nach der Anmeldung laden Sie Ihr Team aus dem Panel ein.',
-      ],
-      terms: [
-        { text: 'Mit dem Fortfahren akzeptieren Sie die ' },
-        { text: 'Nutzungsbedingungen', href: '/yasal/kullanim-kosullari' },
-        { text: '. Wie Ihre personenbezogenen Daten verarbeitet werden, erklärt der ' },
-        { text: 'KVKK-Informationstext', href: '/yasal/kvkk-aydinlatma' },
-        { text: ', die Cookies erklärt die ' },
-        { text: 'Cookie-Richtlinie', href: '/yasal/cerez-politikasi' },
-        { text: '. Bevor Sie Ihren Mandanten E-Mails senden, geben Sie zusätzlich den ' },
-        { text: 'Auftragsverarbeitungsvertrag', href: '/yasal/veri-isleme-sozlesmesi' },
-        { text: ' frei.' },
-      ],
-    },
-    signIn: {
-      metaTitle: 'Anmelden',
-      title: 'Willkommen zurück',
-      lede: 'Zurück in den Posteingang Ihrer Kanzlei.',
-      noAccount: 'Noch kein Konto?',
-      trial: (days: number) => `${days} Tage kostenlos testen`,
-      google: 'Mit Google anmelden',
-      noPassword: [
-        {
-          text: 'Mevzudar hat kein eigenes Passwort. Sie melden sich immer mit Google an; deshalb gibt es hier auch kein Passwort zurückzusetzen. Braucht jemand anderes aus Ihrer Kanzlei Zugang, laden Sie ihn über die ',
-        },
-        { text: 'Teamseite', href: '/panel/uyeler' },
-        { text: ' ein.' },
-      ],
-      terms: [
-        { text: 'Mit der Anmeldung akzeptieren Sie die ' },
-        { text: 'Nutzungsbedingungen', href: '/yasal/kullanim-kosullari' },
-        { text: ' · ' },
-        { text: 'KVKK-Informationstext', href: '/yasal/kvkk-aydinlatma' },
-      ],
-      signedOut: 'Sie haben sich abgemeldet. Ihre Sitzung auf diesem Gerät ist beendet.',
-      asideEyebrow: 'Heute',
-      asideTitle: 'Das Amtsblatt ist heute Morgen *erschienen*.',
-      asideText:
-        'Die Änderungen, die Sie betreffen, sind herausgetrennt und warten samt Volltext in Ihrem Posteingang. In welchem Format Sie die Zusammenfassung möchten, entscheiden Sie; ohne Ihre Freigabe geht nichts an irgendjemanden.',
-    },
-    plan: {
-      which: 'Welches Paket möchten Sie testen?',
-      see: 'Pakete ansehen',
-      trial: (name: string, days: number) => `${name} · ${days} Tage kostenlos`,
-      then: (price: string, yearly: boolean) => `danach ${price} ₺/Monat${yearly ? ' · jährliche Zahlung' : ''}`,
-      change: 'ändern',
-      includedIn: (name: string) => `im Test von ${name} enthalten`,
-      asideTitle: (days: number, name: string) => `${days} Tage, ${name} vollständig.~*Keine Kartendaten.*`,
-      deliversNote:
-        'Während des Tests können Sie Ihren Mandanten tatsächlich E-Mails senden — aber erst, nachdem Sie den Auftragsverarbeitungsvertrag freigegeben haben und jeden Entwurf samt Empfängerliste selbst freigeben. Ohne Freigabe geht keine Nachricht hinaus.',
-      soloNote:
-        'Der Versand an Mandanten gehört zum Paket Büro. Während des Tests können Sie jederzeit kostenlos zu Büro wechseln.',
-    },
-  },
 };

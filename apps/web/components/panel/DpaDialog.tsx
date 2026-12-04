@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
 
 /**
@@ -20,20 +21,44 @@ import { Dialog, DialogButton } from '@/components/ui/Dialog';
 
 const POINTS: { title: string; body: string }[] = [
   {
-    title: 'Roller',
-    body: 'Müvekkil verisinin sorumlusu büronuzdur; Mevzudar bu veriyi yalnızca sizin talimatınızla, bu hizmet için işler.',
+    title: 'Sorumluluk sizde',
+    body:
+      'Müvekkillerinizin e-posta adresi üzerinde veri sorumlusu büronuzdur. Onayları almak, ' +
+      'müvekkilleri aydınlatmak ve taleplerini karşılamak büronuza aittir; Mevzudar bu veriyi ' +
+      'yalnızca sizin talimatınızla, bu hizmet için işler.',
   },
   {
     title: 'Hangi veri',
-    body: 'Yalnızca müvekkilin e-posta adresi, segmenti, sabit listelerden seçilen profil etiketleri ve onay kaydı. Ad, telefon, adres ya da not tutulmaz.',
+    body:
+      'Yalnızca müvekkilin e-posta adresi, segmenti, sabit listelerden seçilen profil etiketleri ' +
+      've onay kaydı (isterseniz onayın nerede durduğunu belirten kısa bir not). Ad, telefon ya da ' +
+      'adres tutulmaz — şemada bu alanlar yok.',
   },
   {
     title: 'Yapay zekâya gitmez',
-    body: 'Özetleme girdisi yalnızca kamuya açık mevzuat metnidir. Müvekkil adresi yalnızca gönderim anında iletiye eklenir.',
+    body:
+      'Özetleme girdisi yalnızca kamuya açık mevzuat metnidir. Müvekkil adresi yalnızca gönderim ' +
+      'anında iletiye eklenir.',
+  },
+  {
+    title: 'Abonelikten çıkan silinir',
+    body:
+      'Her müvekkil iletisinin altında tek tıkla çıkma bağlantısı bulunur. Müvekkil onayladığında ' +
+      'aboneliği biter, kuyruktaki iletileri iptal edilir ve kişisel verisi sistemden silinir. ' +
+      'Adresinin geri çevrilemez özeti bastırma listesinde kalır: aynı adres yeniden eklenip ' +
+      'yazılamaz. Bu işlemi büro geri alamaz.',
+  },
+  {
+    title: 'Saklanan tek şey',
+    body:
+      'Gönderilmiş ticari iletilerin kaydı, 6563 sayılı Kanun’un ispat yükü nedeniyle 3 yıl ' +
+      'saklanır. Bu kayıtlarda ad ya da e-posta adresi yer almaz.',
   },
   {
     title: 'Güvenlik ve bildirim',
-    body: 'Büro verileri birbirinden ayrı ve şifreli tutulur. Bir ihlal olursa size en geç 24 saat içinde haber veririz.',
+    body:
+      'Büro verileri birbirinden ayrı ve şifreli tutulur. Bir ihlal olursa size en geç 24 saat ' +
+      'içinde haber veririz; KVK Kurumu’na bildirim veri sorumlusu olarak büronuza aittir.',
   },
 ];
 
@@ -44,8 +69,25 @@ export function DpaDialog({
 }: {
   isOwner: boolean;
   onClose: () => void;
-  onAccept: () => void;
+  /** Records the acceptance against `POST /yasal/kabul`. Throws on failure. */
+  onAccept: () => Promise<void>;
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await onAccept();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Onay kaydedilemedi. Yeniden deneyin.');
+      setBusy(false);
+    }
+    // No `finally`: on success the dialog is closed by the caller, and setting
+    // `busy` false first would flash the button back to its resting state.
+  }
+
   return (
     <Dialog
       open
@@ -60,8 +102,8 @@ export function DpaDialog({
             <DialogButton variant="quiet" onClick={onClose}>
               Onaylamıyorum
             </DialogButton>
-            <DialogButton variant="primary" onClick={onAccept}>
-              Onaylıyorum
+            <DialogButton variant="primary" disabled={busy} onClick={() => void confirm()}>
+              {busy ? 'Kaydediliyor…' : 'Onaylıyorum'}
             </DialogButton>
           </>
         ) : (
@@ -69,6 +111,11 @@ export function DpaDialog({
         )
       }
     >
+      {error && (
+        <p role="alert" className="mb-4 rounded-xl border border-seal-500/30 bg-seal-500/[0.06] px-4 py-3 text-[13px] text-text-on-paper">
+          {error}
+        </p>
+      )}
       <ul className="space-y-2.5">
         {POINTS.map((point) => (
           <li key={point.title} className="rounded-xl border border-black/8 bg-white px-4 py-3">

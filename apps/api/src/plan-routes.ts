@@ -6,7 +6,7 @@ import {
   type AuthProvider,
 } from '@mr/core';
 import { chooseTrialPlan, type Database } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 

@@ -17,13 +17,24 @@ import { exportSubjectData, recordDsrRequest } from './dsr.js';
 import { inviteMember, listMembers } from './invitations.js';
 import { legislationUpdatesBetween } from './legislation.js';
 import { getNotificationPreference, setNotificationPreference } from './notifications.js';
-import { beginOAuthFlow, connectMailbox, consumeOAuthState, revokeMailbox } from './oauth.js';
-import { currentContext, signUp } from './onboarding.js';
+import { connectMailbox, loadMailbox, revokeMailbox } from './mailbox.js';
+import { acceptLegalDocument, currentLegalVersion, listLegalAcceptances } from './legal.js';
+import { currentContext, register } from './onboarding.js';
+import { recoveryCodeFor, spendRecoveryCode } from './auth.js';
 import { decideRelevanceRule, listRelevanceRules, relevanceSuggestions, setRelevanceRuleState } from './relevance.js';
 import { getSendingDomain, setSendingDomain } from './sending-domain.js';
 import { listWatchedLaws, unwatchLaw, watchLaw } from './watched-laws.js';
 import { explainNotSuggested, runFanout } from './targeting.js';
 import { requestDraftTranslation } from './translations.js';
+
+/**
+ * A password hash with the right shape and no password behind it.
+ *
+ * `users_password_hash_shape` refuses anything that is not scrypt-encoded, which
+ * is the constraint that stops a bug writing a plaintext password into the
+ * column. Nothing in this suite signs in, so the parameters are never used.
+ */
+const PASSWORD_HASH = 'scrypt$65536$8$1$c2FsdC1mb3ItYS1wcm9iZQ$aGFzaC1mb3ItYS1wcm9iZS10ZXN0LW9ubHk';
 
 /**
  * A firm's first day, on the connection production uses.
@@ -78,6 +89,28 @@ async function inRolledBackTx(body: (tx: Database) => Promise<void>): Promise<vo
   }
 }
 
+/**
+ * Run something that is expected to be refused, without poisoning the test.
+ *
+ * A raised exception aborts the enclosing transaction in PostgreSQL, so every
+ * statement after it fails with "current transaction is aborted" - and the test
+ * then reports that instead of what it was checking. A savepoint contains it.
+ */
+async function refused(tx: Database, body: (sp: Database) => Promise<unknown>): Promise<string> {
+  try {
+    await tx.transaction(async (sp) => {
+      await body(sp as unknown as Database);
+    });
+  } catch (error) {
+    // Drizzle wraps the driver's error, and the sentence the database wrote -
+    // the one meant for the person reading it - is on the cause.
+    const cause = (error as { cause?: unknown }).cause;
+    const inner = cause instanceof Error ? cause.message : '';
+    return `${error instanceof Error ? error.message : String(error)} ${inner}`.trim();
+  }
+  throw new Error('expected the database to refuse this, and it did not');
+}
+
 /** The API's role, with no tenant context - which is where every request starts. */
 async function asApp(tx: Database): Promise<void> {
   await tx.execute(sql`set local role mr_app`);
@@ -126,12 +159,42 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
 
       // --- signing up (API) ---------------------------------------------------
       await asApp(tx);
-      const firm = await signUp(tx, { authSubject: 'probe-first-day', email: 'ilk-gun@probe.test' });
+      const firm = await register(tx, {
+        username: 'probe-first-day',
+        passwordHash: PASSWORD_HASH,
+        recoveryCodeHash: PASSWORD_HASH,
+      });
       expect(firm.role).toBe('owner');
-      // A double-submitted form is the same firm, not a second one.
-      expect((await signUp(tx, { authSubject: 'probe-first-day', email: 'ilk-gun@probe.test' })).orgId).toBe(firm.orgId);
+      // The name is taken now: registering again is a second attempt at it, not
+      // a second firm, and the honest answer is a refusal.
+      //
+      // Inside a savepoint, because the refusal is a raised exception and an
+      // exception aborts the enclosing transaction - every statement after it
+      // would fail with "current transaction is aborted" and the test would
+      // report the wrong thing. Measured here on 2026-09-25.
+      await expect(
+        refused(tx, (sp) => register(sp, { username: 'probe-first-day', passwordHash: PASSWORD_HASH })),
+      ).resolves.toMatch(/kullan/i);
 
-      const context = await currentContext(tx, 'probe-first-day');
+      // Nothing is usable until the two personal texts are accepted. Both go
+      // through app.accept_legal_document as mr_app, which is the path a real
+      // first day takes and the one that would fail on a missing grant.
+      expect(
+        (await currentContext(tx, firm.userId))?.pendingLegal.sort(),
+      ).toEqual(['kullanim_kosullari', 'kvkk_aydinlatma']);
+      for (const document of ['kvkk_aydinlatma', 'kullanim_kosullari'] as const) {
+        await acceptLegalDocument(tx, firm.orgId, {
+          userId: firm.userId,
+          document,
+          version: String(await currentLegalVersion(tx, document)),
+          documentUrl: `https://mevzudar.test/yasal/${document}`,
+          documentSha256: 'a'.repeat(64),
+        });
+      }
+      expect((await currentContext(tx, firm.userId))?.pendingLegal).toEqual([]);
+      expect((await listLegalAcceptances(tx, firm.orgId)).length).toBe(2);
+
+      const context = await currentContext(tx, firm.userId);
       expect(context?.orgId).toBe(firm.orgId);
       expect(context?.backfilledAt).toBeNull();
 
@@ -149,7 +212,7 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       const mine = inbox.drafts.find((d) => d.documentTitle === 'Probe ilk gün belgesi');
       expect(mine?.origin).toBe('backfill');
       expect(inbox.drafts.some((d) => d.documentTitle === 'Probe eski belge')).toBe(false);
-      expect((await currentContext(tx, 'probe-first-day'))?.backfilledAt).not.toBeNull();
+      expect((await currentContext(tx, firm.userId))?.backfilledAt).not.toBeNull();
       void old;
 
       // The thirty days are shown, not announced.
@@ -250,29 +313,92 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       await exportSubjectData(tx, firm.orgId, client.id);
       await legislationUpdatesBetween(tx, '2026-09-01', '2026-09-14');
 
-      const stateHash = createHash('sha256').update('probe-oauth-state').digest('hex');
-      await beginOAuthFlow(tx, { stateHash, orgId: firm.orgId, userId: firm.userId, provider: 'microsoft', pkceVerifier: 'v' });
-      const flow = await consumeOAuthState(tx, stateHash);
-      expect(flow?.orgId).toBe(firm.orgId);
       await connectMailbox(tx, firm.orgId, {
         userId: firm.userId,
-        provider: 'microsoft',
         emailAddress: 'avukat@buro-probe.test',
-        refreshTokenCiphertext: 'v1.sealed',
+        host: 'smtp.office365.com',
+        port: 587,
+        security: 'starttls',
+        username: 'avukat@buro-probe.test',
+        allowInvalidCert: false,
+        passwordCiphertext: 'v1.sealed',
         tokenKeyVersion: 1,
-        scopesGranted: ['https://graph.microsoft.com/Mail.Send', 'openid', 'email'],
       });
+      // Read back as mr_app: the sealed password is not among the columns the
+      // role may select, so a query that reached for it would fail here.
+      expect((await loadMailbox(tx, firm.orgId))?.host).toBe('smtp.office365.com');
       await revokeMailbox(tx, firm.orgId, firm.userId);
+      expect(await loadMailbox(tx, firm.orgId)).toBeNull();
 
       const second = (await listClients(tx, firm.orgId)).clients.find((c) => c.email === 'ikinci@probe.test');
       expect((await removeClient(tx, firm.orgId, { clientId: String(second?.id), userId: firm.userId })).removed).toBe(true);
     });
   });
 
+  /**
+   * The way back in, on the role that actually serves the request.
+   *
+   * This exists because the feature was broken end to end while a unit test
+   * asserted it worked. `app.claim_recovery_code` read the stored hash and
+   * cleared it in one statement, before the code had been checked, so the first
+   * wrong guess spent the real code: measured 2026-09-26 against the running API,
+   * a wrong guess answered 403 and then the correct code answered 403 too. The
+   * unit test passed throughout, because its fake database always claimed
+   * successfully and the assertion only checked that the claim had been called.
+   *
+   * A fake cannot catch that. The two functions are asserted here, against the
+   * database, as mr_app - which is also the rule in CLAUDE.md: a new data
+   * function the API calls is added to this suite.
+   */
+  it('keeps a recovery code through a wrong guess and spends it exactly once', async () => {
+    await inRolledBackTx(async (tx) => {
+      await asWorker(tx);
+      const hash = 'scrypt$65536$8$1$a3VydGFybWEta29kdS1zYWx0$a3VydGFybWEta29kdS1vemV0aQ';
+      const user = await tx.execute<{ id: string }>(sql`
+        insert into users (id, username, password_hash, recovery_code_hash)
+        values (gen_random_uuid(), 'u' || substr(md5(${`probe-recovery-${Date.now()}`}), 1, 24),
+                ${PASSWORD_HASH}, ${hash})
+        returning id
+      `);
+      const userId = String(user[0]?.id);
+      const username = await tx.execute<{ username: string }>(sql`
+        select username from users where id = ${userId}::uuid
+      `);
+      const name = String(username[0]?.username);
+
+      await asApp(tx);
+
+      // Reading is a read. It must not be the thing that spends the code.
+      const first = await recoveryCodeFor(tx, name);
+      expect(first).toEqual({ userId, recoveryCodeHash: hash });
+
+      // What a wrong guess does: the route reads, fails to verify, and stops.
+      // The code has to still be there afterwards, which is the whole fix.
+      const afterWrongGuess = await recoveryCodeFor(tx, name);
+      expect(afterWrongGuess).toEqual({ userId, recoveryCodeHash: hash });
+
+      // A correct guess spends it, and only against the hash it verified.
+      expect(await spendRecoveryCode(tx, { userId, expectedHash: 'baska-bir-ozet' })).toBe(false);
+      expect(await spendRecoveryCode(tx, { userId, expectedHash: hash })).toBe(true);
+
+      // Once. The second request racing the first finds nothing to spend, and a
+      // spent account has no code to read.
+      expect(await spendRecoveryCode(tx, { userId, expectedHash: hash })).toBe(false);
+      expect(await recoveryCodeFor(tx, name)).toBeNull();
+
+      // And a name nobody has is not an error, it is an absence - the route
+      // answers a wrong code and an unknown account identically.
+      expect(await recoveryCodeFor(tx, 'boyle-bir-kullanici-yok')).toBeNull();
+    });
+  });
+
   it('learns from discards and applies what a lawyer accepted', async () => {
     await inRolledBackTx(async (tx) => {
       await asApp(tx);
-      const firm = await signUp(tx, { authSubject: 'probe-relevance-app', email: 'oncelik@probe.test' });
+      const firm = await register(tx, {
+        username: 'probe-relevance-app',
+        passwordHash: PASSWORD_HASH,
+      });
 
       // The pipeline's side: four publications on a subject the firm does not practise.
       await asWorker(tx);

@@ -17,10 +17,10 @@ import { drafts } from './content.js';
 import { recipients } from './recipients.js';
 import { organizations, users } from './tenancy.js';
 
-export const emailProvider = pgEnum('email_provider', ['gmail', 'microsoft']);
+export const smtpSecurity = pgEnum('smtp_security', ['tls', 'starttls']);
 
 /**
- * The sending account a firm has connected.
+ * The sending mailbox a firm has connected, as an SMTP connection.
  *
  * Client email leaves the firm's own mailbox, not ours. That is a product
  * decision before it is a technical one: a regulatory alert from
@@ -28,35 +28,45 @@ export const emailProvider = pgEnum('email_provider', ['gmail', 'microsoft']);
  * domain is marketing. It also means the deliverability consequences of sending
  * badly land on the firm, which is why the digest in `deliveries` is the default
  * rather than an option.
+ *
+ * SMTP rather than OAuth since 2026-09-25 (migration 20260925102000). A grant is
+ * per-provider and served the firms on Google or Microsoft; SMTP serves those
+ * and the firm hosting its own mail, which is a large share of Turkish practices
+ * and could previously connect nothing at all.
+ *
+ * Red line #7 became structural in the move: there are no scopes to check
+ * because SMTP has no read verb. This credential cannot open an inbox.
  */
 export const emailAccounts = pgTable(
   'email_accounts',
   {
     id: primaryId(),
     orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
-    provider: emailProvider('provider').notNull(),
-    /** The address mail is sent from; also what the OAuth grant was issued for. */
+
+    /** The address mail is sent from, and what the recipient sees in `From`. */
     emailAddress: text('email_address').notNull(),
 
+    smtpHost: text('smtp_host'),
+    smtpPort: integer('smtp_port'),
+    smtpSecurity: smtpSecurity('smtp_security'),
+    /** Usually the address; Workspace relay and most hosting panels differ. */
+    smtpUsername: text('smtp_username'),
+
     /**
-     * AES-256-GCM ciphertext of the refresh token, encrypted in the application.
+     * AES-256-GCM ciphertext of the SMTP password, encrypted in the application.
      *
      * Not a cloud KMS: personal data must be able to move to Turkey (CLAUDE.md,
      * portability), and a KMS binds us to one provider. The key lives in
      * TOKEN_ENCRYPTION_KEY and is never written to the database.
+     *
+     * Null once the row is revoked: app.forget_revoked_mailbox_key drops the
+     * password with the connection, and a CHECK requires a live row to have one.
+     * mr_app cannot select this column at all (20260919140000) - only the
+     * worker, on the owner connection, ever opens the seal.
      */
-    // Null once the row is revoked: app.forget_revoked_mailbox_key drops the
-    // key with the connection, and a CHECK requires a live row to have one.
-    refreshTokenCiphertext: text('refresh_token_ciphertext'),
+    smtpPasswordCiphertext: text('smtp_password_ciphertext'),
     /** Which key encrypted it, so rotation is a background job rather than a migration. */
     tokenKeyVersion: integer('token_key_version').notNull().default(1),
-
-    /**
-     * The scopes Google actually granted. Checked before every send: we ask only
-     * for `gmail.send` (CLAUDE.md red line #7), and anything wider arriving here
-     * means the consent screen is not what we think it is.
-     */
-    scopesGranted: text('scopes_granted').array().notNull(),
 
     /**
      * Our own ceiling, below the provider's. Gmail cuts a free account off at 500
@@ -67,8 +77,9 @@ export const emailAccounts = pgTable(
 
     connectedByUserId: uuid('connected_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     connectedAt: timestamp('connected_at', { withTimezone: true }).notNull().defaultNow(),
-    /** Set when the firm disconnects or the grant is revoked at Google. */
+    /** Set when the firm disconnects. The deletion marker for this table. */
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedByUserId: uuid('revoked_by_user_id'),
     lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
     lastError: text('last_error'),
     ...timestamps,
@@ -226,43 +237,4 @@ export const deliveryItems = pgTable(
     index('delivery_items_pending_idx').on(t.orgId, t.status, t.isCritical),
     index('delivery_items_delivery_idx').on(t.deliveryId),
   ],
-);
-
-/**
- * An OAuth handshake in flight.
- *
- * Present here so the schema describes the whole database rather than most of
- * it: this table was created in SQL, and a table the code does not name is one
- * the isolation regression test cannot check.
- *
- * Nothing reads or writes it through Drizzle. `mr_app` holds no privileges on
- * it at all, and the only door is `app.begin_oauth_flow` / `app.consume_oauth_state`
- * - both SECURITY DEFINER, so a state hash or a PKCE verifier can never be
- * reached by a query the application could be talked into shaping.
- */
-export const oauthStates = pgTable(
-  'oauth_states',
-  {
-    id: primaryId(),
-    /**
-     * SHA-256 of the state, never the state itself. The value travels in a URL,
-     * through browser history and Google's logs; storing it verbatim would make
-     * a read-only leak of this table enough to finish somebody else's handshake.
-     */
-    stateHash: text('state_hash').notNull().unique(),
-
-    orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    provider: emailProvider('provider').notNull(),
-
-    /** PKCE verifier, sent only at the token exchange. */
-    pkceVerifier: text('pkce_verifier').notNull(),
-
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    /** Ten minutes: longer than an honest consent screen, short enough that a leak goes stale. */
-    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-    /** Single use, so a replayed callback cannot attach a second mailbox. */
-    consumedAt: timestamp('consumed_at', { withTimezone: true }),
-  },
-  (t) => [index('oauth_states_expiry_idx').on(t.expiresAt)],
 );

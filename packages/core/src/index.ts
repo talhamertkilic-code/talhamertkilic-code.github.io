@@ -16,6 +16,7 @@ export * from './util/sealed.js';
 export * from './util/rate-limit.js';
 export * from './util/loggable-error.js';
 export * from './auth/provider.js';
-export * from './auth/supabase.js';
+export * from './auth/password.js';
+export * from './auth/tokens.js';
 export * from './domain/slug.js';
 export * from './domain/trial-email.js';

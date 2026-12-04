@@ -76,8 +76,8 @@ async function firm(tx: Database, slug: string): Promise<Firm> {
     insert into subscriptions (org_id, plan_id, status) select ${orgId}::uuid, id, 'active' from plans where key = 'buro'
   `);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${slug}`}, ${`avukat-${slug}@probe.test`}) returning id
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const lawyerId = String(user[0]?.id);
   await tx.execute(sql`insert into memberships (org_id, user_id, role) values (${orgId}::uuid, ${lawyerId}::uuid, 'lawyer')`);
@@ -283,8 +283,13 @@ describe.skipIf(!handles)('the inbox learns from what a firm discards', () => {
     await inRolledBackTx(async (tx) => {
       const f = await firm(tx, 'probe-relevance-notify');
       const [source] = await twoSources(tx);
+      // The notification address has to be set: a member has none on file
+      // unless they ask for one (2026-09-25), and `app.due_notifications`
+      // returns nobody it has no way to write to.
       await tx.execute(sql`
-        update notification_preferences set cadence = 'immediate', critical_immediately = true
+        update notification_preferences
+           set cadence = 'immediate', critical_immediately = true,
+               notify_email = 'avukat@probe.test'
          where user_id = ${f.lawyerId}::uuid
       `);
 

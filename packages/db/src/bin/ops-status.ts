@@ -121,13 +121,22 @@ async function funnel(sql: Sql): Promise<void> {
       approved: number;
       queued: number;
       sent: number;
+      closed: number;
     }[]
   >`
     select
-      (select count(*) from organizations)::int as orgs,
+      -- A closed firm is not a customer. Counting it as one makes the funnel
+      -- overstate the business permanently and quietly, because close_account
+      -- keeps the row on purpose - the closure is itself a record it has to keep.
+      -- Measured 2026-09-26: six closed firms and no live ones read as "büro 6".
+      (select count(*) from organizations where closed_at is null)::int as orgs,
+      (select count(*) from organizations where closed_at is not null)::int as closed,
       (select count(*) from subscriptions s
+         join organizations o on o.id = s.org_id and o.closed_at is null
          where app.org_has_entitlement(s.org_id, 'client_delivery.enabled'))::int as entitled,
-      (select count(*) from users)::int as users,
+      -- The same for a person: closing an account erases the login name to
+      -- kapatildi-<hex> and leaves the row, so the name is the honest filter.
+      (select count(*) from users where username not like 'kapatildi-%')::int as users,
       (select count(*) from recipients where deleted_at is null)::int as recipients,
       (select count(*) from documents)::int as documents,
       (select count(*) from summaries)::int as summaries,
@@ -140,6 +149,9 @@ async function funnel(sql: Sql): Promise<void> {
 
   say(row.orgs === 0 ? 'stop' : 'ok', 'büro', String(row.orgs),
     row.orgs === 0 ? 'Hiç büro yok: taramanın ürettiği hiçbir şey kimseye gitmiyor.' : undefined);
+  // Shown rather than hidden: a firm that closed is a thing that happened, and a
+  // count that silently drops it is the other half of the same mistake.
+  if (row.closed > 0) say('ok', 'kapanmış büro', String(row.closed));
   say('ok', 'müvekkil gönderimi açık büro', String(row.entitled));
   say('ok', 'kullanıcı', String(row.users));
   say('ok', 'müvekkil', String(row.recipients));
@@ -368,6 +380,64 @@ async function crawls(sql: Sql): Promise<void> {
 }
 
 /**
+ * What the models cost, and which source is costing it.
+ *
+ * Added because the spend had a display and no fuse, and the fuse now has no
+ * display: an operator who cannot see how close the line is cannot tell a busy
+ * week from a bug. The verdict is printed verbatim - `warn` is a number to look
+ * at and nothing has stopped; `stop` means summarising has refused to start.
+ */
+async function spend(sql: Sql): Promise<void> {
+  heading('Model harcaması');
+
+  const [state] = await sql<
+    {
+      today_usd: string;
+      month_usd: string;
+      warn_daily_usd: string | null;
+      stop_daily_usd: string | null;
+      warn_monthly_usd: string | null;
+      stop_monthly_usd: string | null;
+      verdict: string;
+    }[]
+  >`select * from app.ai_spend_state()`;
+  if (!state) return;
+
+  const money = (value: string | null): string => (value === null ? '—' : `$${Number(value).toFixed(2)}`);
+
+  say(
+    state.verdict === 'stop' ? 'stop' : state.verdict === 'warn' ? 'watch' : 'ok',
+    'bugün',
+    `${money(state.today_usd)} / uyarı ${money(state.warn_daily_usd)} / sigorta ${money(state.stop_daily_usd)}`,
+    state.verdict === 'stop'
+      ? 'Sigorta attı: özetleme durdu. Bu seviyeye yoğunlukla değil hatayla ulaşılır.'
+      : state.verdict === 'warn'
+        ? 'Uyarı eşiği geçildi. İş durmadı; bakılması gereken bir sayı.'
+        : undefined,
+  );
+  say('ok', 'bu ay',
+    `${money(state.month_usd)} / uyarı ${money(state.warn_monthly_usd)} / sigorta ${money(state.stop_monthly_usd)}`);
+
+  const bySource = await sql<
+    { source_key: string; calls: string; documents: string; usd: string; usd_per_document: string | null }[]
+  >`select * from app.ai_spend_by_source(30)`;
+
+  if (bySource.length === 0) {
+    say('ok', 'kaynak başına', 'kayıt yok', 'Gider kaydı 2026-09-26 tarihinde açıldı; önceki harcama crawl_runs tablosunda.');
+    return;
+  }
+
+  // Only the expensive end. A list of twenty-two sources is a list nobody reads,
+  // and the question this answers is "which one is unusual".
+  for (const row of bySource.slice(0, 5)) {
+    say('ok', `  ${row.source_key}`,
+      `$${Number(row.usd).toFixed(4)}`,
+      `${row.calls} çağrı, ${row.documents} belge` +
+        (row.usd_per_document ? `, belge başına $${Number(row.usd_per_document).toFixed(4)}` : ''));
+  }
+}
+
+/**
  * Things that are configured or not, read from the data rather than from env.
  *
  * An env var says what somebody intended. These rows say what the system can
@@ -381,8 +451,9 @@ async function readiness(sql: Sql): Promise<void> {
   >`
     select
       (select count(*) from email_accounts where revoked_at is null)::int as mailboxes,
-      (select count(*) from organizations where dpa_accepted_at is not null)::int as dpa,
-      (select count(*) from organizations)::int as orgs,
+      (select count(*) from organizations
+        where dpa_accepted_at is not null and closed_at is null)::int as dpa,
+      (select count(*) from organizations where closed_at is null)::int as orgs,
       (select count(*) from sources where status = 'suspended')::int as suspended,
       -- A null body is how "we asked and there was no robots file" is recorded,
       -- and it is deliberately not the same thing as a file that allows everything.
@@ -419,6 +490,7 @@ export async function run(url: string): Promise<void> {
     await requests(sql);
     await queues(sql);
     await crawls(sql);
+    await spend(sql);
     await readiness(sql);
     console.log('\n!! bir kararı bekliyor,  ? bakmaya değer\n');
   } finally {

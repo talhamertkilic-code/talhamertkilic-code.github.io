@@ -21,7 +21,7 @@ export default function CancellationPage() {
       description={String(metadata.description)}
       title="İptal ve İade Koşulları"
       summary={<p>Taahhüt yok. Aboneliğinizi istediğiniz zaman, panelden tek adımla sonlandırabilirsiniz.</p>}
-      version="1.0"
+      version="1.1"
       sections={[
         {
           id: 'deneme',
@@ -40,7 +40,9 @@ export default function CancellationPage() {
           content: (
             <ul>
               <li>
-                İptal panelde <em>Paket ve ödeme</em> sayfasından yapılır; e-postayla da talep edebilirsiniz.
+                İptal panelde <em>Paket ve ödeme</em> sayfasından yapılır. E-postayla da talep edebilirsiniz; hesabınızda
+                e-posta adresi bulunmadığı için talebin size ait olduğunu panele giriş yaparak doğrulamanızı
+                isteriz.
               </li>
               <li>İptal, içinde bulunduğunuz dönemin sonunda geçerli olur; o güne kadar hizmeti kullanmaya devam edersiniz.</li>
               <li>İptalden sonra yenileme yapılmaz ve yeni bir ücret alınmaz.</li>
@@ -61,7 +63,9 @@ export default function CancellationPage() {
                 <li>
                   Hizmetin Mevzudar’dan kaynaklanan bir nedenle bir dönem içinde kesintisiz 72 saatten uzun
                   sunulamaması hâlinde, o süreye düşen bedel orantılı olarak iade edilir ya da bir sonraki döneme
-                  mahsup edilir.
+                  mahsup edilir. Kullanım Koşulları’nın değişmesi ya da yeni bir alt veri işleyen eklenmesi
+                  nedeniyle aboneliğini sonlandıran Büro’ya, ödenmiş ve kullanılmamış döneme düşen bedel iade
+                  edilir.
                 </li>
               </ul>
               <p>
@@ -87,9 +91,12 @@ export default function CancellationPage() {
           title: 'Sona erdiğinde verileriniz',
           content: (
             <p>
-              Abonelik sona erdiğinde verileriniz{' '}
+              Abonelik sona erdiğinde hesabınız askıya alınır, verileriniz hemen silinmez; yeniden abone
+              olduğunuzda kaldığınız yerden devam edersiniz. Büro paketinin sona ermesinden 180 gün sonra müvekkil
+              kişisel verisi silinir. Verilerin tamamını hemen silmek için hesabınızı panelde <em>Hesabım</em>
+              sayfasından kapatabilirsiniz. Saklama süreleri{' '}
               <Link href="/yasal/kvkk-aydinlatma">KVKK Aydınlatma Metni</Link> ve{' '}
-              <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>’ndeki sürelerle silinir.
+              <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>’nde yazılıdır.
             </p>
           ),
         },

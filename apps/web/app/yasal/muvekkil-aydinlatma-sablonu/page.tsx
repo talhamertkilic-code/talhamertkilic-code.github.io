@@ -39,7 +39,7 @@ export default function ClientNoticeTemplatePage() {
           önce kendi değerlendirmenizi yapın.
         </p>
       }
-      version="1.0"
+      version="1.1"
       sections={[
         {
           id: 'kullanim',
@@ -55,6 +55,11 @@ export default function ClientNoticeTemplatePage() {
                 bilgilendirme iletinizde verebilirsiniz.
               </li>
               <li>Aşağıdaki süre ve veri alanları Mevzudar’ın gerçek davranışıdır; değiştirmeyin, eksiltmeyin.</li>
+              <li>
+                Bilgilendirmeleri yalnızca kendi müvekkillerinize gönderin. Avukatlık Kanunu m.55’teki reklam yasağı
+                ve Türkiye Barolar Birliği meslek kuralları gereği, iş elde etmeye yönelik ya da müvekkiliniz olmayan
+                kişilere yapılan gönderimler reklam sayılabilir; bu değerlendirme büronuza aittir.
+              </li>
             </ul>
           ),
         },
@@ -83,19 +88,24 @@ export default function ClientNoticeTemplatePage() {
                 <strong>Amaç ve hukuki sebep:</strong> Sizi faaliyetinizi etkileyebilecek mevzuat değişiklikleri
                 hakkında bilgilendirmek; <Blank>müvekkil ilişkisi için: KVKK m.5/2-c ve m.5/2-f / bülten aboneleri
                 için: açık rızanız</Blank>. Ticari elektronik ileti niteliğindeki gönderimler 6563 sayılı Kanun
-                kapsamında onayınıza ya da kanundaki istisnalara dayanır.
+                kapsamında onayınıza ya da kanundaki istisnalara dayanır. Hakkınızda münhasıran otomatik işlemeye
+                dayanan bir karar verilmez; size gönderilecek her metni ve alıcı listesini Büro’nun bir avukatı
+                onaylar.
               </p>
               <p>
                 <strong>Aktarım:</strong> Büro, bilgilendirmeleri Mevzudar mevzuat takip hizmeti aracılığıyla hazırlar
-                ve kendi e-posta hesabından gönderir. Mevzudar, verilerinizi Büro adına veri işleyen sıfatıyla,
-                Avrupa Birliği’nde (Frankfurt) bulunan sunucularda tutar; bu aktarım KVKK m.9’daki güvencelere
-                dayanır. Verileriniz yapay zekâ sistemlerine aktarılmaz ve reklam amacıyla kullanılmaz.
+                ve kendi e-posta hesabından, <Blank>Büronun e-posta hizmet sağlayıcısı ve bulunduğu ülke</Blank> üzerinden
+                gönderir. Mevzudar, verilerinizi Büro adına veri işleyen sıfatıyla, Avrupa Birliği’nde (Frankfurt)
+                bulunan sunucularda tutar; bu yurt dışı aktarımlar KVKK m.9/4 uyarınca standart sözleşmeye dayanır.
+                Verileriniz yapay zekâ sistemlerine aktarılmaz ve reklam amacıyla kullanılmaz. Kanunen yetkili kamu
+                kurumlarına, yalnızca hukuki bir yükümlülük gereği aktarılabilir.
               </p>
               <p>
                 <strong>Saklama:</strong> Kaydınız bilgilendirme almaya devam ettiğiniz sürece tutulur. Abonelikten
-                çıktığınızda ya da Büro bu hizmeti bıraktığında iletişim verileriniz 180 gün içinde silinir; size ne
-                zaman ne gönderildiğine ve onayınıza ilişkin kayıtlar, 6563 sayılı Kanun kapsamındaki ispat yükü
-                nedeniyle 3 yıl saklanır.
+                çıktığınızda e-posta adresiniz ve profiliniz derhâl silinir; aynı adrese yeniden yazılmaması için
+                adresinizden türetilmiş, geri döndürülemez bir özet saklanır. Büro bu hizmeti bırakırsa verileriniz
+                180 gün içinde silinir. Size ne zaman ne gönderildiğine ilişkin kayıtlar, 6563 sayılı Kanun
+                kapsamındaki ispat yükü nedeniyle 3 yıl saklanır ve adresinizi içermez.
               </p>
               <p>
                 <strong>Abonelikten çıkma:</strong> Her iletinin altındaki bağlantıyla, tek tıkla ve gerekçe
@@ -104,7 +114,8 @@ export default function ClientNoticeTemplatePage() {
               <p>
                 <strong>Haklarınız:</strong> KVKK m.11 kapsamındaki haklarınızı kullanmak için{' '}
                 <Blank>Büro e-posta / KEP adresi</Blank> adresine başvurabilirsiniz. Başvurunuz en geç 30 gün içinde
-                sonuçlandırılır.
+                ücretsiz sonuçlandırılır. Başvurunuzun sonucundan memnun kalmazsanız Kişisel Verileri Koruma Kurulu’na
+                şikâyet hakkınız saklıdır (KVKK m.14).
               </p>
             </div>
           ),
@@ -115,7 +126,8 @@ export default function ClientNoticeTemplatePage() {
           content: (
             <p>
               Mevzudar’a bir müvekkil eklerken onayın kaynağını (mevcut müvekkil ilişkisi, yazılı onay, İYS kaydı
-              ya da web formu) ve isterseniz onayın nerede durduğunu belirten bir not kaydedersiniz. Bu kayıt,
+              ya da web formu) ve isterseniz onayın nerede durduğunu belirten kısa bir not kaydedersiniz (ör.
+              “hizmet sözleşmesi ek-2”); bu nota müvekkil hakkında başka bilgi yazmayın. Bu kayıt,
               6563 sayılı Kanun’un gönderene yüklediği ispat yükü için tutulur. Aydınlatma metni bu onayın yerine
               geçmez; ikisi ayrı yükümlülüklerdir. Ayrıntı:{' '}
               <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>.

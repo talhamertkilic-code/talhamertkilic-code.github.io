@@ -118,8 +118,8 @@ async function draftFor(
   let approver: string | null = null;
   if (status === 'approved') {
     const user = await tx.execute<{ id: string }>(sql`
-      insert into users (id, auth_subject, email)
-      values (gen_random_uuid(), ${`probe-${orgId}`}, ${`avukat-${orgId}@probe.test`})
+      insert into users (id, username, password_hash)
+      values (gen_random_uuid(), 'u' || substr(md5(${`probe-${orgId}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk')
       returning id
     `);
     approver = String(user[0]?.id);
@@ -342,8 +342,8 @@ describe.skipIf(!handles)('the client profile, through the code that writes the 
       const gone = await client(tx, org, 'ayrildi@probe.test', ['investor']);
       await tx.execute(sql`update recipients set opted_out_at = now() where id = ${gone}::uuid`);
       const user = await tx.execute<{ id: string }>(sql`
-        insert into users (id, auth_subject, email)
-        values (gen_random_uuid(), 'probe-profile-c', 'avukat@probe.test') returning id
+        insert into users (id, username, password_hash)
+        values (gen_random_uuid(), 'u' || substr(md5('probe-profile-c'), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `);
       const userId = String(user[0]?.id);
 
@@ -375,8 +375,8 @@ describe.skipIf(!handles)('the client profile, through the code that writes the 
       `);
       const investor = await client(tx, org, 'yatirimci@probe.test', ['investor']);
       const user = await tx.execute<{ id: string }>(sql`
-        insert into users (id, auth_subject, email)
-        values (gen_random_uuid(), 'probe-profile-d', 'avukat@probe.test') returning id
+        insert into users (id, username, password_hash)
+        values (gen_random_uuid(), 'u' || substr(md5('probe-profile-d'), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
       `);
 
       await runFanout(tx, org, draft);

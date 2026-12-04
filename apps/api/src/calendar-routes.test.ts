@@ -23,7 +23,7 @@ const stubs = async () => (await import('@mr/db')) as unknown as Record<string, 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const auth: AuthProvider = {
   name: 'test',
-  verify: async () => ({ subject: 's', email: 'avukat@buro.example', expiresAt: new Date(Date.now() + 3_600_000) }),
+  verify: async () => ({ subject: '22222222-2222-4222-8222-222222222222', username: 'avukat', expiresAt: new Date(Date.now() + 3_600_000) }),
 };
 const logs: Record<string, unknown>[] = [];
 const deps = {
@@ -45,7 +45,7 @@ function member(role: 'owner' | 'lawyer' | 'assistant') {
     planKey: 'buro',
     subscriptionStatus: 'active',
     periodEnd: null,
-    subscriptionLive: true,
+    subscriptionLive: true, pendingLegal: [],
   };
 }
 

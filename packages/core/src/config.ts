@@ -44,32 +44,38 @@ const envSchema = z.object({
   DATABASE_URL_APP: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   /**
-   * The Supabase project reference, e.g. `abcdefghijklmnop`.
+   * The key that signs our access tokens.
    *
-   * That is all authentication needs: the public key set is derived from it and
-   * fetched over TLS, so nothing secret is held for verification. Measured on
-   * this project - the JWKS endpoint serves an ES256 key.
+   * Identity is ours since 2026-09-25: there is no Supabase project reference
+   * and no JWKS endpoint, because there is no third party left in the sign-in
+   * path. This value both signs and verifies, which is the right trade when the
+   * signer and the verifier are the same process - see auth/tokens.ts.
+   *
+   * Thirty-two characters is the floor and not a suggestion: anyone holding this
+   * can mint a token for any user of any firm, so it is generated
+   * (`openssl rand -base64 48`) and never typed. Optional so a deployment that
+   * only crawls and summarises boots without it; the API refuses to serve an
+   * authenticated route when it is missing, rather than serving one badly.
    */
-  SUPABASE_PROJECT_REF: z.preprocess(
+  AUTH_JWT_SECRET: z.preprocess(
     emptyAsUndefined,
-    z.string().regex(/^[a-z]{16,32}$/, 'looks like a Supabase project ref').optional(),
+    z.string().min(32, 'AUTH_JWT_SECRET en az 32 karakter olmalı.').optional(),
   ),
-
-  /**
-   * The legacy HS256 signing secret, for a project that has not moved to
-   * asymmetric keys.
-   *
-   * Prefer SUPABASE_PROJECT_REF. A value that both signs and verifies is one
-   * leak away from anybody minting a token for any user of any firm, whereas a
-   * published public key cannot be used to forge anything.
-   */
-  SUPABASE_JWT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   // The queue is pgmq inside the same Postgres, so there is no separate broker
   // URL: enqueueing is transactional with the write that caused it, and there is
   // no second copy of personal data to secure, declare and expire.
   WORKER_ID: z.string().min(1).default('local-dev'),
   QUEUE_POLL_INTERVAL_MS: z.coerce.number().int().min(250).default(2000),
+  /**
+   * The ceiling the idle poll backs off to, and so the longest a message can
+   * wait before a worker looks at it.
+   *
+   * Measured before it was added: polling an empty queue was 22.9% of all
+   * database time. See the backoff note in `apps/worker/src/consumer.ts` for
+   * what is traded for what.
+   */
+  QUEUE_IDLE_MAX_MS: z.coerce.number().int().min(1000).default(30_000),
   QUEUE_VISIBILITY_TIMEOUT_S: z.coerce.number().int().min(30).default(120),
 
   ANTHROPIC_API_KEY: z.string().min(1),
@@ -146,36 +152,6 @@ const envSchema = z.object({
   CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
 
   /**
-   * The OAuth client a firm connects its sending mailbox through. Optional so a
-   * deployment that only reads summaries - the whole Solo package - boots
-   * without them; the deliver handler refuses to send if they are missing.
-   */
-  GOOGLE_OAUTH_CLIENT_ID: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
-  GOOGLE_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
-
-  /**
-   * The Microsoft app registration a firm on Outlook or Microsoft 365 connects
-   * through - `Mail.Send` only (docs/microsoft-365-kurulumu.md). Optional for
-   * the same reason as Google's; a deployment with neither offers no mailbox.
-   *
-   * The tenant is `common` so a firm's Microsoft 365 account and a lawyer's
-   * personal Outlook.com address can both connect; a single-firm deployment
-   * can pin it to the firm's own tenant id.
-   */
-  MICROSOFT_OAUTH_CLIENT_ID: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
-  MICROSOFT_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
-  MICROSOFT_OAUTH_TENANT_ID: z.preprocess(
-    emptyAsUndefined,
-    z
-      .string()
-      .regex(
-        /^(common|organizations|consumers|[0-9a-f-]{36}|[a-z0-9.-]+\.[a-z]{2,})$/i,
-        'MICROSOFT_OAUTH_TENANT_ID must be common, organizations, consumers, a tenant id or a verified domain',
-      )
-      .default('common'),
-  ),
-
-  /**
    * Our own outbound mail, for notifying lawyers. Distinct from the firm's
    * connected Gmail, which sends *client* email from the firm's own mailbox.
    *
@@ -230,6 +206,16 @@ const envSchema = z.object({
    * first thing a penetration test lists.
    */
   OPS_ALLOWED_ORIGINS: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  /**
+   * Extra origins the panel may be served from, comma separated.
+   *
+   * `PUBLIC_BASE_URL` is always allowed and is normally the only one needed. This
+   * is for a preview deployment or a second domain: the site and the API are
+   * different origins by design, so a call from the panel is cross-origin and the
+   * API must name who may make it. Never a wildcard - these responses carry
+   * session tokens.
+   */
+  WEB_ALLOWED_ORIGINS: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
@@ -249,7 +235,8 @@ export type Config = z.infer<typeof envSchema>;
  * only instruction a fresh deployment gets, and a variable missing from it is
  * not a compile error or a crash - it is an API that starts, answers health
  * checks, and refuses every request. SUPABASE_PROJECT_REF sat outside the
- * template for two days in exactly that state.
+ * template for two days in exactly that state; it has since been removed
+ * along with the rest of Supabase Auth, and AUTH_JWT_SECRET took its place.
  */
 export const CONFIG_KEYS: readonly string[] = Object.keys(envSchema.shape);
 

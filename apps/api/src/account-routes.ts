@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { MAILBOX_ADMIN_ROLES, requireRole, type AuthProvider } from '@mr/core';
-import { acceptDpa, closeAccount, type Database } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import type { AuthProvider } from '@mr/core';
+import { closeAccount, type Database } from '@mr/db';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 
@@ -57,7 +57,13 @@ export async function deleteAccount(
   authorization: string | undefined,
   body: unknown,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization, { allowLapsed: true });
+  // Reachable while lapsed, and while a revised notice is still outstanding:
+  // refusing to let somebody leave until they accept a contract would be the
+  // wrong way round.
+  const user = await authenticate(deps, authorization, {
+    allowLapsed: true,
+    allowPendingLegal: true,
+  });
 
   const parsed = parseBody(schema, body);
   if (!parsed.ok) return parsed.response;
@@ -93,50 +99,5 @@ export async function deleteAccount(
             'Deneme hakkı kaydı, adresin geri çevrilemez özeti olarak kalır: deneme her posta kutusu için bir kezdir.',
           ]
         : [],
-  });
-}
-
-/**
- * Accepting the data processing agreement.
- *
- * The gate on client data (KVKK m.12/2) had a lock and no key: the database
- * refuses the first client until the firm has accepted the DPA, and until now
- * nothing in the API could record that acceptance. The panel's dialog had a
- * button with nowhere to go.
- *
- * An explicit body rather than a bare POST. This is a contract, and "a request
- * reached the URL" is not the same statement as "the owner said yes to it".
- * The text itself lives at /yasal/veri-isleme-sozlesmesi.
- */
-const dpaSchema = z
-  .object({
-    kabul: z.literal(true, {
-      error: 'Veri İşleme Sözleşmesini kabul etmek için `kabul` alanı true olmalı.',
-    }),
-  })
-  .strict();
-
-/** POST /ayarlar/veri-isleme-sozlesmesi - the owner accepts the DPA for the firm. */
-export async function postAcceptDpa(
-  deps: AccountDeps,
-  authorization: string | undefined,
-  body: unknown,
-): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
-  // Also enforced by app.accept_dpa, which additionally insists the owner is
-  // accepting in their own name. The check here is for the error message.
-  requireRole(user, MAILBOX_ADMIN_ROLES, 'veri işleme sözleşmesini kabul etme');
-
-  const parsed = parseBody(dpaSchema, body);
-  if (!parsed.ok) return parsed.response;
-
-  const acceptedAt = await acceptDpa(deps.db, user.orgId, user.userId);
-  deps.log?.({ event: 'dpa_accepted', orgId: user.orgId, userId: user.userId });
-
-  return json(200, {
-    kabulTarihi: acceptedAt.toISOString(),
-    notTr:
-      'Veri İşleme Sözleşmesi büronuz adına kabul edildi. Artık müvekkil kaydedebilirsiniz. ' +
-      'Kabul tarihi değişmez; sözleşmeyi yeniden kabul etmek ilk tarihi korur.',
   });
 }

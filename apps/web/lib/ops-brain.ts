@@ -395,17 +395,36 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
     });
   }
 
-  if (snapshot.api && snapshot.api.googleOAuth === false) {
+  if (snapshot.api && snapshot.api.signIn === false) {
     out.push({
-      id: 'config:no-google',
+      id: 'config:no-sign-in',
       severity: 'p1',
       area: 'yapılandırma',
-      titleTr: 'Google ile giriş çalışmıyor',
-      whatTr: 'Kimse kaydolamaz, giremez ve büro Gmail’ini bağlayamaz.',
+      titleTr: 'Giriş çalışmıyor',
+      whatTr: 'Kimse kaydolamaz ve kimse giremez. Site açık görünür, panel açılmaz.',
       todoTr: 'Hemen Claude’a gönderin.',
-      facts: ['API’de GOOGLE_OAUTH_CLIENT_ID / SECRET ya da TOKEN_ENCRYPTION_KEY eksik.'],
+      facts: ['API’de AUTH_JWT_SECRET eksik: oturum jetonları onunla imzalanıyor.'],
       runbook: {
-        meaningTr: 'Google OAuth yapılandırması eksik.',
+        meaningTr: 'Kimlik doğrulama yapılandırması eksik; API giriş uçlarını hiç açmamış.',
+        firstChecksTr: ['API’nin .env’i ve API başlarken yazdığı uyarı satırları.'],
+        actions: [],
+      },
+    });
+  }
+
+  if (snapshot.api && snapshot.api.clientMailbox === false) {
+    out.push({
+      id: 'config:no-client-mailbox',
+      severity: 'p2',
+      area: 'yapılandırma',
+      titleTr: 'Büro posta kutusu bağlayamıyor',
+      whatTr:
+        'Girilebilir ve her şey görülebilir, ama hiçbir büro kendi SMTP’sini bağlayamaz; ' +
+        'müvekkil gönderimi baştan kurulamaz.',
+      todoTr: 'Hemen Claude’a gönderin.',
+      facts: ['API’de TOKEN_ENCRYPTION_KEY eksik: büronun SMTP şifresi onunla mühürlü.'],
+      runbook: {
+        meaningTr: 'Şifreleme anahtarı olmadan kaydedilen bir SMTP şifresi açık metin olurdu; API ucu hiç açmıyor.',
         firstChecksTr: ['API’nin .env’i ve API başlarken yazdığı uyarı satırları.'],
         actions: [],
       },
@@ -612,9 +631,15 @@ export function healthFrom(snapshot: OperationsSnapshot, problems: Problem[], no
   const worker = system?.worker?.detail ?? {};
   const has = (prefix: string) => problems.some((p) => p.id.startsWith(prefix));
 
-  const site: Tile = snapshot.api?.googleOAuth === false
-    ? { key: 'site', labelTr: 'Site ve giriş', health: 'sorun', sayTr: 'Google ile giriş çalışmıyor.' }
-    : { key: 'site', labelTr: 'Site ve giriş', health: 'iyi', sayTr: 'Site açık, Google ile giriş çalışıyor.' };
+  // Three states, not two: an API that has not reported yet is not a working
+  // one, and saying "çalışıyor" about a process nobody has heard from is the
+  // failure this panel exists to prevent.
+  const site: Tile =
+    snapshot.api?.signIn === false
+      ? { key: 'site', labelTr: 'Site ve giriş', health: 'sorun', sayTr: 'Giriş çalışmıyor: kimse giremez.' }
+      : snapshot.api?.signIn === true
+        ? { key: 'site', labelTr: 'Site ve giriş', health: 'iyi', sayTr: 'Site açık, giriş çalışıyor.' }
+        : { key: 'site', labelTr: 'Site ve giriş', health: 'bekleniyor', sayTr: 'API kendini bildirmedi.' };
 
   const silent = problems.filter((p) => p.id.endsWith(':silence')).length;
   const working = snapshot.sources.filter((s) => s.status === 'active').length;

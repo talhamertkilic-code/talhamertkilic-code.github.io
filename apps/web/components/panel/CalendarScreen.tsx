@@ -13,7 +13,6 @@ import {
   type CalendarRow,
   type EntryKind,
 } from '@/lib/calendar';
-import { CURRENT_USER } from '@/lib/panel-data';
 import { CalendarFeedDialog } from './CalendarFeedDialog';
 import { usePanel } from './PanelContext';
 
@@ -149,7 +148,7 @@ export function CalendarScreen() {
       {feedOpen && (
         <CalendarFeedDialog
           subscribed={subscribed}
-          canManage={CURRENT_USER.role !== 'assistant'}
+          canManage={panel.role !== 'assistant'}
           onClose={() => setFeedOpen(false)}
           onChange={setSubscribed}
         />

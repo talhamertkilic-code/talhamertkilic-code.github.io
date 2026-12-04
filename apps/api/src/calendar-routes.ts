@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { APPROVER_ROLES, isComputedBasis, requireRole, type AuthProvider } from '@mr/core';
+import { APPROVER_ROLES, isComputedBasis, requireRole, sha256, type AuthProvider } from '@mr/core';
 import {
   calendarFeedItems,
   hasCalendarFeed,
@@ -8,9 +8,9 @@ import {
   setCalendarFeed,
   type Database,
 } from '@mr/db';
-import { sha256 } from '@mr/delivery';
+
 import { renderIcs } from './ics.js';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { badRequest } from './validation.js';
 
@@ -143,7 +143,7 @@ export async function postCalendarFeed(deps: CalendarDeps, authorization: string
 export async function deleteCalendarFeed(deps: CalendarDeps, authorization: string | undefined): Promise<HttpResponse> {
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'takvim aboneliğini kaldırma');
-  const { removed } = await removeCalendarFeed(deps.db, user.orgId);
+  const { removed } = await removeCalendarFeed(deps.db, user.orgId, user.userId);
   deps.log?.({ event: 'calendar_feed_removed', orgId: user.orgId, removed });
   return json(200, { kaldirildi: removed });
 }

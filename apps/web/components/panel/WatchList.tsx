@@ -58,6 +58,22 @@ export function WatchList() {
           Takip ettiğiniz bir kanuna atıf yapan ya da onu değiştiren her yayın işaretlenir ve öne çıkar; öncelik kurallarınız
           onu geri plana almaz.
         </p>
+        {/*
+          Said here because this is where somebody decides to follow a law, and
+          "what does following it get me?" is the question they are asking. The
+          address is the condition: identity is a username, so a firm that never
+          filled in a notification address gets nothing, and finding that out
+          from silence would be the worst way to find it out.
+        */}
+        <p className="mt-2 max-w-[62ch] text-[13px] leading-[1.65] text-text-on-paper-muted">
+          Bir kanunun <strong className="font-medium text-text-on-paper">yürürlükteki metni değişirse</strong> yayın
+          beklemeden e-posta göndeririz. İleti kanunun adını, tarihi ve metnin bağlantısını taşır; neyin değiştiğini
+          söylemez — onu siz okursunuz.{' '}
+          <Link href="/panel/hesap#bildirimler" className="text-text-on-paper underline underline-offset-4">
+            Bildirim adresiniz
+          </Link>{' '}
+          boşsa gönderilmez.
+        </p>
 
         <div className="relative mt-4">
           <label className="block">

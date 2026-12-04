@@ -206,8 +206,14 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
   // Required by ETK and, just as practically, by the reader: somebody who cannot
   // find the way out uses the spam button instead, and that lands on the firm's
   // own domain reputation rather than ours.
-  parts.push('Bu bilgilendirmeleri almak istemiyorsanız tek tıkla');
-  parts.push(`durdurabilirsiniz: ${input.unsubscribeUrl}`);
+  //
+  // It says what the link does, because since 2026-09-25 it does more than stop
+  // the mail: confirming it erases the reader's record at the firm. A link that
+  // quietly deleted somebody's data would be the wrong kind of surprise, and
+  // KVKK's transparency duty is not discharged by a link labelled "stop".
+  parts.push('Bu bilgilendirmeleri almak istemiyorsanız tek tıkla durdurabilirsiniz.');
+  parts.push('Onayladığınızda e-posta adresiniz bu listeden silinir:');
+  parts.push(input.unsubscribeUrl);
 
   if (input.privacyNoticeUrl) {
     parts.push('');
@@ -268,7 +274,8 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
     'Bu bilgilendirmeleri almak istemiyorsanız ',
-    `<a href="${safeHref(input.unsubscribeUrl)}">tek tıkla durdurabilirsiniz</a>.`,
+    `<a href="${safeHref(input.unsubscribeUrl)}">tek tıkla durdurabilirsiniz</a>; `,
+    'onayladığınızda e-posta adresiniz bu listeden silinir.',
     input.privacyNoticeUrl
       ? ' Kişisel verilerinizin işlenmesi hakkında bilgi için ' +
         `<a href="${safeHref(input.privacyNoticeUrl)}">aydınlatma metnini</a> inceleyebilirsiniz.`
@@ -327,8 +334,12 @@ const FOREIGN: Record<'en' | 'de', ForeignWords> = {
     number: 'No.',
     published: 'Published',
     viewOfficial: 'View the official text',
-    unsubscribeText: (url) => `To stop receiving these updates, use this one-click link: ${url}`,
-    unsubscribeHtml: (link) => `To stop receiving these updates, <a href="${link}">unsubscribe with one click</a>.`,
+    unsubscribeText: (url) =>
+      `To stop receiving these updates, use this one-click link. Confirming it also erases your ` +
+      `address from this list: ${url}`,
+    unsubscribeHtml: (link) =>
+      `To stop receiving these updates, <a href="${link}">unsubscribe with one click</a>; ` +
+      'confirming it also erases your address from this list.',
     privacyText: (url) => `How your personal data is processed: ${url}`,
     privacyHtml: (link) => ` For how your personal data is processed, see the <a href="${link}">privacy notice</a>.`,
   },
@@ -350,9 +361,13 @@ const FOREIGN: Record<'en' | 'de', ForeignWords> = {
     number: 'Nr.',
     published: 'Veröffentlicht',
     viewOfficial: 'Amtlichen Text ansehen',
-    unsubscribeText: (url) => `Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie mit einem Klick abbestellen: ${url}`,
+    unsubscribeText: (url) =>
+      'Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie mit einem Klick ' +
+      `abbestellen. Mit der Bestätigung wird Ihre Adresse aus dieser Liste gelöscht: ${url}`,
     unsubscribeHtml: (link) =>
-      `Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie <a href="${link}">mit einem Klick abbestellen</a>.`,
+      'Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie ' +
+      `<a href="${link}">mit einem Klick abbestellen</a>; mit der Bestätigung wird Ihre Adresse ` +
+      'aus dieser Liste gelöscht.',
     privacyText: (url) => `Zur Verarbeitung Ihrer personenbezogenen Daten: ${url}`,
     privacyHtml: (link) => ` Wie Ihre personenbezogenen Daten verarbeitet werden, lesen Sie in der <a href="${link}">Datenschutzerklärung</a>.`,
   },

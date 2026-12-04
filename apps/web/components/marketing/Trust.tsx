@@ -39,7 +39,13 @@ export function Trust({ copy }: { copy: SiteCopy }) {
 
         <div className="grid grid-cols-1 gap-px overflow-hidden rounded-card border border-black/8 bg-black/8 sm:grid-cols-2">
           {copy.trust.rules.map((rule, i) => (
-            <Reveal key={rule.title} delay={i * 80}>
+            <Reveal
+              key={rule.title}
+              delay={i * 80}
+              // An odd count in two columns leaves a grey hole beside the last
+              // card; the last one takes the whole row instead.
+              className={i === copy.trust.rules.length - 1 && copy.trust.rules.length % 2 === 1 ? 'sm:col-span-2' : ''}
+            >
               <article className="group h-full bg-paper-50 p-6 transition-colors duration-500 hover:bg-white sm:p-7">
                 <div className="flex items-start justify-between gap-3">
                   <span className="rail-number text-text-on-paper-muted">

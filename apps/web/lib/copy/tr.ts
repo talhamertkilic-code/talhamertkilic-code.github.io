@@ -54,6 +54,7 @@ export const tr = {
       { id: 'fiyat', label: 'Fiyatlandırma' },
     ],
     signIn: 'Giriş',
+    signUp: 'Kayıt ol',
     ctaShort: 'Ücretsiz dene',
     ctaLong: (days: number) => `${days} gün ücretsiz dene`,
     language: 'Dil',
@@ -237,11 +238,6 @@ export const tr = {
         tag: 'satır düzeyi güvenlik',
       },
       {
-        title: 'Yalnızca gerekeni tutarız',
-        body: 'Müvekkilden e-posta adresi, segment ve sabit listelerden seçilen profil etiketleri; adını bile tutmayız. Sizden de büro adı, adres ya da fatura bilgisi istemeyiz. Tutulmayan veri çalınamaz.',
-        tag: 'KVKK · ETK',
-      },
-      {
         title: 'Bir kaynak susarsa ilk biz fark ederiz',
         body: 'Her kaynağın yayın ritmini ölçeriz; beklenenden uzun susan, bizi reddeden ya da sayfası bozulan bir kaynak ekibimizin telefonuna alarm olarak düşer. Resmî Gazete’nin ikinci bir okuma yolu da vardır.',
         tag: 'sessiz arıza yok',
@@ -345,7 +341,7 @@ export const tr = {
       },
       {
         q: 'E-postalar kimin adına gidiyor?',
-        a: 'Sizin. Büro paketinde kendi Gmail hesabınızı bağlarsınız (Outlook / Microsoft 365 yakında) ve ileti büronuzun kendi adresinden çıkar. Biz yalnızca gönderme izni isteriz — posta kutunuzu okuma ya da taslak oluşturma izni istemeyiz.',
+        a: 'Sizin. Büro paketinde kendi posta kutunuzu bağlarsınız — Gmail, Microsoft 365, Yandex ya da kendi sunucunuz — ve ileti büronuzun kendi adresinden çıkar. Bağlantı SMTP ile kurulur: yalnızca gönderim yapar, posta kutunuzu okuyamaz.',
       },
       {
         q: 'KVKK açısından veri sorumlusu kim?',
@@ -440,70 +436,6 @@ export const tr = {
 
   cookies: COOKIE_COPY.tr,
 
-  auth: {
-    legalNav: { terms: 'Koşullar', kvkk: 'KVKK', contact: 'İletişim', label: 'Yasal' },
-    signUp: {
-      metaTitle: 'Ücretsiz deneyin',
-      metaDescription: (days: number) => `${days} gün ücretsiz. Kart bilgisi istemiyoruz.`,
-      title: (days: number) => `${days} gün ücretsiz deneyin`,
-      lede: 'Google hesabınızla girin, kayıt biter. Kart bilgisi istemiyoruz; deneme bitiminde hesabınız kendiliğinden durur.',
-      haveAccount: 'Zaten hesabınız var mı?',
-      signIn: 'Giriş yapın',
-      google: 'Google ile devam et',
-      notes: [
-        'Mevzudar için ayrı bir şifre oluşturmuyorsunuz. Giriş her zaman Google hesabınızla olur — unutulacak, sızacak ya da paylaşılacak bir parola yok.',
-        'Ücretsiz deneme her e-posta adresi için {bir kez} geçerlidir. Hesabınızı silseniz de aynı adresle ikinci bir deneme açılmaz.',
-        'Büro adı, adres ya da fatura bilgisi istemiyoruz. Girişten sonra ekibinizi panelden davet edersiniz.',
-      ],
-      terms: [
-        { text: 'Devam ederek ' },
-        { text: 'Kullanım Koşulları', href: '/yasal/kullanim-kosullari' },
-        { text: '’nı kabul etmiş olursunuz. Kişisel verilerinizin nasıl işlendiği ' },
-        { text: 'KVKK Aydınlatma Metni', href: '/yasal/kvkk-aydinlatma' },
-        { text: '’nde, çerezler ' },
-        { text: 'Çerez Politikası', href: '/yasal/cerez-politikasi' },
-        { text: '’nda anlatılır. Müvekkillerinize e-posta göndermeye başlamadan önce ' },
-        { text: 'Veri İşleyen Sözleşmesi', href: '/yasal/veri-isleme-sozlesmesi' },
-        { text: '’ni ayrıca onaylamanız istenir.' },
-      ],
-    },
-    signIn: {
-      metaTitle: 'Giriş',
-      title: 'Tekrar hoş geldiniz',
-      lede: 'Büronuzun kutusuna dönün.',
-      noAccount: 'Hesabınız yok mu?',
-      trial: (days: number) => `${days} gün ücretsiz deneyin`,
-      google: 'Google ile giriş yap',
-      noPassword: [
-        { text: 'Mevzudar’ın ayrı bir şifresi yok. Hesabınıza her zaman Google ile girersiniz; bu yüzden burada sıfırlanacak bir parola da bulunmaz. Büronuzdan başka biri erişmeli ise ' },
-        { text: 'ekip sayfasından', href: '/panel/uyeler' },
-        { text: ' davet edin.' },
-      ],
-      terms: [
-        { text: 'Giriş yaparak ' },
-        { text: 'Kullanım Koşulları', href: '/yasal/kullanim-kosullari' },
-        { text: '’nı kabul etmiş olursunuz · ' },
-        { text: 'KVKK Aydınlatma Metni', href: '/yasal/kvkk-aydinlatma' },
-      ],
-      signedOut: 'Çıkış yaptınız. Oturumunuz bu cihazda kapandı.',
-      asideEyebrow: 'Bugün',
-      asideTitle: 'Resmî Gazete bu sabah *yayımlandı*.',
-      asideText:
-        'Sizi ilgilendiren değişiklikler ayrıldı, ham metniyle birlikte kutunuzda bekliyor. Özeti hangi biçimde isteyeceğinize siz karar verirsiniz; onaylamadan hiçbiri kimseye gitmez.',
-    },
-    plan: {
-      which: 'Hangi paketi deneyeceksiniz?',
-      see: 'Paketlere bakın',
-      trial: (name: string, days: number) => `${name} paketi · ${days} gün ücretsiz`,
-      then: (price: string, yearly: boolean) => `sonrası ${price} ₺/ay${yearly ? ' · yıllık ödeme' : ''}`,
-      change: 'değiştir',
-      includedIn: (name: string) => `${name} denemesine dahil`,
-      asideTitle: (days: number, name: string) => `${days} gün, ${name} paketinin tamamı.~*Kart bilgisi yok.*`,
-      deliversNote:
-        'Deneme süresince müvekkillerinize gerçekten e-posta gönderebilirsiniz — ama yalnızca Veri İşleyen Sözleşmesi’ni onayladıktan ve her taslağı alıcı listesiyle birlikte siz onayladıktan sonra. Onaysız hiçbir ileti çıkmaz.',
-      soloNote: 'Müvekkile e-posta gönderimi Büro paketindedir. Deneme sırasında istediğiniz an Büro’ya ücretsiz geçebilirsiniz.',
-    },
-  },
 };
 
 export type SiteCopy = typeof tr;

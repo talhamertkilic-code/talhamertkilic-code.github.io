@@ -25,3 +25,19 @@ export function normaliseForHash(body: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/**
+ * Plain SHA-256, hex.
+ *
+ * For the values this system stores as fingerprints rather than as themselves:
+ * the calendar feed token, the invitation token, the refresh token. All three
+ * are high-entropy values we generated, so there is nothing to slow down and a
+ * password KDF would only make the lookup expensive.
+ *
+ * Lived in `packages/delivery/src/oauth.ts` until the mailbox stopped being an
+ * OAuth grant, which was never the right home for it - it hashes tokens, not
+ * mail.
+ */
+export function sha256(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
+}

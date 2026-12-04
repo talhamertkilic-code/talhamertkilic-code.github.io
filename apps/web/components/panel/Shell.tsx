@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
-import { CURRENT_USER } from '@/lib/panel-data';
 import { PLANS } from '@/lib/product';
 import type { GatedFeature, PlanKey } from '@/lib/plan';
 import { usePanel } from './PanelContext';
@@ -294,6 +293,7 @@ function PreviewSwitch({ value, onChange }: { value: PlanKey; onChange: (key: Pl
 
 /** Who is signed in, and the two things a person does with that: their account, and leaving. */
 function UserMenu() {
+  const panel = usePanel();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -345,11 +345,11 @@ function UserMenu() {
         className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-200 hover:bg-white/[0.05]"
       >
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-[12px] font-semibold text-text-on-ink">
-          {initials(CURRENT_USER.email)}
+          {initials(panel.username)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] text-text-on-ink">{CURRENT_USER.email}</span>
-          <span className="cite block truncate text-text-on-ink-muted">{CURRENT_USER.roleTr}</span>
+          <span className="block truncate text-[13px] text-text-on-ink">{panel.username}</span>
+          <span className="cite block truncate text-text-on-ink-muted">{panel.roleTr}</span>
         </span>
         <svg
           width="12"
@@ -366,9 +366,9 @@ function UserMenu() {
   );
 }
 
-/** Two letters from the address, since there is no name to take them from. */
-function initials(email: string): string {
-  return email.slice(0, 2).toLocaleUpperCase('tr');
+/** Two letters from the login name, since there is no name to take them from. */
+function initials(username: string): string {
+  return username.slice(0, 2).toLocaleUpperCase('tr');
 }
 
 /* ---------------------------------------------------------------------- *

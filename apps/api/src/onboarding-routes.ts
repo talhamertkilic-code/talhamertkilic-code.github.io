@@ -1,20 +1,19 @@
-import { z } from 'zod';
-import { TRIAL_PLANS, bearerToken, type AuthProvider } from '@mr/core';
-import { currentContext, signUp, type Database } from '@mr/db';
+import { bearerToken, type AuthProvider } from '@mr/core';
+import { currentContext, type Database } from '@mr/db';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
- * The front door.
+ * What the panel asks first.
  *
- * These two are the only endpoints that a caller with a valid token but no
- * membership may reach. Everything else goes through `authenticate`, which
- * resolves the firm from the database and refuses when there is none - correct
- * for the rest of the product, and a closed loop for somebody who has just
- * created an account: they could authenticate perfectly and be refused forever,
- * because nothing existed to make them a member of anything.
+ * `GET /ben` verifies the token and stops there, without resolving a membership
+ * through `authenticate`. That is deliberate and it is the whole reason this
+ * file is separate: everything else refuses a caller with no firm, which is
+ * correct for the product and a closed loop for somebody who has just
+ * registered - they could authenticate perfectly and be refused forever.
  *
- * So these verify the token and stop there, deliberately, without resolving a
- * membership. They are the only place in the codebase that does.
+ * It used to have a sibling, `POST /baslangic`, which created the firm from a
+ * verified Google identity. Registering does that now, in one call, because the
+ * identity and the firm are created together (auth-routes.ts).
  */
 
 export interface OnboardingDeps {
@@ -29,22 +28,6 @@ export interface OnboardingDeps {
   log?: (event: Record<string, unknown>) => void;
 }
 
-// Almost nothing to ask. The firm's name and the person's name used to be taken
-// here; neither decided anything, and a name that is never collected cannot leak
-// (decided 2026-09-13, migration 20260913140000). The identity comes from the
-// verified token, and `.strict()` refuses anything else a caller sends.
-//
-// The one field is which package the trial runs on, because the price table
-// sells a Büro trial and the card links to /kayit?paket=buro. It is an enum of
-// exactly the two trialable packages: a caller cannot ask for Partner, which is
-// quoted rather than sold, and cannot invent a plan key. `app.sign_up` refuses
-// anything else again on its own side.
-const signUpSchema = z
-  .object({
-    paket: z.enum(TRIAL_PLANS, { error: '`paket` solo ya da buro olmalı.' }).optional(),
-  })
-  .strict();
-
 function json(status: number, payload: unknown): HttpResponse {
   return {
     status,
@@ -52,73 +35,6 @@ function json(status: number, payload: unknown): HttpResponse {
     body: JSON.stringify(payload),
     headers: { 'Cache-Control': 'no-store, private' },
   };
-}
-
-/**
- * POST /baslangic - create the firm.
- *
- * Idempotent by design rather than by accident: a second call from somebody who
- * already has a membership returns what they have. A double-submitted form is
- * not a request for a second law firm, and the alternative - an error - leaves a
- * person who has just signed up looking at a failure for something that worked.
- */
-export async function postSignUp(
-  deps: OnboardingDeps,
-  authorization: string | undefined,
-  body: unknown,
-): Promise<HttpResponse> {
-  const verified = await deps.auth.verify(bearerToken(authorization));
-
-  const parsed = signUpSchema.safeParse(body ?? {});
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return json(400, {
-      error: `Geçersiz alan: ${first?.path.join('.') || 'gövde'} — ${first?.message ?? 'beklenmeyen değer'}`,
-    });
-  }
-
-  const membership = await signUp(deps.db, {
-    authSubject: verified.subject,
-    email: verified.email,
-    ...(parsed.data.paket ? { planKey: parsed.data.paket } : {}),
-  });
-
-  // Identifiers and the firm's own name, never the person's address: a log line
-  // lives under a different retention rule from the table the address is in.
-  deps.log?.({
-    event: 'organization_created',
-    orgId: membership.orgId,
-    userId: membership.userId,
-    slug: membership.orgSlug,
-  });
-
-  return json(201, {
-    buro: {
-      id: membership.orgId,
-      kisaAd: membership.orgSlug,
-    },
-    rol: membership.role,
-    paket: membership.planKey,
-    // Stated rather than implied. A firm that quietly gets no trial and finds
-    // an empty product has no way to tell a refusal from a fault, and the
-    // reason - this mailbox has had its five days - is one only we can give.
-    deneme: {
-      verildi: membership.trialGranted,
-      bitis: membership.trialEndsAt?.toISOString() ?? null,
-      notTr: membership.trialGranted
-        ? 'Deneme süreniz başladı. Kart bilgisi almadık; süre dolduğunda otomatik ücret alınmaz.'
-        : 'Bu e-posta adresi deneme hakkını daha önce kullanmış. Deneme her posta kutusu için bir kezdir; devam etmek için abonelik başlatmanız gerekiyor.',
-    },
-    notTr:
-      membership.planKey === 'buro'
-        ? 'Büronuz Büro paketiyle açıldı. Müvekkile e-posta gönderimi bu pakette; ' +
-          'büro kendi müvekkillerinin kişisel verisi üzerinde veri sorumlusu olur, ' +
-          'bu yüzden gönderime başlamadan önce Veri İşleyen Sözleşmesi’ni onaylamanız istenir.'
-        : 'Büronuz Solo paketiyle açıldı. Müvekkil listesi ve müvekkile e-posta gönderimi ' +
-          'Büro paketinde; onu açtığınızda büro kendi müvekkillerinin kişisel verisi ' +
-          'üzerinde veri sorumlusu olur, bu yüzden ayrıca ve bilerek seçilir. ' +
-          'Deneme süresi içinde paket sayfasından ücretsiz geçebilirsiniz.',
-  });
 }
 
 /**
@@ -140,15 +56,17 @@ export async function getMe(
   if (!context) {
     return json(404, {
       error: 'Bu hesap henüz bir büroya bağlı değil.',
-      eylem: 'baslangic',
-      notTr: 'Devam etmek için POST /baslangic ile büronuzu oluşturun.',
+      eylem: 'kayit',
+      notTr:
+        'Bu hesap bir büroya bağlı değil. Yeni bir büro kurmak için kayıt olun, ' +
+        'var olan bir büroya katılmak için size gönderilen davet bağlantısını kullanın.',
     });
   }
 
   return json(200, {
     kullanici: {
       id: context.userId,
-      eposta: context.email,
+      kullaniciAdi: context.username,
       rol: context.role,
     },
     buro: {
@@ -159,11 +77,25 @@ export async function getMe(
       // database trigger enforces that rather than this screen.
       kvkkSozlesmesiKabulTarihi: context.dpaAcceptedAt?.toISOString() ?? null,
     },
+    /**
+     * Texts this person has not accepted the current version of.
+     *
+     * The panel puts the dialog up before it draws anything else, and every
+     * other endpoint refuses with 451 until the list is empty - so this is
+     * information the screen needs rather than the gate itself.
+     */
+    bekleyenMetinler: context.pendingLegal,
     paket: {
       anahtar: context.planKey,
       ad: context.planNameTr,
       fiyatlandirmaKipi: context.pricingMode,
       abonelikDurumu: context.subscriptionStatus,
+      // The same authority `authenticate()` gates every other route on. A
+      // status string alone cannot say whether a grace period has run out;
+      // this is the one answer, computed once, that the panel and the door
+      // agree on.
+      abonelikCanli: context.subscriptionLive,
+      donemSonu: context.currentPeriodEnd?.toISOString() ?? null,
       // Read from app.org_has_entitlement, which is the only authority. The
       // panel uses it to decide what to draw and never to decide what is allowed.
       muvekkileGonderim: context.clientDeliveryEnabled,

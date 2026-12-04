@@ -25,6 +25,7 @@ export function navText(copy: SiteCopy): NavText {
     openMenu: copy.nav.openMenu,
     links: copy.nav.links,
     signIn: copy.nav.signIn,
+    signUp: copy.nav.signUp,
     ctaShort: copy.nav.ctaShort,
     ctaLong: copy.nav.ctaLong(TRIAL.days),
     language: copy.nav.language,

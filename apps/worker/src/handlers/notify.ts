@@ -5,16 +5,25 @@ import {
   digestFingerprint,
   dueDeadlineReminders,
   dueNotifications,
+  dueWatchedLawNotices,
   markNotified,
   notificationLines,
   raiseAlert,
   recordDeadlineReminders,
+  recordWatchedLawNotices,
   resolveAlert,
   type Database,
   type DueNotification,
   type DueReminder,
+  type DueWatchedLawNotice,
 } from '@mr/db';
-import { EmailSendError, renderDeadlineReminder, renderNotification, type EmailSender } from '@mr/delivery';
+import {
+  EmailSendError,
+  renderDeadlineReminder,
+  renderNotification,
+  renderWatchedLawNotice,
+  type EmailSender,
+} from '@mr/delivery';
 import type { Handler } from '../consumer.js';
 
 /**
@@ -32,7 +41,7 @@ import type { Handler } from '../consumer.js';
  */
 
 const notifyPayloadSchema = z.object({
-  job: z.enum(['pending-drafts', 'deadline-reminders']),
+  job: z.enum(['pending-drafts', 'deadline-reminders', 'watched-law-notices']),
 });
 
 export interface NotifyDeps {
@@ -92,6 +101,10 @@ export function createNotifyHandler(deps: NotifyDeps): Handler {
 
     if (parsed.data.job === 'deadline-reminders') {
       return remindDeadlines(deps, deps.sender);
+    }
+
+    if (parsed.data.job === 'watched-law-notices') {
+      return announceWatchedLaws(deps, deps.sender);
     }
 
     const due = await dueNotifications(deps.db);
@@ -284,5 +297,100 @@ async function remindDeadlines(deps: NotifyDeps, sender: EmailSender): Promise<{
   } else if (sent > 0) {
     await resolveAlert(deps.db, 'notify:deadline-reminder-failures', 'Hatırlatmalar yeniden gönderilebiliyor.');
   }
+  return { ok: true };
+}
+
+/**
+ * The other half of the watch list: the law itself now reads differently.
+ *
+ * Following a law already raises the priority of any draft that cites it, and
+ * that is the event the inbox shows. This is the one it cannot: mevzuat.gov.tr
+ * republishing the consolidated text, which is not a Gazette item we crawl into
+ * a draft and was, until now, visible only to somebody who opened the watch
+ * page and read a number.
+ *
+ * One email per person with every law due for them, exactly as the deadline
+ * reminder groups dates - four separate messages about four laws is how a
+ * notification channel gets muted.
+ *
+ * What it does not do is say what changed. We have not read the new text at the
+ * moment this goes out, and a product about legislation sounding certain about
+ * a law it has not read is the one failure it cannot come back from.
+ */
+async function announceWatchedLaws(deps: NotifyDeps, sender: EmailSender): Promise<{ ok: true }> {
+  const due = await dueWatchedLawNotices(deps.db);
+
+  const byPerson = new Map<string, DueWatchedLawNotice[]>();
+  for (const notice of due) {
+    const key = `${notice.orgId}:${notice.userId}`;
+    byPerson.set(key, [...(byPerson.get(key) ?? []), notice]);
+  }
+
+  const base = deps.config.PUBLIC_BASE_URL.replace(/\/+$/, '');
+  let sent = 0;
+  let failed = 0;
+
+  for (const notices of byPerson.values()) {
+    const first = notices[0];
+    if (!first) continue;
+
+    const rendered = renderWatchedLawNotice({
+      lines: notices.map((n) => ({
+        lawNumber: n.lawNumber,
+        lawNameTr: n.lawNameTr,
+        updatedOn: n.updatedOn,
+        title: n.title,
+        url: n.url,
+      })),
+      watchListUrl: `${base}/panel/takip`,
+      settingsUrl: `${base}/ayarlar/bildirimler`,
+    });
+
+    try {
+      await sender.send({
+        from: deps.from,
+        to: { address: first.email },
+        subject: rendered.subjectTr,
+        textBody: rendered.textBody,
+        htmlBody: rendered.htmlBody,
+        // A service message about the firm's own account, so the header points
+        // at the settings page and does not claim one-click: a POST there
+        // changes nothing, and a client button reporting "unsubscribed" while
+        // the mail keeps coming is worse than no header.
+        unsubscribeUrl: `${base}/ayarlar/bildirimler`,
+        oneClickUnsubscribe: false,
+      });
+      await recordWatchedLawNotices(deps.db, first.orgId, notices);
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      const permanent = error instanceof EmailSendError ? !error.retryable : false;
+      deps.log({
+        event: 'watched_law_notice_failed',
+        orgId: first.orgId,
+        recipient: pseudonymiseEmail(first.email),
+        permanent,
+        error: loggableError(error),
+      });
+      // A rejected address will be rejected again in an hour. Recording it stops
+      // the loop; the alert below is what brings a person to look.
+      if (permanent) await recordWatchedLawNotices(deps.db, first.orgId, notices);
+    }
+  }
+
+  deps.log({ event: 'watched_law_notices_done', people: byPerson.size, laws: due.length, sent, failed });
+
+  if (failed > 0) {
+    await raiseAlert(deps.db, {
+      dedupeKey: 'notify:watched-law-failures',
+      severity: 'p2',
+      messageTr:
+        `${failed} takip bildirimi gönderilemedi. Takip edilen kanunların metni değişti ama ` +
+        'ilgili hukukçular haberdar edilmedi — SMTP sağlayıcısını kontrol edin.',
+    });
+  } else if (sent > 0) {
+    await resolveAlert(deps.db, 'notify:watched-law-failures', 'Takip bildirimleri yeniden gönderilebiliyor.');
+  }
+
   return { ok: true };
 }

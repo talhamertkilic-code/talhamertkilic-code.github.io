@@ -81,8 +81,8 @@ async function firmWithDraft(
     select ${orgId}::uuid, id, 'active' from plans where key = 'solo'
   `);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${slug}`}, ${`avukat-${slug}@probe.test`}) returning id
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const userId = String(user[0]?.id);
   // A membership creates the member's notification preferences (daily, by default).
@@ -157,7 +157,7 @@ describe.skipIf(!handles)('the compliance calendar', () => {
       expect(await calendarFeedItems(tx, first, range)).toBeNull();
       expect(await calendarFeedItems(tx, second, range)).toHaveLength(2);
 
-      await removeCalendarFeed(tx, orgId);
+      await removeCalendarFeed(tx, orgId, userId);
       expect(await calendarFeedItems(tx, second, range)).toBeNull();
     });
   });
@@ -232,6 +232,16 @@ describe.skipIf(!handles)('the compliance calendar', () => {
     await inRolledBackTx(async (tx) => {
       const { orgId, userId, documentId } = await firmWithDraft(tx, 'probe-cal-d');
       await storeDeadlines(tx, documentId, DEADLINE_EXTRACTOR_VERSION, extractDeadlines(TEXT, '2026-09-10'));
+
+      // No address, no reminder. Since 2026-09-25 a member has none on file
+      // unless they ask for one: the notification address is a delivery address
+      // they give us, not an identity we require. A firm that gives none is
+      // told in the panel and nowhere else, which is a choice it may make.
+      expect((await dueDeadlineReminders(tx, '2026-12-24')).filter((r) => r.orgId === orgId)).toEqual([]);
+
+      await tx.execute(sql`
+        update notification_preferences set notify_email = 'avukat@probe.test' where user_id = ${userId}::uuid
+      `);
 
       const weekBefore = (await dueDeadlineReminders(tx, '2026-12-24')).filter((r) => r.orgId === orgId);
       expect(weekBefore.map((r) => [r.kind, r.dueOn, r.daysBefore])).toEqual([['deadline', '2026-12-31', 7]]);

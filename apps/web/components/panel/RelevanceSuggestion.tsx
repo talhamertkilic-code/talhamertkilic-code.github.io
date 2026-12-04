@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { CURRENT_USER } from '@/lib/panel-data';
 import { subjectLabelTr, suggestionSentenceTr, type Suggestion } from '@/lib/relevance';
 import { useInbox } from './InboxContext';
+import { usePanel } from './PanelContext';
 
 /**
  * The question the inbox asks once a pattern shows - and only asks.
@@ -19,7 +19,8 @@ export function RelevanceSuggestion({ suggestion, tone = 'inbox' }: { suggestion
   // in the inbox it leaves with the question and the inbox says what happened.
   const [done, setDone] = useState(false);
   const label = subjectLabelTr(suggestion);
-  const canDecide = CURRENT_USER.role !== 'assistant';
+  const panel = usePanel();
+  const canDecide = panel.role !== 'assistant';
 
   if (done && inbox.notice) return <DecisionNotice text={inbox.notice} />;
 

@@ -22,7 +22,7 @@ import {
   type Database,
   type Segment,
 } from '@mr/db';
-import { authenticate } from './oauth-routes.js';
+import { authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { badRequest, intParam, parseBody } from './validation.js';
 
@@ -58,7 +58,12 @@ const addClientSchema = z.object({
   sektorler: profileList('sektorler').optional(),
   lisanslar: profileList('lisanslar').optional(),
   dil: z.string().max(5).optional(),
-});
+})
+  // Strict: a field this schema does not name is refused, not ignored.
+  // Measured 2026-09-26 - `{ ad: "Ali Veli" }` came back 201 and the name was
+  // silently dropped, which reads to an integration as "we stored it". Red line
+  // #6 keeps the shape closed; this is where the shape is checked.
+  .strict();
 
 /**
  * A spreadsheet's worth of clients, already read by the panel.
@@ -95,7 +100,7 @@ const importSchema = z.object({
   }),
   mevcutlariGuncelle: z.boolean().optional(),
   onizleme: z.boolean().optional(),
-});
+}).strict();
 
 const patchClientSchema = z.object({
   segmentler: z.array(z.string({ error: 'Segment metin olmalı.' })).max(10).optional(),
@@ -103,7 +108,7 @@ const patchClientSchema = z.object({
   sektorler: profileList('sektorler').optional(),
   lisanslar: profileList('lisanslar').optional(),
   dil: z.string().max(5).optional(),
-});
+}).strict();
 
 /**
  * The firm's client list.
@@ -224,7 +229,8 @@ export async function postClient(
     return json(201, client);
   } catch (error) {
     if (error instanceof ValidationError) return json(400, { error: error.message });
-    if (isPackageRefusal(error)) return refusedForPackage();
+    const refusal = packageRefusal(error);
+    if (refusal) return refusal;
     throw error;
   }
 }
@@ -293,7 +299,8 @@ export async function postClientImport(
     });
   } catch (error) {
     if (error instanceof ValidationError) return json(400, { error: error.message });
-    if (isPackageRefusal(error)) return refusedForPackage();
+    const refusal = packageRefusal(error);
+    if (refusal) return refusal;
     throw error;
   }
 }
@@ -337,7 +344,8 @@ export async function patchClient(
     return json(200, updated);
   } catch (error) {
     if (error instanceof ValidationError) return json(400, { error: error.message });
-    if (isPackageRefusal(error)) return refusedForPackage();
+    const refusal = packageRefusal(error);
+    if (refusal) return refusal;
     throw error;
   }
 }
@@ -370,26 +378,82 @@ export async function deleteClient(
         'Müvekkil kişisel verisinin silinmesini talep ettiyse /kvkk uçlarını kullanın.',
     });
   } catch (error) {
-    if (isPackageRefusal(error)) return refusedForPackage();
+    const refusal = packageRefusal(error);
+    if (refusal) return refusal;
     throw error;
   }
 }
 
 /**
- * The restrictive policy on `recipients` refuses the write for a Solo firm, and
- * Postgres reports that as a policy violation rather than as a business rule.
- * Translating it here means the firm is told what to do about it instead of
- * seeing a database error.
+ * The refusal the database wrote, found and passed on.
+ *
+ * Both gates on this path are enforced in the database, and both already phrase
+ * themselves for the person who hit them:
+ *
+ *   23001  'Paketinizin müvekkil sınırına ulaşıldı (0 müvekkil). Bir müvekkili
+ *           çıkararak yer açabilir veya paketi yükseltebilirsiniz.'
+ *   42501  'Veri İşleyen Sözleşmesi (DPA) imzalanmadan müvekkil kaydedilemez.
+ *           KVKK m.12/2 uyarınca ...'
+ *
+ * Until 2026-09-26 both of those were thrown away and the firm got HTTP 500 with
+ * an empty body. Two reasons, and each alone was enough: the check tested a
+ * regular expression against *prose*, and it tested it against `error.message`,
+ * which for a Drizzle query error is the wrapper - "Failed query: insert into
+ * recipients ..." - while the database's own sentence sits on `error.cause`.
+ * Measured by provoking both refusals: neither matched, on either.
+ *
+ * So the code is what is matched now, not the wording. A SQLSTATE is a contract;
+ * a message is a sentence somebody may improve.
  */
-function isPackageRefusal(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /row-level security|policy|insufficient_privilege|new row violates/i.test(message);
+interface DatabaseRefusal {
+  code: string;
+  message: string;
 }
 
-function refusedForPackage(): HttpResponse {
-  return json(403, {
-    error:
-      'Müvekkil listesi Büro ve üstü paketlere dahildir. Solo pakette mevzuat ' +
-      'takibi, özetler ve onay akışının tamamı çalışır; müvekkile gönderim bulunmaz.',
-  });
+/** The first PostgreSQL error in the cause chain, with its code. */
+function databaseError(error: unknown): DatabaseRefusal | null {
+  let current: unknown = error;
+  for (let depth = 0; current instanceof Error && depth < 5; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) {
+      return { code, message: current.message };
+    }
+    current = current.cause;
+  }
+  return null;
+}
+
+/**
+ * The generic wording Postgres uses when a policy - rather than one of our
+ * triggers - refuses the row. Not written for anybody to read, so it is the one
+ * case where a curated sentence is better than the database's.
+ */
+const GENERIC_POLICY_REFUSAL = /new row violates row-level security|row-level security policy/i;
+
+/** Codes whose message was written for the firm and should reach it unchanged. */
+const REFUSAL_STATUS: Record<string, number> = {
+  // restrict_violation: the package's client limit.
+  '23001': 403,
+  // insufficient_privilege: the DPA gate, and the restrictive policy on Solo.
+  '42501': 403,
+  // check_violation: a value the schema's own lists refuse.
+  '23514': 400,
+};
+
+function packageRefusal(error: unknown): HttpResponse | null {
+  const refusal = databaseError(error);
+  if (!refusal) return null;
+
+  const status = REFUSAL_STATUS[refusal.code];
+  if (status === undefined) return null;
+
+  if (GENERIC_POLICY_REFUSAL.test(refusal.message)) {
+    return json(403, {
+      error:
+        'Müvekkil listesi Büro ve üstü paketlere dahildir. Solo pakette mevzuat ' +
+        'takibi, özetler ve onay akışının tamamı çalışır; müvekkile gönderim bulunmaz.',
+    });
+  }
+
+  return json(status, { error: refusal.message });
 }

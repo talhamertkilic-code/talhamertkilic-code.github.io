@@ -62,8 +62,8 @@ async function firm(tx: Database, slug: string, plan: 'buro' | 'partner' | 'solo
     select ${orgId}::uuid, id, 'active' from plans where key = ${plan}
   `);
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${slug}`}, ${`avukat-${slug}@probe.test`}) returning id
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`probe-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `);
   const userId = String(user[0]?.id);
   await tx.execute(sql`insert into memberships (org_id, user_id) values (${orgId}::uuid, ${userId}::uuid)`);
@@ -144,7 +144,8 @@ describe.skipIf(!handles)('importing a client list', () => {
         values (${orgId}::uuid, 'ayrildi@probe.test', array['investor'], 'web_form', 'tok-ayrildi', now())
       `);
       await tx.execute(sql`
-        insert into suppression_list (org_id, email, reason) values (${orgId}::uuid, 'dondu@probe.test', 'hard_bounce')
+        insert into suppression_list (org_id, email_hash, reason)
+        values (${orgId}::uuid, app.suppression_hash('dondu@probe.test'), 'hard_bounce')
       `);
 
       const result = await importClients(tx, orgId, {

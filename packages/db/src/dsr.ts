@@ -157,8 +157,9 @@ export async function exportSubjectData(
 
     const suppression = await tx.execute<{ reason: string; suppressed_at: string }>(sql`
       select s.reason, s.suppressed_at
-      from suppression_list s
-      join recipients rc on rc.org_id = s.org_id and rc.email = s.email
+      from recipients rc
+      join suppression_list s
+        on s.org_id = rc.org_id and s.email_hash = app.suppression_hash(rc.email)
       where rc.id = ${recipientId}::uuid
     `);
 

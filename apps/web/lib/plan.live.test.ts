@@ -90,11 +90,13 @@ describe.skipIf(!sql)('the pricing page, against the database', () => {
     try {
       await sql!.begin(async (tx) => {
         for (const plan of PLANS) {
-          const subject = `probe-page-${plan.key}`;
+          const username = `probe-page-${plan.key}`;
           const attempt = tx.savepoint(async (sp) => {
             const [row] = await sp`
-              select * from app.sign_up(${subject}, ${`${subject}@example.test`},
-                                        ${`${subject}@example.test`}, ${plan.key})
+              select * from app.register(
+                ${username},
+                'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk',
+                NULL, ${plan.key})
             `;
             const [sub] = await sp`
               select extract(epoch from (current_period_end - current_period_start)) / 86400 as days

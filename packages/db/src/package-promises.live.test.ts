@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,8 +92,8 @@ async function firm(
 async function person(tx: Tx, orgId: string, role: 'owner' | 'lawyer' | 'assistant'): Promise<string> {
   const tag = Math.random().toString(36).slice(2, 10);
   const [user] = await tx`
-    insert into users (auth_subject, email)
-    values (${`paket-${role}-${tag}`}, ${`${role}-${tag}@probe.test`}) returning id
+    insert into users (username, password_hash)
+    values ('u' || substr(md5(${`paket-${role}-${tag}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk') returning id
   `;
   const userId = String(user?.['id']);
   await tx`
@@ -280,23 +279,19 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
       const buroOwner = await person(tx, buro, 'owner');
 
       const mailbox = (sp: Tx, orgId: string) => sp`
-        insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                    refresh_token_ciphertext, token_key_version)
-        values (${orgId}::uuid, 'gmail', ${`buro-${orgId}@probe.test`},
-                array['https://www.googleapis.com/auth/gmail.send'], 'x', 1)
-      `;
-      const startFlow = (sp: Tx, orgId: string, userId: string) => sp`
-        select app.begin_oauth_flow(${createHash('sha256').update(orgId).digest('hex')}, ${orgId}::uuid, ${userId}::uuid,
-                                    'gmail'::email_provider, 'verifier')
+        insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                    smtp_username, smtp_password_ciphertext, token_key_version)
+        values (${orgId}::uuid, ${`buro-${orgId}@probe.test`}, 'smtp.probe.test', 465, 'tls',
+                ${`buro-${orgId}@probe.test`}, 'x', 1)
       `;
 
+      // There is no handshake to begin any more - connecting a mailbox is one
+      // authenticated PUT - so the package gate has one door rather than two.
       await asApp(tx, solo, soloOwner);
-      expect(await refused(tx, (sp) => startFlow(sp, solo, soloOwner))).toMatch(/Büro paketinde/);
       expect(await refused(tx, (sp) => mailbox(sp, solo))).toMatch(/Büro paketinde/);
 
       await tx`reset role`;
       await asApp(tx, buro, buroOwner);
-      await startFlow(tx, buro, buroOwner);
       await mailbox(tx, buro);
     });
   });

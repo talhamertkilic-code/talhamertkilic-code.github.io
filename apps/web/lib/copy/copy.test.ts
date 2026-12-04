@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE } from '../catalogue.generated';
 import { LOCALES, type Locale } from '../i18n';
-import { CAPABILITIES, MICROSOFT_SENDING_AVAILABLE, PLANS, PLAN_COMPARISON, SOURCES, SUMMARY_STYLES } from '../product';
+import { CAPABILITIES, PLANS, PLAN_COMPARISON, SOURCES, SUMMARY_STYLES } from '../product';
 import { FEATURE_COPY } from '../plan';
 import { COPY, type SiteCopy } from './index';
 
@@ -106,7 +106,6 @@ describe.each(localeEntries)('the %s marks', (locale, copy) => {
     copy.sources.title(26),
     copy.sources.lede(22, 2),
     copy.closing.text(5),
-    copy.auth.plan.asideTitle(5, 'Büro'),
   ];
 
   it('closes every accent', () => {
@@ -136,17 +135,20 @@ function plainStrings(value: unknown, out: string[] = []): string[] {
 }
 
 /**
- * Outlook / Microsoft 365 sending, said only as far as it is true.
+ * Every provider, named the same way in all three languages.
  *
- * Built and tested, not offered yet (`MICROSOFT_SENDING_AVAILABLE`, product.ts):
- * the app registration waits for an account the firm owns. Until then a page
- * that names it has to say it is coming - in all three languages, on the cards,
- * in the table and in the answers. The day the switch flips, this fails on
- * every "yakında" still standing, which is the list of sentences to rewrite.
+ * There used to be a switch here (`MICROSOFT_SENDING_AVAILABLE`) and a rule
+ * that every sentence naming Microsoft 365 had to call it "yakında", because
+ * only Gmail could actually be connected: each provider needed its own OAuth
+ * registration and Microsoft's was not made.
+ *
+ * SMTP removed the switch on 2026-09-25 - one connection form, every provider -
+ * so what is worth holding now is the opposite: no page may still call a
+ * provider "coming", because none of them is.
  */
-describe('Microsoft sending, as the switch says', () => {
+describe('the mailbox, said as it is', () => {
   const SOON = /yakında|coming soon|folgt in Kürze/i;
-  const NAMES_IT = /Microsoft[ -]365/;
+  const NAMES_A_PROVIDER = /Microsoft[ -]365|Outlook|Gmail|Yandex/;
 
   function everyString(value: unknown, out: string[] = []): string[] {
     if (typeof value === 'string') out.push(value);
@@ -167,15 +169,15 @@ describe('Microsoft sending, as the switch says', () => {
     ...everyString(CAPABILITIES),
     ...everyString(PLAN_COMPARISON),
     ...everyString(FEATURE_COPY),
-  ].filter((s) => NAMES_IT.test(s));
+  ].filter((s) => NAMES_A_PROVIDER.test(s));
 
   it('finds the sentences it is about', () => {
     expect(sentences.length).toBeGreaterThan(0);
   });
 
-  it(MICROSOFT_SENDING_AVAILABLE ? 'no longer calls it coming' : 'calls it coming wherever it is named', () => {
+  it('promises no provider it cannot connect today', () => {
     for (const sentence of sentences) {
-      expect(SOON.test(sentence), sentence).toBe(!MICROSOFT_SENDING_AVAILABLE);
+      expect(SOON.test(sentence), sentence).toBe(false);
     }
   });
 });

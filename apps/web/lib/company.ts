@@ -28,8 +28,10 @@ export interface Company {
   kepAddress: string | null;
   phone: string | null;
   email: string;
-  /** Courts named in the terms. A business decision, left to the company. */
-  jurisdictionTr: string | null;
+  // No jurisdiction field. A forum clause (HMK m.17) binds only merchants and
+  // public bodies, and a lawyer or an avukatlık ortaklığı is neither (Av.K
+  // m.44), so a court named here would have been void against most of the
+  // people who accept the terms. The terms leave it to the general rules.
 }
 
 export const COMPANY: Company = {
@@ -40,7 +42,6 @@ export const COMPANY: Company = {
   kepAddress: null,
   phone: null,
   email: CONTACT.email,
-  jurisdictionTr: null,
 };
 
 /**
@@ -58,7 +59,7 @@ export const LEGAL_REVIEW: { status: 'draft' | 'reviewed'; reviewedAt: string | 
 };
 
 /** The date printed as "Son güncelleme" on the legal texts. */
-export const LEGAL_UPDATED_AT = '2026-09-19';
+export const LEGAL_UPDATED_AT = '2026-09-28';
 
 /** True once every field a legal page prints is filled in. */
 export function companyIsComplete(company: Company = COMPANY): boolean {

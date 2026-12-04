@@ -1,12 +1,12 @@
-import { SignJWT } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSupabaseAuthProvider } from '@mr/core';
+import { createPasswordAuthProvider, issueAccessToken } from '@mr/core';
 import type { Database } from '@mr/db';
 import { getWatchList } from './watch-routes.js';
 import { exportSubject, type DsrDeps } from './dsr-routes.js';
 import { getPartnerInquiries, type MemberDeps } from './member-routes.js';
 import { deleteAccount, type AccountDeps } from './account-routes.js';
-import { authErrorResponse, disconnectMailbox, startGoogleFlow, type OAuthDeps } from './oauth-routes.js';
+import { authErrorResponse } from './authenticate.js';
+import { deleteMailbox, putMailbox, type MailboxDeps } from './mailbox-routes.js';
 
 /**
  * What happens when the five days are up.
@@ -34,7 +34,8 @@ vi.mock('@mr/db', async (importOriginal) => {
     partnerInquiries: vi.fn(async () => []),
     closeAccount: vi.fn(async () => ({ outcome: 'closed', erasedRecipients: 3 })),
     revokeMailbox: vi.fn(async () => ({ revoked: true })),
-    beginOAuthFlow: vi.fn(async () => undefined),
+    loadMailbox: vi.fn(async () => null),
+    connectMailbox: vi.fn(async () => ({ emailAccountId: 'ea-1', replaced: false })),
     withTenant: vi.fn(async (_db: unknown, _org: string, fn: (tx: unknown) => Promise<unknown>) =>
       fn({ execute: vi.fn(async () => []) }),
     ),
@@ -46,6 +47,8 @@ async function stubs(): Promise<{ resolveMembership: Mock }> {
   return (await import('@mr/db')) as unknown as { resolveMembership: Mock };
 }
 
+/** The `sub` claim is `users.id` now, so it has to look like one. */
+const SUBJECT = '33333333-3333-4333-8333-333333333333';
 const secret = 'a-long-enough-secret-for-the-subscription-gate-tests';
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '33333333-3333-4333-8333-333333333333';
@@ -59,30 +62,24 @@ function member(live: boolean, status = live ? 'active' : 'expired') {
     planKey: 'buro',
     subscriptionStatus: status,
     periodEnd: new Date('2026-09-16T00:00:00Z'),
-    subscriptionLive: live,
+    subscriptionLive: live, pendingLegal: [],
   };
 }
 
-function deps(): OAuthDeps & DsrDeps & MemberDeps & AccountDeps {
+function deps(): MailboxDeps & DsrDeps & MemberDeps & AccountDeps {
   return {
     db: {} as Database,
-    auth: createSupabaseAuthProvider({ jwtSecret: secret }),
-    clientId: 'id',
-    clientSecret: 'secret',
-    redirectUri: 'https://mevzudar.com/auth/google/callback',
-    appUrl: 'https://mevzudar.com',
+    auth: createPasswordAuthProvider({ secret }),
     encryptionKey: Buffer.alloc(32, 7),
     contact: { email: 'info@mevzudar.example' },
-  } as unknown as OAuthDeps & DsrDeps & MemberDeps & AccountDeps;
+  } as unknown as MailboxDeps & DsrDeps & MemberDeps & AccountDeps;
 }
 
-async function bearer(): Promise<string> {
-  const token = await new SignJWT({ email: 'sahip@buro.example' })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setSubject('auth-subject')
-    .setAudience('authenticated')
-    .setExpirationTime('1h')
-    .sign(new TextEncoder().encode(secret));
+async function bearer(username = 'avukat'): Promise<string> {
+  const { token } = await issueAccessToken(
+    { userId: SUBJECT, username },
+    { secret },
+  );
   return `Bearer ${token}`;
 }
 
@@ -122,9 +119,16 @@ describe('a lapsed subscription', () => {
   it('refuses connecting a mailbox, which is a paid capability', async () => {
     (await stubs()).resolveMembership.mockResolvedValue(member(false));
 
-    const response = await startGoogleFlow(deps(), await bearer()).catch((error: unknown) =>
-      authErrorResponse(error),
-    );
+    // Refused before the connection is opened, so nothing here reaches a
+    // socket: `authenticate` throws on the subscription first.
+    const response = await putMailbox(deps(), await bearer(), {
+      adres: 'avukat@buro.av.tr',
+      sunucu: 'smtp.example.test',
+      port: 465,
+      guvenlik: 'tls',
+      kullaniciAdi: 'avukat@buro.av.tr',
+      sifre: 'bir-sifre',
+    }).catch((error: unknown) => authErrorResponse(error));
 
     expect(response?.status).toBe(402);
   });
@@ -146,7 +150,7 @@ describe('a lapsed subscription', () => {
   it('still lets the firm cut off our access to its mailbox', async () => {
     (await stubs()).resolveMembership.mockResolvedValue(member(false));
 
-    const response = await disconnectMailbox(deps(), await bearer());
+    const response = await deleteMailbox(deps(), await bearer());
 
     expect(response.status).not.toBe(402);
   });

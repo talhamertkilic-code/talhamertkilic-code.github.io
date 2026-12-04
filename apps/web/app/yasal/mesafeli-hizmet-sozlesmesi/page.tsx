@@ -29,7 +29,7 @@ export default function DistanceContractPage() {
           size gösterilir ve onayınızla kurulur.
         </p>
       }
-      version="1.0"
+      version="1.1"
       sections={[
         {
           id: 'hizmet-veren',
@@ -107,7 +107,8 @@ export default function DistanceContractPage() {
               <ul>
                 <li>Yukarıdaki bedellere KDV dahildir; KDV tutarı fatura üzerinde ayrıca gösterilir.</li>
                 <li>Bedel dönem başında peşin, kredi ya da banka kartıyla, lisanslı bir ödeme kuruluşu aracılığıyla alınır. Kart ve fatura bilgileri Mevzudar’a ulaşmaz ve Mevzudar tarafından saklanmaz.</li>
-                <li>Abonelik, Hizmet Alan iptal edene kadar aynı dönem uzunluğuyla yenilenir; yenileme bedeli dönem başında alınır ve yenilemeden en az 7 gün önce e-postayla hatırlatılır.</li>
+                <li>Abonelik, Hizmet Alan iptal edene kadar aynı dönem uzunluğuyla yenilenir; yenileme bedeli dönem başında alınır. Yenilemeden en az 7 gün önce panelde ve, bildirim adresi kaydedildiyse, e-postayla hatırlatılır.</li>
+                <li>Yenileme bedeli tahsil edilemezse hizmet 14 gün daha açık kalır; bu sürede ödeme yapılmazsa hesap askıya alınır, veriler silinmez.</li>
                 <li>
                   {TRIAL.days} günlük ücretsiz deneme bu sözleşmenin konusu değildir; deneme için ödeme bilgisi
                   istenmez ve deneme sonunda kendiliğinden ücret alınmaz.
@@ -122,8 +123,8 @@ export default function DistanceContractPage() {
           content: (
             <p>
               Hizmet, ödemenin onaylanmasıyla birlikte hesabınızda derhâl kullanıma açılır. Fatura, ödeme
-              tarihinden itibaren yasal süre içinde ödeme kuruluşu üzerinden elektronik olarak düzenlenir ve
-              e-posta adresinize gönderilir.
+              tarihinden itibaren yasal süre içinde ödeme kuruluşu üzerinden elektronik olarak düzenlenir ve ödeme
+              sırasında ödeme kuruluşuna verdiğiniz e-posta adresine gönderilir. Mevzudar bu adresi tutmaz.
             </p>
           ),
         },
@@ -145,8 +146,8 @@ export default function DistanceContractPage() {
           title: 'Uyuşmazlıklar',
           content: (
             <p>
-              Bu sözleşmeye Türk hukuku uygulanır. Uyuşmazlıklarda{' '}
-              <CompanyField field="jurisdictionTr" label="yetkili mahkeme ve icra daireleri" /> yetkilidir; Hizmet
+              Bu sözleşmeye Türk hukuku uygulanır. Taraflar arasında bir yetki sözleşmesi yapılmamıştır; yetkili
+              mahkeme ve icra daireleri Hukuk Muhakemeleri Kanunu’nun genel hükümlerine göre belirlenir. Hizmet
               Alan’ın tüketici sayıldığı hâllerde tüketici hakem heyetleri ve tüketici mahkemelerine başvuru hakkı
               saklıdır.
             </p>
@@ -158,7 +159,8 @@ export default function DistanceContractPage() {
           content: (
             <p>
               Sözleşme, Hizmet Alan’ın ödeme adımında bu metni onaylaması ve ödemenin gerçekleşmesiyle kurulur.
-              Onaylanan sürüm ve tarih hesabınızda saklanır.
+              Onaylanan sürüm ve tarih hesabınızda saklanır. Bu sözleşmede hüküm bulunmayan hâllerde{' '}
+              <Link href="/yasal/kullanim-kosullari">Kullanım Koşulları</Link> uygulanır.
             </p>
           ),
         },

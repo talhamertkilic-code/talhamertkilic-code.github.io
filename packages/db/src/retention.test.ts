@@ -59,7 +59,7 @@ describe('what the sweep refuses to touch', () => {
    * something else.
    */
   it.each(['deliveries', 'audit_log'])(
-    'refuses %s even when the policy row says delete',
+    'refuses %s younger than three years even when the policy row says delete',
     async (dataset) => {
       const { db, executed } = fakeDb();
       const result = await sweepOne(db, policy({ dataset, action: 'delete', retentionDays: 1 }));
@@ -69,6 +69,28 @@ describe('what the sweep refuses to touch', () => {
       expect(executed, 'nothing may be issued for a protected dataset').toHaveLength(0);
     },
   );
+
+  it.each(['deliveries', 'audit_log'])(
+    'refuses %s at 1094 days: the floor is the ETK period, not the table',
+    async (dataset) => {
+      const { db, executed } = fakeDb();
+      const result = await sweepOne(db, policy({ dataset, retentionDays: 1094 }));
+      expect(result.skipped).toBe('protected');
+      expect(executed).toHaveLength(0);
+    },
+  );
+
+  /**
+   * Keeping them for ever was the other failure: every legal text says three
+   * years, and past its purpose a record is a KVKK m.7 breach, not caution.
+   */
+  it.each(['deliveries', 'audit_log'])('sweeps %s once three years have passed', async (dataset) => {
+    const { db, executed } = fakeDb();
+    const result = await sweepOne(db, policy({ dataset, retentionDays: 1095 }));
+    expect(result.skipped).toBeUndefined();
+    expect(result.affected).toBe(3);
+    expect(executed.join(' ')).toContain(`delete from ${dataset}`);
+  });
 
   it('refuses anything marked protected, whatever its name', async () => {
     const { db, executed } = fakeDb();

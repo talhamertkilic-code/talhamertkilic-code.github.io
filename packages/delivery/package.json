@@ -12,8 +12,7 @@
     "build": "tsc --build"
   },
   "dependencies": {
-    "nodemailer": "10.0.1",
-    "zod": "4.5.4"
+    "nodemailer": "10.0.1"
   },
   "devDependencies": {
     "@types/nodemailer": "8.0.1"

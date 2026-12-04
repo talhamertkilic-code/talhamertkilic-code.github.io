@@ -37,8 +37,24 @@ export interface ConsumerOptions {
   workerId: string;
   /** Seconds a message stays invisible while a handler works on it. */
   visibilityTimeoutS: number;
-  /** How long to wait when the queue is empty. */
+  /** How long to wait after the first empty read. The floor, not the rate. */
   idlePollMs: number;
+  /**
+   * The longest this loop will sleep on a queue that keeps coming back empty.
+   *
+   * See the backoff note on `startConsumer`: this is the worst case a message
+   * waits before anybody looks at it, so it is the latency the product accepts
+   * in exchange for not asking a question whose answer has been "no" for hours.
+   */
+  maxIdlePollMs?: number;
+  /**
+   * The shortest gap between two heartbeat writes.
+   *
+   * Liveness, not bookkeeping: the watchdog calls a role silent after 20
+   * minutes, so anything well under that is enough, and writing one per poll
+   * only turns an idle worker into a writer.
+   */
+  heartbeatEveryMs?: number;
   /** How many messages to take per read. */
   batchSize?: number;
   onLog?: (event: Record<string, unknown>) => void;
@@ -154,15 +170,55 @@ export interface ConsumerHandle {
  * Stopping is cooperative: the loop finishes the message in flight rather than
  * abandoning it. A handler killed mid-send could leave a client email sent but
  * unrecorded, and the delivery log is what proves to a firm what went out.
+ *
+ * ## Why an idle queue is asked less and less often
+ *
+ * Measured on the live database (2026-09-26): `pgmq.read` was 468,879 calls and
+ * **22.9% of all database time**, and the heartbeat beside it another 6.4% over
+ * 469,080 writes. Almost none of it found anything. Six queues asking every two
+ * seconds is 259,000 questions a day, and this pipeline's work arrives on cron
+ * ticks measured in minutes - so the overwhelming majority of those questions
+ * were asked of a queue that had been empty since the last tick.
+ *
+ * A fixed poll interval cannot be both: short enough to pick work up promptly
+ * and long enough not to dominate a small instance's database. So the interval
+ * is not fixed. Each consecutive empty read multiplies the wait by half again,
+ * up to `maxIdlePollMs`; the first message resets it to `idlePollMs`. A queue
+ * that is working stays responsive, and one that has been empty all night is
+ * asked twice a minute.
+ *
+ * What this costs is stated plainly because it is real: a message enqueued at
+ * the worst moment waits up to `maxIdlePollMs` before anybody looks at it. That
+ * is acceptable here and nowhere near acceptable everywhere - every producer in
+ * this system is a cron tick or a lawyer clicking approve, and none of them is
+ * waiting on a round trip.
  */
 export function startConsumer(db: Database, options: ConsumerOptions): ConsumerHandle {
   const { queue, handler, workerId, visibilityTimeoutS, idlePollMs } = options;
   const batchSize = options.batchSize ?? 5;
+  const maxIdlePollMs = Math.max(options.maxIdlePollMs ?? 30_000, idlePollMs);
+  const heartbeatEveryMs = options.heartbeatEveryMs ?? 15_000;
   const log = options.onLog ?? (() => {});
   const report = options.report ?? (() => ({}));
 
   let running = true;
   let processed = 0;
+  let idleMs = idlePollMs;
+  let lastBeatAt = 0;
+
+  /**
+   * Write the heartbeat unless one was written recently.
+   *
+   * `force` is for the moments the row has to be right rather than merely
+   * fresh: the first beat after start-up, and the one after work was done, which
+   * carries `jobsProcessed`.
+   */
+  async function beat(force: boolean): Promise<void> {
+    const now = Date.now();
+    if (!force && now - lastBeatAt < heartbeatEveryMs) return;
+    lastBeatAt = now;
+    await heartbeat(db, workerId, queue, processed, report()).catch(() => {});
+  }
 
   const done = (async () => {
     while (running) {
@@ -173,15 +229,20 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
         // The database being unreachable is not a reason to spin: back off and
         // let the heartbeat go stale so the external monitor notices.
         log({ level: 'error', queue, event: 'read_failed', error: loggableError(error) });
-        await sleep(idlePollMs * 5);
+        await sleep(Math.min(idlePollMs * 5, maxIdlePollMs));
         continue;
       }
 
       if (messages.length === 0) {
-        await heartbeat(db, workerId, queue, processed, report()).catch(() => {});
-        await sleep(idlePollMs);
+        await beat(false);
+        await sleep(idleMs);
+        idleMs = Math.min(Math.ceil(idleMs * 1.5), maxIdlePollMs);
         continue;
       }
+
+      // Work arrived: ask again immediately once this batch is done, and keep
+      // asking quickly until the queue runs dry again.
+      idleMs = idlePollMs;
 
       for (const message of messages) {
         if (!running) break;
@@ -223,7 +284,9 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
         }
       }
 
-      await heartbeat(db, workerId, queue, processed, report()).catch(() => {});
+      // Forced: this is the beat that carries the new `jobsProcessed`, and a
+      // count that lags behind the work is the one an operator distrusts.
+      await beat(true);
     }
   })();
 

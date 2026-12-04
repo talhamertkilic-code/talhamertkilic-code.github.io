@@ -33,7 +33,9 @@ import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.j
 import { getLegislationUpdates } from './legislation-routes.js';
 import { exportSubject, eraseSubject } from './dsr-routes.js';
 import { getMe } from './onboarding-routes.js';
-import { disconnectMailbox, startGoogleFlow, startMicrosoftFlow } from './oauth-routes.js';
+import { deleteMailbox, getMailbox, postMailboxTest, putMailbox } from './mailbox-routes.js';
+import { createLegalRoutes } from './legal-routes.js';
+import { postChangePassword } from './auth-routes.js';
 
 /**
  * Every product endpoint, called with no credentials.
@@ -72,15 +74,17 @@ const auth: AuthProvider = {
 
 const deps = {
   db,
+  ownerDb: db,
   auth,
-  clientId: 'x',
-  clientSecret: 'x',
-  redirectUri: 'https://example.test/cb',
-  appUrl: 'https://example.test',
+  secret: 'x'.repeat(48),
   encryptionKey: Buffer.alloc(32),
   config: {} as never,
   publicBaseUrl: 'https://example.test',
 } as never;
+
+// Built once: reading the legal texts from disk is the constructor's job, and
+// it happens before any request rather than during one.
+const legal = createLegalRoutes(deps);
 
 const ID = '7f3a1c22-0000-4000-8000-000000000001';
 const NOTHING = undefined;
@@ -148,9 +152,18 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'GET /kvkk/ilgili-kisi/:id': () => exportSubject(deps, NOTHING, ID),
   'DELETE /kvkk/ilgili-kisi/:id/sil': () => eraseSubject(deps, NOTHING, ID, {}),
 
-  'POST /oauth/google/start': () => startGoogleFlow(deps, NOTHING),
-  'POST /oauth/microsoft/start': () => startMicrosoftFlow(deps, NOTHING),
-  'POST /oauth/google/disconnect': () => disconnectMailbox(deps, NOTHING),
+  'GET /ayarlar/posta': () => getMailbox(deps, NOTHING),
+  'PUT /ayarlar/posta': () => putMailbox(deps, NOTHING, {}),
+  'DELETE /ayarlar/posta': () => deleteMailbox(deps, NOTHING),
+  'POST /ayarlar/posta/dene': () => postMailboxTest(deps, NOTHING, {}),
+
+  'POST /yasal/kabul': () => legal.postAccept(NOTHING, {}),
+  'GET /yasal/kabuller': () => legal.getRegister(NOTHING),
+
+  // Authenticated even though it sits beside the public sign-in routes: an
+  // access token left open on a borrowed machine must not be enough to change
+  // the password behind it.
+  'POST /sifre': () => postChangePassword(deps, NOTHING, {}),
 };
 
 describe('every product endpoint refuses an anonymous caller', () => {
@@ -167,7 +180,7 @@ describe('every product endpoint refuses an anonymous caller', () => {
    * one line.
    */
   it('covers every product endpoint the router exposes', () => {
-    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(35);
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(40);
   });
 });
 
@@ -206,10 +219,12 @@ function routedSegments(source: string): string[] {
 const PUBLIC: Record<string, string> = {
   abonelik: 'one-click unsubscribe from an email; the token in the link is the credential',
   bot: "the crawler identity page, which every request we make names in X-Crawler-Info; requiring anything of the reader would defeat it",
-  baslangic: 'sign-up, which runs before there is a membership to check',
-  davet: 'accepting an invitation, same',
+  cikis: 'signing out; the refresh token in the body is the whole credential',
+  davet: 'accepting an invitation, which runs before there is a membership to check',
+  giris: 'signing in, which is what produces a token',
+  kayit: 'registering, which creates the person and the firm together',
   kvkk: 'the data-subject request form is for people who are not users',
-  oauth: "Google's callback arrives without our bearer token",
+  oturum: 'refreshing a session; the refresh token is the credential and the access token has expired',
   // One shared operator token, and data that belongs to no tenant: source names,
   // timestamps and counts. The people who read it are not users of the product,
   // so there is no session for it to sit behind.
@@ -219,6 +234,11 @@ const PUBLIC: Record<string, string> = {
   // prefix block and are among the endpoints proven above to refuse an anonymous
   // caller. One segment, listed once, here, because this is the half that needs arguing.
   takvim: 'a calendar app fetching the subscription address carries no bearer token; the 32-byte token in the path is the credential',
+  sifre: 'recovering a forgotten password with the one-time code; changing one is authenticated and proven above',
+  // GET /yasal/metinler serves the texts themselves, and a legal notice behind a
+  // login is a notice nobody was given. The two write routes under it are
+  // authenticated and are among the endpoints proven above.
+  yasal: 'the legal texts are shown to somebody who has just registered and accepted nothing',
 };
 
 /** Behind the prefix block, and proven above to refuse an anonymous caller. */

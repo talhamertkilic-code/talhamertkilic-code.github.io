@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Config } from '@mr/core';
 import type { Database } from '@mr/db';
-import { EmailSendError, type EmailSender } from '@mr/delivery';
+import { EmailSendError, type EmailSender, type SmtpSettings } from '@mr/delivery';
 import { createDeliverHandler, type DeliverDeps } from './deliver.js';
 import type { QueueMessage } from '../consumer.js';
 
@@ -34,7 +34,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     markDeliverySent: vi.fn(),
     markDeliveryFailed: vi.fn(),
     cancelDelivery: vi.fn(),
-    storeRotatedRefreshToken: vi.fn(),
+    recordMailboxError: vi.fn(),
     digestCadenceOf: vi.fn(),
   };
 });
@@ -57,11 +57,6 @@ const message = (payload: Record<string, unknown>): QueueMessage => ({
 
 const config = {
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
-  GOOGLE_OAUTH_CLIENT_ID: 'client',
-  GOOGLE_OAUTH_CLIENT_SECRET: 'secret',
-  MICROSOFT_OAUTH_CLIENT_ID: 'ms-client',
-  MICROSOFT_OAUTH_CLIENT_SECRET: 'ms-secret',
-  MICROSOFT_OAUTH_TENANT_ID: 'common',
   PUBLIC_BASE_URL: 'https://example.test',
 } as unknown as Config;
 
@@ -75,10 +70,12 @@ const sendable = {
   unsubscribe_token: 'tok-1',
   email_account_id: 'acc-1',
   sender_address: 'buro@example.com',
-  provider: 'gmail',
-  refresh_token_ciphertext: 'sealed',
+  smtp_host: 'smtp.example.test',
+  smtp_port: 465,
+  smtp_security: 'tls',
+  smtp_username: 'buro@example.com',
+  smtp_password_ciphertext: 'sealed',
   token_key_version: 1,
-  scopes_granted: ['https://www.googleapis.com/auth/gmail.send'],
   daily_send_limit: 100,
   reply_to_address: null,
   brand_color: null,
@@ -103,7 +100,7 @@ const logs: Record<string, unknown>[] = [];
 
 /** A sender that does whatever the test needs and never leaves the machine. */
 function senderThat(send: EmailSender['send']): EmailSender {
-  return { provider: 'gmail', send };
+  return { send };
 }
 
 function deliver(over: Partial<DeliverDeps> = {}, sender?: EmailSender) {
@@ -138,10 +135,6 @@ vi.mock('@mr/delivery', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
-    refreshAccessToken: vi.fn().mockResolvedValue({ accessToken: 'token' }),
-    refreshMicrosoftToken: vi.fn().mockResolvedValue({ accessToken: 'ms-token', rotatedRefreshToken: 'rotated' }),
-    createGmailSender: vi.fn(),
-    createMicrosoftSender: vi.fn(),
   };
 });
 
@@ -226,17 +219,31 @@ describe('sending one delivery', () => {
     expect(s['claimDeliveryForSending']).not.toHaveBeenCalled();
   });
 
-  /** Reconnecting is a person's job, so retrying it forever helps nobody. */
-  it('fails permanently when the connected account cannot send', async () => {
+  /**
+   * Reconnecting is a person's job, so retrying it forever helps nobody.
+   *
+   * There are no scopes to check any more - SMTP has no read verb, which is why
+   * red line #7 became structural when the mailbox moved off OAuth. What takes
+   * the gate's place is the server refusing the login, and the one thing the
+   * handler must do with it is stop and tell the firm where to look.
+   */
+  it('fails permanently when the mail server rejects the credentials', async () => {
     const s = await stubs();
-    s['loadSendableDelivery']?.mockResolvedValue({ ...sendable, scopes_granted: ['openid'] });
+    const handler = deliver({
+      senderFor: () =>
+        senderThat(async () => {
+          throw new EmailSendError('535 5.7.8 Username and Password not accepted', false, undefined, true);
+        }),
+    });
 
-    const result = await deliver()(message({ orgId: ORG, deliveryId: DELIVERY }));
+    const result = await handler(message({ orgId: ORG, deliveryId: DELIVERY }));
 
     expect(result).toMatchObject({ ok: false, permanent: true });
     expect(s['markDeliveryFailed']).toHaveBeenCalledWith(
       {}, ORG, DELIVERY, expect.any(String), { permanent: true },
     );
+    // Put where the only person who can fix it will see it.
+    expect(s['recordMailboxError']).toHaveBeenCalled();
   });
 
   /**
@@ -295,60 +302,61 @@ describe('sending one delivery', () => {
   });
 
   /**
-   * Outlook and Microsoft 365: the same gates, the other provider's scope,
-   * token endpoint and sender - and the refresh token Microsoft rotates to is
-   * sealed and stored before anything is sent.
+   * The connection reaches the sender as the row holds it, with the password
+   * unsealed and nothing else changed.
+   *
+   * This is what the two provider-specific tests here used to prove between
+   * them, and it is now one test because there is one transport. What matters
+   * is the same: the firm's own server, the firm's own address, and a password
+   * that is opened from the seal rather than read from a column.
    */
-  it('sends through Microsoft for a Microsoft account, keeping the rotated refresh token first', async () => {
+  it('sends through the firm’s own SMTP connection', async () => {
     const s = await stubs();
     s['loadSendableDelivery']?.mockResolvedValue({
       ...sendable,
-      provider: 'microsoft',
-      scopes_granted: ['https://graph.microsoft.com/Mail.Send', 'openid', 'email'],
+      smtp_host: 'smtp.office365.com',
+      smtp_port: 587,
+      smtp_security: 'starttls',
+      smtp_username: 'avukat@buro.av.tr',
     });
-    const order: string[] = [];
-    s['storeRotatedRefreshToken']?.mockImplementation(async () => {
-      order.push('store');
-      return true;
-    });
-    const providers: string[] = [];
+
+    const seen: { settings?: SmtpSettings; from?: string } = {};
     const handler = deliver({
-      senderFor: (_token, provider) => {
-        providers.push(provider);
-        return {
-          provider,
-          send: async () => {
-            order.push('send');
-            return { providerMessageId: '<id@buro.example.com>' };
-          },
-        };
+      senderFor: (settings, from) => {
+        seen.settings = settings;
+        seen.from = from;
+        return senderThat(async () => ({ providerMessageId: '<id@buro.example.com>' }));
       },
     });
 
-    const result = await handler(message({ orgId: ORG, deliveryId: DELIVERY }));
-
-    expect(result).toEqual({ ok: true });
-    expect(providers).toEqual(['microsoft']);
-    expect(order).toEqual(['store', 'send']);
-    const stored = s['storeRotatedRefreshToken']?.mock.calls[0]?.[2] as { refreshTokenCiphertext: string };
-    // Sealed, never the token itself.
-    expect(stored.refreshTokenCiphertext).not.toContain('rotated');
+    expect(await handler(message({ orgId: ORG, deliveryId: DELIVERY }))).toEqual({ ok: true });
+    expect(seen.settings).toMatchObject({
+      host: 'smtp.office365.com',
+      port: 587,
+      security: 'starttls',
+      username: 'avukat@buro.av.tr',
+    });
+    expect(seen.from).toBe('buro@example.com');
     expect(s['markDeliverySent']).toHaveBeenCalledWith({}, ORG, DELIVERY, '<id@buro.example.com>');
   });
 
-  it('refuses a Microsoft account whose grant lacks Mail.Send, and one the deployment cannot serve', async () => {
-    const s = await stubs();
-    s['loadSendableDelivery']?.mockResolvedValue({ ...sendable, provider: 'microsoft' });
-    expect(await deliver()(message({ orgId: ORG, deliveryId: DELIVERY }))).toMatchObject({ ok: false, permanent: true });
-
-    s['loadSendableDelivery']?.mockResolvedValue({
-      ...sendable,
-      provider: 'microsoft',
-      scopes_granted: ['https://graph.microsoft.com/Mail.Send'],
+  /**
+   * Without the key the sealed password cannot be opened, so nothing can be
+   * sent - and that is a deployment problem rather than a provider one, which
+   * is why it is permanent rather than retried.
+   */
+  it('refuses when the deployment has no key to open the mailbox password with', async () => {
+    const unconfigured = deliver({
+      config: { ...config, TOKEN_ENCRYPTION_KEY: undefined } as unknown as Config,
     });
-    const unconfigured = deliver({ config: { ...config, MICROSOFT_OAUTH_CLIENT_ID: undefined } as unknown as Config });
+
     const result = await unconfigured(message({ orgId: ORG, deliveryId: DELIVERY }));
-    expect(result).toMatchObject({ ok: false, permanent: true, error: expect.stringContaining('microsoft') });
+
+    expect(result).toMatchObject({
+      ok: false,
+      permanent: true,
+      error: expect.stringContaining('TOKEN_ENCRYPTION_KEY'),
+    });
   });
 
   it('rejects a payload it does not understand, without retrying it forever', async () => {

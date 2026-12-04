@@ -77,10 +77,27 @@ export const CATEGORIES: readonly CategoryInfo[] = [
         durationTr: `${CONSENT_MAX_AGE_DAYS} gün`,
       },
       {
-        name: 'sb-…-auth-token',
-        providerTr: 'Mevzudar (birinci taraf; kimlik doğrulama altyapısı Supabase)',
-        purposeTr: 'Google ile giriş yaptığınızda oturumunuzu açık tutmak. Giriş yapmayan ziyaretçide oluşmaz.',
-        durationTr: 'Çıkış yapana kadar',
+        // Not a cookie: the panel keeps the session in the browser's own storage
+        // because the API is a separate origin and a cookie it set would be a
+        // third-party cookie. Listed anyway - the duty is to say what is stored
+        // on the visitor's device, and the storage mechanism is not the point.
+        name: 'mevzudar.session (yerel depolama)',
+        providerTr: 'Mevzudar (birinci taraf)',
+        purposeTr:
+          'Giriş yaptığınızda oturumunuzu açık tutmak. Çerez değil, tarayıcınızın yerel depolamasında ' +
+          'tutulan oturum jetonudur; giriş yapmayan ziyaretçide oluşmaz.',
+        durationTr: 'Çıkış yapana kadar (en çok 30 gün)',
+      },
+      {
+        // lib/letterhead.ts. The firm's logo, name and signature never reach the
+        // server (red line #6) - which means they sit on the device, and that is
+        // exactly what this page exists to disclose.
+        name: 'mevzudar.antet.v1 (yerel depolama)',
+        providerTr: 'Mevzudar (birinci taraf)',
+        purposeTr:
+          'Panelde girdiğiniz büro logosu, büro adı ve imzayı (antet) dışa aktarımlarda kullanmak. ' +
+          'Yalnızca tarayıcınızda durur, sunucumuza gönderilmez; antet girmeyen kullanıcıda oluşmaz.',
+        durationTr: 'Siz antedi silene ya da tarayıcı verilerini temizleyene kadar',
       },
     ],
   },

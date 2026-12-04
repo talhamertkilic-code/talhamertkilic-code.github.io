@@ -93,8 +93,8 @@ async function firmWithADraftWaiting(tx: Database, slug: string): Promise<Firm> 
   `);
 
   const user = await tx.execute<{ id: string }>(sql`
-    insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`e2e-${slug}`}, ${`avukat-${slug}@probe.test`})
+    insert into users (id, username, password_hash)
+    values (gen_random_uuid(), 'u' || substr(md5(${`e2e-${slug}`}), 1, 24), 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk')
     returning id
   `);
   const lawyerId = String(user[0]?.id);
@@ -105,10 +105,11 @@ async function firmWithADraftWaiting(tx: Database, slug: string): Promise<Firm> 
 
   // A mailbox connected, or the bundler has nothing to send through.
   await tx.execute(sql`
-    insert into email_accounts (org_id, provider, email_address, scopes_granted,
-                                refresh_token_ciphertext, token_key_version, connected_by_user_id)
-    values (${orgId}::uuid, 'gmail', ${`${slug}@probe.test`},
-            array['https://www.googleapis.com/auth/gmail.send'], 'sealed', 1, ${lawyerId}::uuid)
+    insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
+                                smtp_username, smtp_password_ciphertext, token_key_version,
+                                connected_by_user_id)
+    values (${orgId}::uuid, ${`${slug}@probe.test`}, 'smtp.probe.test', 465, 'tls',
+            ${`${slug}@probe.test`}, 'sealed', 1, ${lawyerId}::uuid)
   `);
 
   const client = await tx.execute<{ id: string }>(sql`

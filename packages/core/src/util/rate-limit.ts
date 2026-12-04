@@ -116,13 +116,44 @@ export const RATE_LIMITS = {
   unsubscribe: { limit: 30, windowMs: 60_000 },
 
   /**
-   * Each start writes an oauth_states row, so an unbounded caller could grow
-   * that table as fast as it can make requests.
+   * Registering. Each one creates a firm, an owner and a subscription row, so
+   * an unbounded caller fills the organizations table as fast as it can make
+   * requests. A person does this once.
    */
-  oauthStart: { limit: 10, windowMs: 60_000 },
+  signUp: { limit: 5, windowMs: 3_600_000 },
 
-  /** Reached by a browser redirect from Google; a person does this rarely. */
-  oauthCallback: { limit: 20, windowMs: 60_000 },
+  /**
+   * Signing in, and changing a password.
+   *
+   * The per-account lockout in `app.sign_in_failed` is the real defence - it
+   * cannot be dodged by rotating source addresses - and this is the other half:
+   * it bounds an attacker spraying one password across many accounts, which the
+   * per-account counter never sees.
+   */
+  signIn: { limit: 10, windowMs: 300_000 },
+
+  /**
+   * The recovery code. Twenty-six characters from a 32-symbol alphabet is far
+   * past guessable, and this is tighter than sign-in anyway: the code is the
+   * one credential whose loss cannot be undone by its owner.
+   */
+  recovery: { limit: 5, windowMs: 3_600_000 },
+
+  /**
+   * Testing or saving a sending mailbox.
+   *
+   * These two are the only endpoints that make this server open a connection to
+   * a host and port the caller chose, which makes an unlimited one a scanner:
+   * the replies distinguish "nothing listening" from "wrong password" from "bad
+   * certificate", and that difference is an answer about somebody else's
+   * network. `mailboxHostProblem` refuses the addresses worth scanning and this
+   * bounds the rest.
+   *
+   * A firm connects its mailbox once and gets it wrong two or three times while
+   * finding the app password. Twelve an hour is generous for that and useless
+   * for enumeration.
+   */
+  mailboxProbe: { limit: 12, windowMs: 3_600_000 },
 
   /**
    * An access export is the most expensive query in the system and produces the

@@ -14,43 +14,35 @@ yapar ve hiçbir şey göremez.
 
 | # | Yapılacak | Neden bu kadar kritik |
 |---|---|---|
-| 0.1 | **Alan adı alınmalı** (`mevzudar.com`) ve DNS'i yönetiliyor olmalı | Aşağıdaki maddelerin çoğu buna bağlı: `PUBLIC_BASE_URL`, OAuth redirect, ret linki, `CRAWLER_INFO_URL`, SPF/DKIM/DMARC, davet bağlantısı |
-| 0.2 | `SUPABASE_PROJECT_REF` dolu ve JWKS erişilebilir | Boşsa bütün ürün uçları 501 döner. Kimlik doğrulama bu projede ES256/JWKS ile çalışıyor; **gizli anahtar gerekmiyor** |
+| 0.1 | **Alan adı alınmalı** (`mevzudar.com`) ve DNS'i yönetiliyor olmalı | Aşağıdaki maddelerin çoğu buna bağlı: `PUBLIC_BASE_URL`, ret linki, hukuki metinlerin adresi, `CRAWLER_INFO_URL`, SPF/DKIM/DMARC, davet bağlantısı |
+| 0.2 | `AUTH_JWT_SECRET` üretilmiş (`openssl rand -base64 48`) ve **parola yöneticisinde** | Boşsa bütün ürün uçları 501 döner. Bu anahtarı eline geçiren herkes herhangi bir büronun herhangi bir kullanıcısı adına jeton üretebilir; değiştirmek bütün oturumları kapatır (veri kaybı yok) |
 | 0.3 | `DATABASE_URL_APP` dolu ve `mr_app` rolüne bakıyor | Boş kalırsa `createDatabase` sessizce owner bağlantısına düşer, owner'da `BYPASSRLS` var ve **bütün kiracı izolasyonu etkisiz** olur. `apps/api` açılışta bunu kontrol edip üretimde başlamayı reddeder — yani hata verir, ama açılmaz |
-| 0.4 | `TOKEN_ENCRYPTION_KEY` üretilmiş ve **yedeklenmiş** | Kaybolursa kayıtlı Gmail ve Microsoft token'ları bir daha çözülemez |
+| 0.4 | `TOKEN_ENCRYPTION_KEY` üretilmiş ve **yedeklenmiş** | Kaybolursa kayıtlı SMTP şifreleri bir daha çözülemez ve her büronun posta kutusunu yeniden bağlaması gerekir |
 
 ---
 
-## 1. Google OAuth
+## 1. Giriş ve posta kutusu
 
-Geliştirmede `http://localhost:3000` ile kuruldu. Üretimde değişmesi gerekenler:
+25 Eylül 2026'da bu bölüm kısaldı. Giriş Google'dan alındı ve büroların posta
+kutusu OAuth'tan SMTP'ye taşındı; birlikte, üretime çıkarken yapılacak sekiz
+sağlayıcı işi ortadan kalktı: Google Cloud projesi, onay ekranı, "Testing → In
+production", doğrulama başvurusu, Azure uygulama kaydı, yayımcı doğrulaması,
+istemci gizli dizisinin son kullanma tarihi ve iki ayrı redirect URI.
 
-| # | Yapılacak | Nerede | Not |
-|---|---|---|---|
-| 1.1 | Üretim redirect URI'sini **ekle** (silme, ekle): `https://<alanadi>/auth/google/callback` | Clients → istemciyi düzenle | Localhost'u sil**me**; ikisi bir arada durur, yerel geliştirme çalışmaya devam eder. Yol koddaki `GOOGLE_CALLBACK_PATH` ile aynı olmalı (2026-09-13'e kadar kod `/oauth/google/callback` gönderiyordu ve Google reddediyordu). Supabase girişi için `https://<ref>.supabase.co/auth/v1/callback` kayıtlı |
-| 1.2 | Adres **HTTPS** olmalı | — | Google, `localhost` dışında `http://` kabul etmez |
-| 1.3 | **Authorized domains**'e alan adını ekle | Branding | |
-| 1.4 | Publishing status: **Testing → In production** | Audience | "Testing"de sadece test kullanıcıları giriş yapabilir; gerçek müşteri giremez |
-| 1.5 | `PUBLIC_BASE_URL` değerini üretim adresiyle güncelle | `.env` | Ret linkleri ve OAuth dönüş adresi buradan üretiliyor |
-| 1.6 | 100 kullanıcıya yaklaşırken doğrulama başvurusu | Verification Center | Doğrulanmamış uygulama 100 kullanıcıda durur |
+Kalan tek liste bu:
 
-> **Birebir eşleşme:** Sondaki `/`, `http` yerine `https`, farklı port — hepsi
-> `redirect_uri_mismatch` hatası verir ve Google hangisinin yanlış olduğunu
-> söylemez. Kopyala-yapıştır yap.
+| # | Yapılacak | Not |
+|---|---|---|
+| 1.1 | `AUTH_JWT_SECRET` üretimde **farklı** olsun | Geliştirme anahtarıyla aynıysa, geliştirme ortamında üretilen bir jeton üretimde geçerlidir |
+| 1.2 | `PUBLIC_BASE_URL` üretim adresi | Abonelikten çıkma bağlantısı, hukuki metinlerin adresi ve bildirim e-postalarındaki bağlantılar buradan üretiliyor |
+| 1.3 | `TOKEN_ENCRYPTION_KEY` yedeklenmiş | Büroların SMTP şifreleri bununla mühürlü (0.4) |
+| 1.4 | İlk büro bağlandıktan sonra bir deneme gönderimi yapıldı | Bağlantı kaydedilirken deneniyor, ama bir de gerçek bir ileti gönderip SPF/DKIM/DMARC üçünün de PASS olduğunu gör: `docs/bildirim-e-postasi-kurulumu.md` bunun nasıl okunacağını anlatıyor |
 
----
-
-## 1M. Microsoft OAuth (Outlook / Microsoft 365)
-
-Adım adım kurulum: `docs/microsoft-365-kurulumu.md`. Üretimde değişmesi gerekenler:
-
-| # | Yapılacak | Nerede | Not |
-|---|---|---|---|
-| 1M.1 | Üretim redirect URI'sini **ekle**: `https://<alanadi>/auth/microsoft/callback` (platform: Web) | Entra → Uygulama kayıtları → Kimlik doğrulama | Localhost URI'si kalır. Yol koddaki `MICROSOFT_CALLBACK_PATH` ile aynı olmalı |
-| 1M.2 | Kimlik belirtecine isteğe bağlı `email` talebini ekle | Belirteç yapılandırması | Yoksa bağlanan adres oturum adından okunur; Microsoft 365'te bu, posta kutusunun adresi olmayabilir ve Exchange gönderimi `ErrorSendAsDenied` ile reddeder |
-| 1M.3 | Yayımcı etki alanı ve mümkünse doğrulanmış yayımcı | Markalama ve özellikler | Doğrulanmamış yayımcıda kurumsal büroların çoğu yönetici onayına düşer |
-| 1M.4 | İstemci gizli dizisinin **son kullanma tarihini takvime yaz** | Sertifikalar ve gizli diziler | Süresi dolduğu gün bütün Microsoft bağlantıları gönderimi durdurur (`AADSTS7000222`). Yenisini önce ekle, `.env`'i güncelle, eskisini sonra sil |
-| 1M.5 | Yalnızca **temsilci** `Mail.Send`; uygulama izni **eklenmez** | API izinleri | Uygulama izni olarak `Mail.Send`, kiracıdaki herkesin adına oturum açmadan göndermek demektir |
+> **Sağlayıcı tuzakları koda taşındı.** Google'ın uygulama şifresi, Microsoft
+> 365'in kiracı genelinde kapalı gelen SMTP AUTH'u, Yandex'in istemci erişimi
+> ayarı — hepsi `packages/delivery/src/providers.ts` içinde ve büro sağlayıcıyı
+> seçtiği anda panelde yazıyor. Burada tekrarlanmıyor: aynı cümlenin iki yerde
+> durması, birinin eskimesi demektir.
 
 ---
 
@@ -61,6 +53,19 @@ Adım adım kurulum: `docs/microsoft-365-kurulumu.md`. Üretimde değişmesi ger
 | 1T.1 | Site `API_ORIGIN` ile çalışıyorsa `/takvim/ics/:token` API'ye yönlendiriliyor mu, dene | Abonelik adresi sitenin alan adıyla verilir (`PUBLIC_BASE_URL/takvim/ics/…`); yönlendirme yoksa Outlook ve Google aboneliği 404 alır ve bunu senkronizasyon hatası olarak gösterir |
 | 1T.2 | `extract-deadlines` cron işi çalışıyor mu: `select deadlines_scanned_version, count(*) from documents where body_text is not null group by 1` | Boş sürüm kalan belge varsa iş çalışmıyor demektir; takvim sessizce eksik kalır |
 | 1T.3 | `deadline-reminders` işi 06:00 UTC'de (09:00 İstanbul) çalışıyor mu | Hatırlatmalar hukukçu bildirimleriyle aynı SMTP'den çıkar; SMTP yoksa hatırlatma da yoktur |
+| 1T.4 | `watched-law-notices` işi saat başı 45'te çalışıyor mu: `select * from cron.job_run_details where jobid = (select jobid from cron.job where jobname = 'watched-law-notices') order by start_time desc limit 5` | Takip listesi bu iş olmadan yalnızca bir işaretleme aracıdır; kanunun metni değişti diye kimseye haber gitmez |
+| 1T.5 | En az bir üyenin `notification_preferences.notify_email` alanı dolu mu: `select count(*) from notification_preferences where notify_email is not null` | 2026-09-25'ten beri kimlik kullanıcı adıdır: üye adresini kendisi yazmazsa elimizde adres yoktur ve **hiçbir** bildirim gönderilmez. Sıfır çıkıyorsa sistem çalışıyor, kimse duymuyor demektir |
+
+
+---
+
+## 1M. Model harcaması
+
+| # | Yapılacak | Not |
+|---|---|---|
+| 1M.1 | `npm run ops:status` → "Model harcaması" bölümü okunuyor mu ve eşikler makul mü | Uyarı alarm üretir, iş durmaz; kesme yalnızca bir hatanın ulaşabileceği yerde olmalı. Meşru yoğun bir ay sigortayı attırıyorsa eşik yanlış, sistem değil |
+| 1M.2 | İlk gerçek haftadan sonra `select * from app.ai_spend_by_source(30)` ile kaynak başına maliyete bakıldı mı | Ölçüm: BDDK belge başına $0,23, ortalama $0,0522 — 13 katı. Pahalı olan hacim değil belge uzunluğu; batch API ve uzun belge bölme kararları bu tablodan verilir |
+| 1M.3 | `mr_app` ve `postgres` rollerinde zaman aşımları duruyor mu: `select rolname, rolconfig from pg_roles where rolname in ('mr_app','postgres')` | Üçü de ayrı bir arıza: 2 dakikalık sorgu API'nin 3 bağlantısını tüketir; açık kalan transaction autovacuum'u bütün veritabanında durdurur; kilit beklemesi migration'ın arkasına bütün okuyucuları dizer (20260926160000'de ölçüldü) |
 
 ---
 
@@ -176,15 +181,18 @@ durumunda devreye giren ikincisi.
 
 | # | Yapılacak | Dayanak |
 |---|---|---|
-| 5.1 | **VERBİS kaydı** | KVKK |
+| 5.1 | **VERBİS kaydı** — ya da muafiyetin belgelenmesi: Kurul'un 2018/87 ve 2019/387 kararlarına göre yıllık çalışan sayısı 50'den az, mali bilançosu 100 milyon TL'den az ve ana faaliyeti özel nitelikli veri işlemek olmayan veri sorumlusu kayıttan muaftır. Muafiyet bir kararla kayda geçsin | KVKK m.16 |
 | 5.2 | ~~DPA şablonu~~ **yazıldı** (`/yasal/veri-isleme-sozlesmesi`); Büro'ya geçişte ve ilk müvekkil kaydında panelde "Onaylıyorum" ile alınıyor — imza gerekmiyor | Büro veri sorumlusu, biz veri işleyeniz |
 | 5.3 | ~~Aydınlatma metinleri~~ **yazıldı**: `/yasal/kvkk-aydinlatma` ve büronun müvekkile vereceği `/yasal/muvekkil-aydinlatma-sablonu` — hukukçu incelemesi bekliyor (6A.3) | KVKK m.10 |
-| 5.4 | Supabase/Anthropic/OpenAI için **standart sözleşme** + Kuruma **5 iş günü** içinde bildirim | KVKK m.9, 7499 s.K. |
+| 5.4 | **Supabase, Google (Workspace) ve seçilecek uygulama barındırıcısı** ile Kurul'un standart sözleşmesi + imzadan itibaren **5 iş günü** içinde Kurula bildirim. Anthropic/OpenAI'ye kişisel veri gitmediği için bu kapsamda değiller (2026-09-28 düzeltmesi). Yasal metinler bu aktarımın *yapıldığını* söylüyor: yapılmadan canlıya çıkılırsa metin yanlış olur | KVKK m.9/4, 7499 s.K. |
 | 5.5 | Alt işleyen envanteri | Supabase, Anthropic, OpenAI, ESP, log platformu |
 | 5.6 | **İYS kaydı** — ilk gönderimden önce | ETK |
 | 5.7 | Saklama ve imha politikası + imha cron'u çalışır durumda | KVKK |
 | 5.8 | İlk sızma testi | KVKK programı §1.3.5 |
 | 5.9 | KVKK/ETK avukatından görüş | Programın §10'u |
+| 5.10 | ~~Saklama süreleri metinle uyumsuz~~ **2026-09-28'de kapatıldı**: metnin söylediği her süre artık bir süpürge (`packages/db/src/retention.ts`): oturumlar, deneme kaydı, kaldırılan posta kutusu, KVKK başvuruları, hukuki metin kabulleri (10 yıl) eklendi; gönderim ve denetim kayıtları "hiç silinmez"den "3 yıldan önce asla, sonra silinir"e geçti | KVKK m.4, m.7 |
+| 5.12 | Başvuru ve iletişim adresi `infomevzudar@gmail.com` bir tüketici Gmail hesabı: KVKK başvuruları Google'ın tüketici hizmetinde duruyor. Alan adıyla bir Workspace adresine taşınmalı (`lib/product.ts` CONTACT ve `apps/api/legal/*.md`) | KVKK m.12 |
+| 5.13 | Şirket kurulunca `lib/company.ts` **ve** `apps/api/legal/*.md` içindeki `[doldurulacak: …]` alanları doldurulur; md değişince yeni bir `legal_version.*` migration'ı gerekir (herkes yeniden onaylar). Yetkili mahkeme alanı bilerek kaldırıldı: avukat ve avukatlık ortaklığı tacir değildir, HMK m.17 yetki sözleşmesi onları bağlamaz | Aydınlatma Tebliği m.4 |
 
 ---
 
@@ -216,8 +224,8 @@ durumunda devreye giren ikincisi.
 | 6A.4 | Ödeme kuruluşu seçildiğinde: kart **ve fatura** bilgileri yalnızca onun sayfasında girilir, fatura onun üzerinden kesilir | 2026-09-13 kararı: fatura bilgisi (unvan, vergi no, adres) bizde tutulmaz. Fatura yasal olarak alıcı bilgisi ister (VUK m.230); o bilgi ödeme/e-fatura sağlayıcısında durur. Sağlayıcı alt işleyenler sayfasına eklenir |
 | 6A.5 | Analitik ya da reklam aracı eklenecekse: `lib/consent.ts` → `CATEGORIES`'e çerezleriyle yazılır, script `<ConsentGate>` içine alınır, `CONSENT_VERSION` artırılır | Araç izin gelmeden yüklenmez; sürüm artınca bildirim herkese yeniden sorar. Kayıtsız eklenen araç Çerez Politikası'nda da görünmez |
 | 6A.6 | Panel `GET /ben`'e bağlanınca rail'deki **paket önizleme** anahtarı kalkar | Şu an panel örnek veriyle çalışıyor; anahtar Solo/Büro/Partner ekranlarını görmek için |
-| 6A.7 | Veri İşleyen Sözleşmesi onayı ve paket değiştirme için API ucu | `app.accept_dpa` veritabanında var, HTTP ucu yok; panelde "Onaylıyorum" şimdilik örnek veride çalışıyor. Paket değiştirme ucu da yok |
-| 6A.8 | Google girişinde Supabase, Google'ın gönderdiği ad ve fotoğraf bağlantısını `auth.users` meta verisinde tutuyor | Bizim tablolarımızda ad yok (2026-09-13), ama kimlik doğrulama kaydında var. İstenirse `auth.users`'a bir tetikleyiciyle temizlenebilir; aydınlatma metni bugünkü durumu yazıyor |
+| 6A.7 | ~~Veri İşleyen Sözleşmesi onayı için API ucu~~ | **Kapatıldı 2026-09-25:** `POST /yasal/kabul`, üç metin için tek kütük (`legal_acceptances`). Paket değiştirme ucu (`PATCH /paket`) de var |
+| 6A.8 | ~~Supabase, Google'ın gönderdiği adı `auth.users` meta verisinde tutuyor~~ | **Kapatıldı 2026-09-25:** Google girişi kaldırıldı, kimlik doğrulama bizim. `auth.users` artık kullanılmıyor; Supabase yalnızca veritabanı barındırıyor |
 
 ### 6.1 neden koşulsuz
 
@@ -231,7 +239,7 @@ ihtiyacı vardır.
 | | Kimden | Kime | Kayıt gereksinimi |
 |---|---|---|---|
 | **Hukukçu bildirimi** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
-| **Müvekkil bülteni** | büronun kendi Gmail'i ya da Outlook / Microsoft 365'i | müvekkile | **Büronun** kayıtları; Google ve Microsoft zaten DKIM imzalar |
+| **Müvekkil bülteni** | büronun kendi posta kutusu (SMTP) | müvekkile | **Büronun** kayıtları; sağlayıcıyı büro seçer ve çoğu zaten DKIM imzalar |
 
 `mevzudar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
 spam klasörüne düşer. Sonucu sessizdir ve en kötü şekilde ortaya çıkar: taslak
@@ -278,8 +286,8 @@ büro da çağırabilir — silme talebi ödemeye bağlanamaz (KVKK m.7).
 **Silinen:** müvekkil kayıtları (yerinde anonimleştirilir), onaylanmamış
 taslaklar, gönderilmiş taslakların metni, takip listesi, takvim adresleri,
 kaynak seçimleri, bildirim ve gönderim ayarları, davetler, posta kutusu
-bağlantısı ve şifreli anahtarı, ve başka bürosu olmayan herkesin kimliği
-(adres + `auth_subject`) — yani kimse o hesaba bir daha giremez.
+bağlantısı ve mühürlü şifresi, ve başka bürosu olmayan herkesin kimliği
+(giriş adı ve şifre özeti) — yani kimse o hesaba bir daha giremez.
 
 **Kalan ve nedeni:** denetim kaydı (KVKK hesap verebilirlik, 3 yıl), gönderim
 kanıtı (ETK ispat yükü büroda, 3 yıl), abonelik geçmişi (kişisel veri yok),
@@ -340,9 +348,9 @@ rakamları veritabanıyla birebir (5 gün deneme Solo ve Büro'da, 1 / 6 kullan�
 0 / 50 müvekkil, müvekkil e-postası yalnız Büro+), 8 özet stili, 26 kaynak / 22
 aktif, "veriler Frankfurt'ta" iddiası, saklama süreleri tablosu ve 180 günlük
 çerez. Girişsiz API: kimliksiz ürün uçları 401, sahte JWT reddediliyor, 2 MB
-gövde 413, hız sınırı 429 + `Retry-After`, OAuth dönüşünde açık yönlendirme
-yok, hiçbir yanıt yığın izi ya da SQL sızdırmıyor, ret bağlantısı token
-tahminine izin vermiyor. Üretim bağımlılıklarında bilinen açık yok.
+gövde 413, hız sınırı 429 + `Retry-After`, hiçbir yanıt yığın izi ya da SQL
+sızdırmıyor, ret bağlantısı token tahminine izin vermiyor, hatalı girişin dört
+farklı sebebi tek cümleyle cevaplanıyor. Üretim bağımlılıklarında bilinen açık yok.
 
 **Bulunup düzeltilen:**
 - **Gece istekleri:** "gece 00:00–06:00 hiç istek yapmayız" sözü yalnızca
@@ -359,15 +367,15 @@ tahminine izin vermiyor. Üretim bağımlılıklarında bilinen açık yok.
 - Telegram kimlik satırları `app_settings`'ten silindi (4.10a).
 
 **Açık kalan — karar ya da sonraki faz:**
-1. **Kayıt ve giriş gerçek değil.** "Google ile devam et" ve "Google ile giriş
-   yap" doğrudan örnek verili `/panel`'e gidiyor; web uygulamasında kimlik
-   doğrulama kütüphanesi yok, `/panel` herkese açık. Site bu hâliyle yayına
-   çıkarsa ziyaretçi sahte bir panele girer. Panel ↔ API + Supabase girişi
-   fazının işi; o bitmeden site ya yayına alınmaz ya da kayıt düğmeleri
-   kapatılır.
-2. **"Microsoft 365 hesabından gönderim"** kayıt sayfasında yazıyor; bu kurulumda
-   Microsoft 365 kapalı (1M). Canlıdan önce ya Azure kaydı yapılır ya metin
-   yalnız Gmail'e indirilir.
+1. **Kayıt ve giriş gerçek** (2026-09-25): `/kayit` ve `/giris` giriş adı ve
+   şifre alıp API'ye gidiyor, oturum jetonu saklanıyor. **Açık kalan:** `/panel`
+   hâlâ örnek veriyle çalışıyor ve herkese açık — panel ↔ API fazının işi.
+   Site bu hâliyle yayına çıkarsa ziyaretçi gerçek bir hesap açar ve sahte bir
+   panele girer; o faz bitmeden ya yayına alınmaz ya `/panel` kapatılır.
+2. ~~**"Microsoft 365 hesabından gönderim"**~~ **Kapatıldı 2026-09-25:** posta
+   kutusu SMTP'ye taşındı; Microsoft 365, Google Workspace, Yandex, Zoho, iCloud
+   ve büronun kendi hostingi aynı yoldan bağlanıyor. Açılacak bir sağlayıcı
+   kalmadı.
 3. **Fiyat tek kaynaktan gelmiyor:** site 2.400 / 4.800 ₺ (KDV dahil)
    gösteriyor, veritabanında fiyat yok (`pricing_mode = unpriced`). Ödeme
    bağlanırken tek kaynak seçilmeli (6C). Fiyat 2026-09-20'de KDV dahil olarak
@@ -573,10 +581,11 @@ vermiyorsa tarih yoktur, model kullanılmaz.
    (`20260919220000`, `20260919230000`; canlı testlerle sabit.)
 
 **Açık kalan:**
-- Müvekkil bülteni bizim SMTP'mize bağlı **değil**: büronun kendi Gmail/M365
-  hesabından çıkar. Dolayısıyla buradaki canlıya çıkış şartı SMTP değil,
-  **gerçek bir Gmail hesabıyla uçtan uca bağlama ve gönderme denemesi** (Google
-  uygulaması hâlâ "Testing" modunda; §1).
+- Müvekkil bülteni bizim SMTP bağlantımıza bağlı **değil**: büronun kendi posta
+  kutusundan, büronun girdiği SMTP sunucusundan çıkar. Buradaki canlıya çıkış
+  şartı, **gerçek bir posta kutusuyla uçtan uca bağlama ve gönderme denemesi**.
+  Bağlantı kaydedilirken deneniyor (giriş kabul edilmezse kayıt yapılmıyor), ama
+  o denemede ileti gönderilmiyor.
 - Bir pakete girecek yazı sayısında üst sınır yok: posta kutusunu haftalar
   sonra bağlayan bir büro müvekkiline tek seferde çok uzun bir mektup
   gönderebilir. Bilinçli bırakıldı — hepsi büronun onayladığı işler.
@@ -1144,7 +1153,7 @@ turu).
   kabul eder ve `app.sign_up` bunu bir daha doğrular. Aynı disiplin abonelik
   ucunda da geçerli: `active` yazan tek şey ödeme kuruluşunun webhook'u olmalı,
   panelden gelen bir istek değil.
-- **Webhook imzalı ve idempotent olmalı.** Tablo hazır (`iyzico_subscription_code`,
+- **Webhook imzalı ve idempotent olmalı.** Tablo hazır (`provider_subscription_code`,
   webhook olay tablosu): olay kimliği bir kez işlenir, ikinci teslimat yok sayılır.
 - **`current_period_end` her yenilemede ileri taşınır.** `app.subscription_is_live`
   `active` için de tarihe bakar; taşınmayan bir tarih, ödeme devam etse bile
@@ -1197,7 +1206,7 @@ gevşetilmeyecek olanlar:
 - Hukukçu onayı olmadan e-posta gönderimi **açılmaz**
 - Alıntı doğrulaması **atlanmaz**
 - Crawler nezaket limitleri **yükseltilmez**
-- `gmail.compose` veya okuma scope'ları **eklenmez**; Microsoft'ta `Mail.Read`, `Mail.ReadWrite`, `Mail.Send.Shared` ve uygulama izinleri de **eklenmez**
+- Posta kutusuna okuma yolu **açılmaz**. SMTP'nin okuma komutu yoktur ve kural bu yüzden yapısaldır; bir IMAP ya da OAuth adaptörü eklemek onu yeniden bir söze çevirir
 - Kuyruk mesajlarına kişisel veri **konmaz**
 - Pre-commit sır koruması `--no-verify` ile **atlanmaz**
 - Uygulanmış migration'a **dokunulmaz** — yorum satırına bile. Toplu yeniden

@@ -16,11 +16,12 @@ import { describe, expect, it } from 'vitest';
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 
-const migration = readdirSync(migrationsDir)
+const migrationFiles = readdirSync(migrationsDir)
   .filter((f) => f.endsWith('.sql'))
   .sort()
-  .map((f) => readFileSync(join(migrationsDir, f), 'utf8'))
-  .join('\n');
+  .map((name) => ({ name, body: readFileSync(join(migrationsDir, name), 'utf8') }));
+
+const migration = migrationFiles.map((f) => f.body).join('\n');
 
 /**
  * The body of a function as it stands after every migration has run.
@@ -143,22 +144,62 @@ describe('the package gate lives in the database', () => {
   });
 });
 
-describe('red line #7: send-only mail scopes', () => {
-  const constraint = migration.match(
-    /CONSTRAINT email_accounts_scopes_are_send_only CHECK \([\s\S]*?\)\s*\n\);/,
-  )?.[0];
+describe('red line #7: the mailbox cannot be read', () => {
+  /**
+   * This used to read the `email_accounts_scopes_are_send_only` constraint and
+   * check that its whitelist held `gmail.send` and nothing worse. That constraint
+   * was dropped on 2026-09-25 when the mailbox became an SMTP connection - but the
+   * test kept passing, because it searches every migration concatenated together
+   * and the text of an applied migration never changes. A guard asserting a
+   * constraint the database no longer has is not a guard; it is a green light
+   * wired to nothing, which is the failure this whole file exists to prevent.
+   *
+   * The rule did not weaken, it changed shape: red line #7 is now structural.
+   * SMTP has no read command, so the credential cannot open an inbox however it is
+   * misused - there is no scope to widen. What can still go wrong is somebody
+   * adding an OAuth adaptor back, so that is what is asserted.
+   */
+  const SMTP_MOVE = '20260925102000';
+  const afterTheMove = migrationFiles.filter((f) => f.name >= SMTP_MOVE);
 
-  it('constrains the stored scopes to a whitelist', () => {
-    expect(constraint).toBeTruthy();
-    expect(constraint).toContain('https://www.googleapis.com/auth/gmail.send');
+  it('really did move the mailbox to SMTP', () => {
+    const move = migrationFiles.find((f) => f.name.startsWith(SMTP_MOVE));
+    expect(move, 'the migration that replaced the OAuth grant').toBeTruthy();
+    expect(move?.body).toMatch(/DROP COLUMN\s+scopes_granted/i);
+    expect(move?.body).toMatch(/smtp_password_ciphertext/i);
   });
 
-  it.each(['gmail.readonly', 'gmail.modify', 'gmail.compose', 'https://mail.google.com/'])(
-    'never admits %s',
-    (scope: string) => {
-      expect(constraint).not.toContain(scope);
-    },
-  );
+  it('never re-admits an OAuth scope', () => {
+    const scopes = [
+      'gmail.send',
+      'gmail.readonly',
+      'gmail.modify',
+      'gmail.compose',
+      'https://mail.google.com/',
+      'Mail.Send',
+    ];
+    for (const file of afterTheMove) {
+      for (const scope of scopes) {
+        // Comments explaining the history are allowed to name them; SQL is not.
+        const sqlOnly = file.body
+          .split('\n')
+          .filter((line) => !line.trim().startsWith('--'))
+          .join('\n');
+        expect(sqlOnly, `${file.name} names ${scope}`).not.toContain(scope);
+      }
+    }
+  });
+
+  it('keeps the sealed password out of the application role', () => {
+    // The grant is column-level: mr_app may read the host and the username, and
+    // cannot read the secret beside them however a route is later written.
+    // The grant spans two lines in the migration, so whitespace is part of it.
+    const grantOf = (column: string): RegExp =>
+      new RegExp(`GRANT SELECT \\([^)]*${column}[^)]*\\)\\s*ON email_accounts TO mr_app`, 'i');
+
+    expect(migration).toMatch(grantOf('smtp_host'));
+    expect(migration).not.toMatch(grantOf('smtp_password_ciphertext'));
+  });
 });
 
 describe('deliveries are evidence, not application state', () => {

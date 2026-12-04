@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { AuthShell } from '@/components/auth/AuthShell';
-import { StartTrialButton } from '@/components/auth/StartTrialButton';
+import { SignUpForm } from '@/components/auth/SignUpForm';
 import { ChosenPlan } from '@/components/auth/ChosenPlan';
 import { SignUpAside } from '@/components/auth/SignUpAside';
 import { LIVE_SOURCE_COUNT, TRIAL } from '@/lib/product';
@@ -31,7 +31,7 @@ export default function SignUpPage() {
       />
     <AuthShell
       title={`${TRIAL.days} gün ücretsiz deneyin`}
-      lede="Google hesabınızla girin, kayıt biter. Kart bilgisi istemiyoruz; deneme bitiminde hesabınız kendiliğinden durur."
+      lede="Bir giriş adı ve şifre belirleyin, kayıt biter. Kart bilgisi istemiyoruz; deneme bitiminde hesabınız kendiliğinden durur."
       footer={
         <>
           Zaten hesabınız var mı?{' '}
@@ -52,33 +52,42 @@ export default function SignUpPage() {
           <ChosenPlan />
         </Suspense>
 
-        {/* Reads the query string, so it needs its own boundary to prerender. */}
-        <Suspense fallback={<div className="h-[52px] rounded-full bg-paper-50" />}>
-          <StartTrialButton label="Google ile devam et" />
+        {/* Reads the query string for the chosen package, so it needs its own
+            boundary to prerender. */}
+        <Suspense fallback={<div className="h-[260px] rounded-xl bg-paper-50" />}>
+          <SignUpForm />
         </Suspense>
 
         <div className="space-y-2.5 border-t border-black/8 pt-5">
           <Note>
-            Mevzudar için ayrı bir şifre oluşturmuyorsunuz. Giriş her zaman Google hesabınızla
-            olur — unutulacak, sızacak ya da paylaşılacak bir parola yok.
+            E-posta adresinizi istemiyoruz. Giriş adı ve şifre yeterli; Google ya da başka bir
+            sağlayıcı hesabı gerekmez.
           </Note>
           <Note>
-            Ücretsiz deneme her e-posta adresi için <strong className="font-semibold text-text-on-paper">bir kez</strong>{' '}
-            geçerlidir. Hesabınızı silseniz de aynı adresle ikinci bir deneme açılmaz.
+            Şifrenizi unutursanız diye kayıt sonunda size{' '}
+            <strong className="font-semibold text-text-on-paper">bir kez</strong> kurtarma kodu
+            gösterilir. Adresinizi tutmadığımız için hesabınıza dönmenin tek yolu odur; saklayın.
+          </Note>
+          <Note>
+            Ücretsiz deneme her giriş adı için <strong className="font-semibold text-text-on-paper">bir kez</strong>{' '}
+            geçerlidir ve {TRIAL.days} gün sürer. Süre dolunca panel açık kalır ama kullanılamaz:
+            devam etmek için paket almanız gerekir.
           </Note>
           <Note>
             Büro adı, adres ya da fatura bilgisi istemiyoruz. Girişten sonra ekibinizi panelden davet edersiniz.
           </Note>
         </div>
 
-        {/* Accepting the terms is a contract; the KVKK notice is information and
-            is not "accepted", so the sentence keeps the two apart. */}
+        {/* Nothing is accepted by arriving here. The panel asks for both texts
+            before it opens and records which version was accepted, by whom and
+            when - so this paragraph points at them rather than claiming consent
+            on the strength of a button press. */}
         <p className="text-[12px] leading-[1.65] text-text-on-paper-muted">
-          Devam ederek{' '}
+          Panele girdiğinizde{' '}
           <Link href="/yasal/kullanim-kosullari" className="text-text-on-paper underline underline-offset-4">
             Kullanım Koşulları
           </Link>
-          ’nı kabul etmiş olursunuz. Kişisel verilerinizin nasıl işlendiği{' '}
+          ’nı onaylamanız istenir. Kişisel verilerinizin nasıl işlendiği{' '}
           <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-paper underline underline-offset-4">
             KVKK Aydınlatma Metni
           </Link>
@@ -86,7 +95,7 @@ export default function SignUpPage() {
           <Link href="/yasal/cerez-politikasi" className="text-text-on-paper underline underline-offset-4">
             Çerez Politikası
           </Link>
-          ’nda anlatılır. Müvekkillerinize e-posta göndermeye başlamadan önce{' '}
+          ’nda anlatılır; aydınlatma metni de panelde ayrıca onaylanır. Müvekkillerinize e-posta göndermeye başlamadan önce{' '}
           <Link href="/yasal/veri-isleme-sozlesmesi" className="text-text-on-paper underline underline-offset-4">
             Veri İşleyen Sözleşmesi
           </Link>

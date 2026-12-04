@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { CURRENT_USER } from '@/lib/panel-data';
 import { subjectLabelTr, type RelevanceRule } from '@/lib/relevance';
 import { useInbox } from './InboxContext';
+import { usePanel } from './PanelContext';
 
 /**
  * The rules a firm accepted, and the suggestions it said no to - each one
@@ -18,7 +18,8 @@ function formatDate(iso: string): string {
 export function RelevanceRules() {
   const inbox = useInbox();
   const [note, setNote] = useState<string | null>(null);
-  const canDecide = CURRENT_USER.role !== 'assistant';
+  const panel = usePanel();
+  const canDecide = panel.role !== 'assistant';
   const active = inbox.rules.filter((r) => r.state === 'active');
   const declined = inbox.rules.filter((r) => r.state === 'declined');
 

@@ -54,8 +54,8 @@ function providerSaying(extra: Record<string, unknown> = {}): AuthProvider {
   return {
     name: 'test',
     verify: async () => ({
-      subject: 'auth-subject',
-      email: 'avukat@buro.example',
+      subject: USER,
+      username: 'avukat',
       expiresAt: new Date(Date.now() + 3_600_000),
       ...extra,
     }),
@@ -86,7 +86,7 @@ beforeEach(async () => {
     orgId: MINE,
     userId: USER,
     email: 'avukat@buro.example',
-    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, });
+    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], });
   s['addClient']?.mockResolvedValue({ id: 'c-1', email: 'x@y.test' });
   s['listClients']?.mockResolvedValue({ clients: [], total: 0 });
   s['removeClient']?.mockResolvedValue({ removed: true });
@@ -107,17 +107,44 @@ function tenantOf(mock: Mock | undefined): unknown {
 }
 
 describe('the token decides the firm, not the request', () => {
-  it('adds a client to the caller’s firm, whatever the body claims', async () => {
+  /**
+   * Two guarantees, and the second is the one that has to survive the first.
+   *
+   * Since 2026-09-26 `addClientSchema` is `.strict()`, so a body carrying a field
+   * the schema does not name - `orgId` among them - is refused outright and never
+   * reaches `addClient`. That is the stronger answer to "whatever the body
+   * claims", and it is asserted first.
+   *
+   * But strictness is a line somebody may delete. So the original guarantee is
+   * asserted too, on a body the schema accepts: the tenant comes from the token,
+   * and no field of the request can move it.
+   */
+  it('refuses a body that names another firm at all', async () => {
     const s = await stubs();
 
-    await postClient(deps as never, 'Bearer t', {
+    const response = await postClient(deps as never, 'Bearer t', {
       ...hostile,
       eposta: 'yeni@probe.test',
       segmentler: ['investor'],
       onayKaynagi: 'web_form',
     });
 
+    expect(response.status).toBe(400);
+    expect(s['addClient']).not.toHaveBeenCalled();
+  });
+
+  it('adds a client to the caller’s firm, and the firm comes from the token', async () => {
+    const s = await stubs();
+
+    await postClient(deps as never, 'Bearer t', {
+      eposta: 'yeni@probe.test',
+      segmentler: ['investor'],
+      onayKaynagi: 'web_form',
+    });
+
     expect(tenantOf(s['addClient'])).toBe(MINE);
+    // Nothing in the call carries the other firm's id, however it was passed.
+    expect(JSON.stringify(s['addClient']?.mock.calls[0] ?? [])).not.toContain(THEIRS);
   });
 
   it('lists the caller’s clients, whatever the query string claims', async () => {
@@ -176,7 +203,7 @@ describe('the token decides the firm, not the request', () => {
 
     await getMembers({ ...deps, auth: claiming } as never, 'Bearer t');
 
-    expect(s['resolveMembership']).toHaveBeenCalledWith({}, 'auth-subject');
+    expect(s['resolveMembership']).toHaveBeenCalledWith({}, USER);
     expect(tenantOf(s['listMembers'])).toBe(MINE);
   });
 });

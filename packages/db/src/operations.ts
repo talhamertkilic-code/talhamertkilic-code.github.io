@@ -179,16 +179,27 @@ async function systemView(db: Database): Promise<SystemView> {
   const [counts] = await db.execute<Record<string, unknown>>(sql`
     select
       (select count(*)::int from organizations where closed_at is null) as firms,
-      (select count(*)::int from subscriptions where status = 'trialing' and current_period_end > now()) as trialing,
-      (select count(*)::int from subscriptions
-        where status = 'trialing' and current_period_end between now() and now() + interval '48 hours') as trials_ending,
-      (select count(*)::int from subscriptions
-        where status = 'active' and (current_period_end is null or current_period_end > now())) as active,
-      (select count(*)::int from subscriptions where status = 'past_due') as past_due,
+      -- Every subscription count joins the firm and skips the closed ones. A
+      -- closed firm keeps its subscription row, so counting them here reports
+      -- trials and lapses for firms that no longer exist (measured 2026-09-26,
+      -- with six closed firms and no live ones).
+      (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
+        where o.closed_at is null and s.status = 'trialing' and s.current_period_end > now()) as trialing,
+      (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
+        where o.closed_at is null and s.status = 'trialing'
+          and s.current_period_end between now() and now() + interval '48 hours') as trials_ending,
+      (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
+        where o.closed_at is null and s.status = 'active'
+          and (s.current_period_end is null or s.current_period_end > now())) as active,
+      (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
+        where o.closed_at is null and s.status = 'past_due') as past_due,
       (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
         where o.closed_at is null and not app.subscription_is_live(s.org_id)) as lapsed,
-      (select count(*)::int from organizations where created_at > now() - interval '7 days') as signups_7d,
-      (select count(*)::int from users) as users,
+      (select count(*)::int from organizations
+        where created_at > now() - interval '7 days' and closed_at is null) as signups_7d,
+      -- Closing an account erases the login name to kapatildi-<hex> and keeps
+      -- the row, so the name is what tells a person from a record of one.
+      (select count(*)::int from users where username not like 'kapatildi-%') as users,
       (select count(*)::int from recipients where deleted_at is null and opted_out_at is null) as clients,
       (select count(*)::int from drafts where status in ('pending_review', 'edited')) as awaiting,
       (select (extract(epoch from now() - min(created_at)) / 3600)::int from drafts

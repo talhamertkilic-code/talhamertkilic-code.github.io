@@ -245,8 +245,9 @@ function processReport(): Record<string, unknown> {
     smtp: notifySender !== null,
     telegram: operatorChannel !== null,
     deadMansSwitch: config.HEALTHCHECK_PING_URL !== undefined,
-    googleOAuth: Boolean(config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET),
-    microsoftOAuth: Boolean(config.MICROSOFT_OAUTH_CLIENT_ID && config.MICROSOFT_OAUTH_CLIENT_SECRET),
+    // Whether client mail can be sent at all: the firm's SMTP password is
+    // sealed with this key, so without it every send fails at the same step.
+    clientMailbox: config.TOKEN_ENCRYPTION_KEY !== undefined,
     sleep: sleepDetector.report(),
   };
 }
@@ -265,6 +266,7 @@ function consume(
       visibilityTimeoutS,
       ...(batchSize ? { batchSize } : {}),
       idlePollMs: config.QUEUE_POLL_INTERVAL_MS,
+      maxIdlePollMs: config.QUEUE_IDLE_MAX_MS,
       onLog: (event) => logger.info(event),
       handler: handler ?? notImplemented(queue),
       report: processReport,

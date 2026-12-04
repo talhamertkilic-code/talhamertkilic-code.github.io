@@ -25,8 +25,21 @@ import { describe, expect, it } from 'vitest';
 
 const srcDir = dirname(fileURLToPath(import.meta.url));
 
-/** The one module allowed to read it, and the migrations that define it. */
-const ALLOWED = new Set(['operations.ts', 'operations-privacy.test.ts']);
+/**
+ * The modules allowed to read it, and the tests that hold the rule.
+ *
+ * `ai-spend.ts` joined them on 2026-09-26 with the model-call ledger. It is
+ * operator-facing for the same reason `operations.ts` is, and the isolation is
+ * not a convention here but a grant: `mr_app` has no privilege on `ai_calls` at
+ * all, and the table has RLS forced with no policy, so a route cannot reach it
+ * however it is later written (20260926140000, 20260926150000).
+ */
+const ALLOWED = new Set([
+  'operations.ts',
+  'operations-privacy.test.ts',
+  'ai-spend.ts',
+  'ai-spend.live.test.ts',
+]);
 
 function sourceFiles(dir: string): { name: string; body: string }[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

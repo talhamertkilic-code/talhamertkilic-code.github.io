@@ -160,24 +160,6 @@ export function offWindowTr(source: SourceEntry): string {
   return `Pencere dışında ${rhythmTr(source.offWindowMinutes)} kontrol (00:00–06:00 hariç)`;
 }
 
-/**
- * Sending from Outlook / Microsoft 365: built and tested end to end, and not
- * offered yet (2026-09-21).
- *
- * The Microsoft app registration has to belong to an account the firm owns - a
- * personal or a university account would take every firm's connection down
- * with it the day that account closes - and until it exists the API keeps the
- * route off (MICROSOFT_OAUTH_* unset). While this is false, every sentence on
- * the site and in the panel that names it says "yakında", and `copy.test.ts`
- * holds them to it. Turning it on is this line, the three variables, and the
- * test telling you which sentences to rewrite.
- *
- * The legal texts are left as they are, on purpose: they describe Microsoft
- * conditionally ("if the firm connected Outlook") and list it as a
- * sub-processor now, so that switching it on does not need the thirty days'
- * notice the processing agreement requires for a new one.
- */
-export const MICROSOFT_SENDING_AVAILABLE = false as boolean;
 
 /** Prices are integer kuruş, like everywhere else in this codebase. */
 export type PriceMinor = number;
@@ -267,7 +249,7 @@ export const PLANS: readonly Plan[] = [
     featuresTr: [
       'Solo’daki her şey',
       'Ekip: asistan hazırlar, avukat onaylar',
-      'Büronun kendi Gmail hesabından gönderim (Outlook / Microsoft 365 yakında)',
+      'Büronun kendi posta kutusundan gönderim (Gmail, Microsoft 365, Yandex ya da kendi sunucunuz)',
       '50 müvekkile kadar liste; Excel / CSV ile toplu yükleme',
       'Müvekkil profiline göre hedefleme — onay alıcı listesini de kapsar',
       'Günlük ya da haftalık müvekkil bülteni, büronuzun renginde',
@@ -398,7 +380,7 @@ export const CAPABILITIES: readonly Capability[] = [
   {
     key: 'own-mailbox',
     shortTr: 'Kendi adresinizden',
-    nameTr: 'Büronun kendi Gmail hesabından gönderim (Outlook / Microsoft 365 yakında)',
+    nameTr: 'Büronun kendi posta kutusundan gönderim (Gmail, Microsoft 365, Yandex ya da kendi sunucunuz)',
     desk: 'buro',
     plans: CLIENT_PLANS,
     bodyTr:

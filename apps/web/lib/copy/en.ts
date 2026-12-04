@@ -40,6 +40,7 @@ export const en: SiteCopy = {
       { id: 'fiyat', label: 'Pricing' },
     ],
     signIn: 'Sign in',
+    signUp: 'Create account',
     ctaShort: 'Try it free',
     ctaLong: (days: number) => `Try ${days} days free`,
     language: 'Language',
@@ -261,11 +262,6 @@ export const en: SiteCopy = {
         tag: 'row-level security',
       },
       {
-        title: 'We keep only what is needed',
-        body: 'From a client: an email address, a segment, and profile labels chosen from fixed lists — not even a name. From you we ask for no firm name, address or billing details. Data that is not kept cannot be stolen.',
-        tag: 'KVKK · ETK',
-      },
-      {
         title: 'If a source falls silent, we notice first',
         body: 'We measure the publishing rhythm of every source. One that stays quiet longer than expected, refuses us, or breaks its own page raises an alarm on our team’s phone. The Resmî Gazete has a second way in as well.',
         tag: 'no silent failure',
@@ -335,7 +331,7 @@ export const en: SiteCopy = {
       features: [
         'Everything in Solo',
         'A team: the assistant prepares, the lawyer approves',
-        'Sending from the firm’s own Gmail account (Outlook / Microsoft 365 coming soon)',
+        'Sending from the firm’s own mailbox — Gmail, Microsoft 365, Yandex or your own server',
         'A list of up to 50 clients; bulk upload by Excel / CSV',
         'Targeting by client profile — approval covers the recipient list',
         'A daily or weekly client bulletin, in your firm’s colour',
@@ -400,9 +396,9 @@ export const en: SiteCopy = {
       body: 'The panel does not open empty on the day you sign up: this week’s changes are there with their summaries, and beside them every regulation whose compliance date has not yet arrived, however long ago it was announced. Not a month’s pile - most of it would already be spent.',
     },
     'own-mailbox': {
-      name: 'Sending from the firm’s own Gmail account (Outlook / Microsoft 365 coming soon)',
+      name: 'Sending from the firm’s own mailbox — Gmail, Microsoft 365, Yandex or your own server',
       short: 'From your own address',
-      body: 'Email to a client leaves from your firm’s own address. We ask only for permission to send; we do not read your mailbox and we do not write drafts.',
+      body: 'Email to a client leaves from your firm’s own address, through the mailbox you connect. The connection is SMTP: it can send, and the protocol has no read command at all.',
     },
     targeting: {
       name: 'Targeting by client profile',
@@ -479,7 +475,7 @@ export const en: SiteCopy = {
       },
       {
         q: 'Whose name do the emails go out under?',
-        a: 'Yours. On the Büro plan you connect your own Gmail account (Outlook / Microsoft 365 coming soon) and the message leaves from your firm’s own address. We ask only for permission to send — never to read your mailbox or to create drafts.',
+        a: 'Yours. On the Büro plan you connect your own mailbox — Gmail, Microsoft 365, Yandex or your own server — and the message leaves from your firm’s own address. The connection is SMTP: it can send, and it cannot read your mailbox.',
       },
       {
         q: 'Who is the data controller under KVKK?',
@@ -573,71 +569,4 @@ export const en: SiteCopy = {
 
   cookies: COOKIE_COPY.en,
 
-  auth: {
-    legalNav: { terms: 'Terms', kvkk: 'KVKK', contact: 'Contact', label: 'Legal' },
-    signUp: {
-      metaTitle: 'Try it free',
-      metaDescription: (days: number) => `${days} days free. We do not ask for card details.`,
-      title: (days: number) => `Try it free for ${days} days`,
-      lede: 'Sign in with your Google account and the registration is done. We do not ask for card details; when the trial ends your account stops by itself.',
-      haveAccount: 'Already have an account?',
-      signIn: 'Sign in',
-      google: 'Continue with Google',
-      notes: [
-        'You do not create a separate password for Mevzudar. Signing in is always through your Google account — there is no password to forget, to leak or to share.',
-        'The free trial is available {once} per email address. Even if you delete your account, a second trial does not open on the same address.',
-        'We do not ask for a firm name, an address or billing details. After signing in you invite your team from the panel.',
-      ],
-      terms: [
-        { text: 'By continuing you accept the ' },
-        { text: 'Terms of Use', href: '/yasal/kullanim-kosullari' },
-        { text: '. How your personal data is processed is explained in the ' },
-        { text: 'KVKK Privacy Notice', href: '/yasal/kvkk-aydinlatma' },
-        { text: ', and cookies in the ' },
-        { text: 'Cookie Policy', href: '/yasal/cerez-politikasi' },
-        { text: '. Before you begin sending email to your clients you are asked to approve the ' },
-        { text: 'Data Processing Agreement', href: '/yasal/veri-isleme-sozlesmesi' },
-        { text: ' as well.' },
-      ],
-    },
-    signIn: {
-      metaTitle: 'Sign in',
-      title: 'Welcome back',
-      lede: 'Return to your firm’s inbox.',
-      noAccount: 'No account yet?',
-      trial: (days: number) => `Try it free for ${days} days`,
-      google: 'Sign in with Google',
-      noPassword: [
-        {
-          text: 'Mevzudar has no password of its own. You always sign in with Google, which is why there is no password to reset here either. If somebody else at your firm needs access, invite them from the ',
-        },
-        { text: 'team page', href: '/panel/uyeler' },
-        { text: '.' },
-      ],
-      terms: [
-        { text: 'By signing in you accept the ' },
-        { text: 'Terms of Use', href: '/yasal/kullanim-kosullari' },
-        { text: ' · ' },
-        { text: 'KVKK Privacy Notice', href: '/yasal/kvkk-aydinlatma' },
-      ],
-      signedOut: 'You have signed out. Your session on this device is closed.',
-      asideEyebrow: 'Today',
-      asideTitle: 'The Resmî Gazete was *published* this morning.',
-      asideText:
-        'The changes that concern you have been sorted out and are waiting in your inbox with their raw text. Which form you want the summary in is your decision; until you approve it, none of it goes to anyone.',
-    },
-    plan: {
-      which: 'Which plan would you like to try?',
-      see: 'See the plans',
-      trial: (name: string, days: number) => `${name} · ${days} days free`,
-      then: (price: string, yearly: boolean) => `then ${price} ₺/month${yearly ? ' · billed yearly' : ''}`,
-      change: 'change',
-      includedIn: (name: string) => `included in the ${name} trial`,
-      asideTitle: (days: number, name: string) => `${days} days, the whole of ${name}.~*No card details.*`,
-      deliversNote:
-        'During the trial you can genuinely send email to your clients — but only after you have approved the Data Processing Agreement, and only after you have approved each draft together with its recipient list. Nothing goes out without approval.',
-      soloNote:
-        'Sending email to clients is part of the Büro plan. You can move up to Büro free of charge at any point during the trial.',
-    },
-  },
 };
