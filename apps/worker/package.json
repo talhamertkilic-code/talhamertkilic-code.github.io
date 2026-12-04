@@ -10,6 +10,7 @@
     "start": "node --use-system-ca dist/main.js",
     "run-once": "node --use-system-ca --env-file=../../.env dist/bin/run-once.js",
     "probe:channels": "node --use-system-ca --env-file=../../.env dist/bin/probe-channels.js",
+    "probe:rendered": "node --use-system-ca --env-file=../../.env dist/bin/probe-rendered.js",
     "run-announcements": "node --use-system-ca --env-file=../../.env dist/bin/run-announcements.js"
   },
   "dependencies": {

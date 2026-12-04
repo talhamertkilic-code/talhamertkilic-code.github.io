@@ -19,12 +19,14 @@ import {
 import {
   CRAWLER_UA,
   domainOf,
+  type BrowserPool,
   fetchOnce,
   looksLikeRobots,
   parseRobots,
   pathVerdict,
   robotsPath,
   type CrawlerIdentity,
+  type FetchOutcome,
 } from '@mr/fetcher';
 import {
   extractItem,
@@ -99,6 +101,13 @@ export interface PipelineDeps {
    * asking one to forbid us.
    */
   fetchImpl?: typeof fetch | undefined;
+  /**
+   * The headless browser, for the sources whose list only exists after scripts
+   * run. Absent means the browser channel is unavailable, and a source that
+   * needs it fails loudly rather than silently falling back to a plain fetch
+   * that would return an empty shell and look like a broken parser.
+   */
+  browser?: BrowserPool | undefined;
 }
 
 /**
@@ -333,6 +342,14 @@ async function runFetch<T>(
    * for one would spend a round trip proving something we already knew.
    */
   conditional = false,
+  /**
+   * How to get the page. `browser` is the last resort and takes the same lease,
+   * the same budget and the same robots verdict as everything else - the whole
+   * point of putting it here rather than beside this function.
+   */
+  strategy: 'structured' | 'browser' = 'structured',
+  /** What proves the list arrived, for the browser channel. Ignored otherwise. */
+  browserWait?: { selector?: string; settleMs?: number } | undefined,
 ): Promise<PoliteIndexResult<T>> {
   const domain = domainOf(url);
 
@@ -429,13 +446,60 @@ async function runFetch<T>(
         )[0]
       : undefined;
 
-  const outcome = await fetchOnce(url, {
-    identity: deps.identity,
-    timeoutMs: 30_000,
-    ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
-    ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
-    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-  });
+  // A browser page load is several requests, not one, and the ledger has to say
+  // so. `subrequests` comes back from the render and is recorded beside the
+  // lease, which charges one - the gap between the two is the honest measure of
+  // what the browser channel costs an institution, and it is why subresources
+  // are blocked rather than merely discouraged.
+  let subrequests = 0;
+
+  const outcome = await (async (): Promise<FetchOutcome> => {
+    if (strategy !== 'browser') {
+      return fetchOnce(url, {
+        identity: deps.identity,
+        timeoutMs: 30_000,
+        ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
+        ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      });
+    }
+
+    if (!deps.browser) {
+      // Loudly, not quietly. A source that needs a browser and silently gets a
+      // plain fetch returns an empty application shell, which looks exactly like
+      // a broken parser - and somebody would spend a day on the parser.
+      deps.log({ event: 'browser_unavailable', url, domain });
+      return {
+        ok: false, status: undefined, body: undefined, contentType: undefined,
+        failureKind: 'connection', retryAfterMs: undefined, durationMs: 0,
+        finalUrl: url, etag: undefined, lastModified: undefined,
+      };
+    }
+
+    const rendered = await deps.browser.render(url, {
+      identity: deps.identity,
+      timeoutMs: 45_000,
+      ...(browserWait?.selector ? { waitForSelector: browserWait.selector } : {}),
+      ...(browserWait?.settleMs ? { settleMs: browserWait.settleMs } : {}),
+    });
+    subrequests = rendered.requestCount;
+
+    return {
+      ok: rendered.ok,
+      status: rendered.status,
+      body: rendered.html ? new TextEncoder().encode(rendered.html) : undefined,
+      contentType: 'text/html; charset=utf-8',
+      failureKind: rendered.failureKind,
+      retryAfterMs: undefined,
+      durationMs: rendered.durationMs,
+      finalUrl: rendered.finalUrl,
+      // A rendered page has no validators of its own worth keeping: the DOM is
+      // ours, not the server's. The content hash still works and is what makes
+      // an unchanged list cheap here too.
+      etag: undefined,
+      lastModified: undefined,
+    };
+  })();
 
   // 304: the cheapest possible answer, and the reason the probe can run often.
   // The lease is released as a success - the request worked exactly as intended
@@ -498,7 +562,7 @@ async function runFetch<T>(
        identity_headers_sent, retry_after_ms)
     values (
       ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${url}, ${plan}::fallback_plan,
-      ${'structured'}, ${outcome.status ?? null},
+      ${strategy}, ${outcome.status ?? null},
       ${outcome.failureKind ?? (emptyParse ? 'empty_parse' : null)}::fetch_failure_kind,
       ${outcome.durationMs}, ${outcome.body?.byteLength ?? null},
       ${bodyHash},
@@ -528,7 +592,10 @@ async function runFetch<T>(
   if (emptyParse) {
     // Loud on purpose. This is the failure mode that looks like success, and the
     // only way anyone finds out is if we say so.
-    deps.log({ event: 'empty_parse', url, status: outcome.status, bytes: outcome.body?.byteLength });
+    deps.log({
+      event: 'empty_parse', url, status: outcome.status,
+      bytes: outcome.body?.byteLength, strategy, subrequests,
+    });
     return { ok: false, reason: 'empty_parse' };
   }
   if (!succeeded) {
@@ -539,6 +606,21 @@ async function runFetch<T>(
       `);
     }
     return { ok: false, reason: 'fetch' };
+  }
+
+  // The gap between one lease and the requests a render really made. Logged on
+  // every browser page load, because a page that turns out to make thirty
+  // requests is a page whose adapter needs another look - and without this
+  // number nobody would ever find out.
+  if (strategy === 'browser') {
+    // The lease charged one. Charge the rest, so the day's budget reflects what
+    // the institution actually served rather than what one lease implies.
+    if (subrequests > 1) {
+      await deps.db.execute(sql`
+        select app.charge_domain_requests(${domain}, ${subrequests - 1})
+      `);
+    }
+    deps.log({ event: 'browser_rendered', url, domain, subrequests, ms: outcome.durationMs });
   }
 
   if (conditional && sourceId) {
@@ -595,8 +677,10 @@ export async function politeFetchIndex<T>(
   crawlRunId: string | null,
   parse: (body: Uint8Array) => T | null | Promise<T | null>,
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
+  strategy: 'structured' | 'browser' = 'structured',
+  browserWait?: { selector?: string; settleMs?: number } | undefined,
 ): Promise<PoliteIndexResult<T>> {
-  return runFetch(deps, url, sourceId, crawlRunId, parse, plan, true);
+  return runFetch(deps, url, sourceId, crawlRunId, parse, plan, true, strategy, browserWait);
 }
 
 export interface ProcessedItem {

@@ -7,11 +7,13 @@ import {
   looksLikeSgkDuyurular,
   looksLikeSpkBulten,
   looksLikeSpkBultenler,
+  looksLikeTcmbBasin,
   parseBtkHaberler,
   parseKosgebDuyurular,
   parseKvkkKararlar,
   parseSgkDuyurular,
   parseSpkBultenler,
+  parseTcmbBasin,
   parseTicaretDuyurular,
   parseTurkpatentDuyurular,
   splitSpkBulten,
@@ -112,6 +114,31 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://www.turkpatent.gov.tr/duyurular', labelTr: 'Duyurular' }],
     parse: parseTurkpatentDuyurular,
     looksLikeIndex: looksLikeTurkpatentDuyurular,
+  },
+  {
+    key: 'tcmb',
+    nameTr: 'Türkiye Cumhuriyet Merkez Bankası',
+    // The first source on the browser channel, and it earned it: the page the
+    // server sends is a menu, the press list is built by script, and there is no
+    // feed, sitemap or JSON endpoint behind it. Measured twice - structurally,
+    // then rendered - before reaching for a browser.
+    //
+    // Worth the cost. The policy rate decision, reserve requirement changes and
+    // the FX rules a company treasury runs on are all announced here.
+    channel: 'browser',
+    // What proves the list arrived. Waiting for the network to go quiet answers
+    // a different question and gets it wrong in both directions: a page with a
+    // polling widget never goes quiet, and one that failed to load its list goes
+    // quiet immediately.
+    browserWait: { selector: '.block-collection-box', settleMs: 1_200 },
+    indexes: [
+      {
+        url: 'https://www.tcmb.gov.tr/wps/wcm/connect/TR/TCMB+TR/Main+Menu/Duyurular/Basin',
+        labelTr: 'Basın Duyuruları',
+      },
+    ],
+    parse: parseTcmbBasin,
+    looksLikeIndex: looksLikeTcmbBasin,
   },
   {
     key: 'btk',

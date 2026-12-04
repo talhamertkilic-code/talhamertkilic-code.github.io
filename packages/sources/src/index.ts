@@ -13,3 +13,4 @@ export * from './btk/parse-haberler.js';
 export * from './kosgeb/parse-duyurular.js';
 export * from './ticaret-bakanligi/parse-duyurular.js';
 export * from './turkpatent/parse-duyurular.js';
+export * from './tcmb/parse-basin.js';

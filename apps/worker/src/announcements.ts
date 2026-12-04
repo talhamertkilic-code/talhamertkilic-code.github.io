@@ -84,6 +84,19 @@ export interface AnnouncementSourceSpec {
   split?: (bodyText: string) => { key: string; titleSuffixTr: string; text: string }[];
   /** Non-UTF-8 list pages exist; none of the three we start with need this. */
   charset?: string;
+  /**
+   * How to get the list page.
+   *
+   * `browser` is the last resort and the contract requires showing that an
+   * e-bulletin and a structured endpoint were both impossible first. It is set
+   * per source rather than guessed per request, so that a source whose list
+   * needs scripts fails loudly when the browser is unavailable instead of
+   * quietly parsing an empty application shell - which looks exactly like a
+   * broken parser and costs somebody a day.
+   */
+  channel?: 'structured' | 'browser';
+  /** What proves the rendered list arrived. Browser channel only. */
+  browserWait?: { selector?: string; settleMs?: number };
 }
 
 export interface AnnouncementItemOutcome {
@@ -147,13 +160,23 @@ export async function runAnnouncementSource(
   let anyIndexRead = false;
 
   for (const index of spec.indexes) {
-    const indexResult = await politeFetchIndex(deps, index.url, sourceId, crawlRunId, (body) => {
-      const html = decoder.decode(body);
-      // Parsing is the fetch's success test. A WAF challenge and a maintenance
-      // notice both arrive as 200, and a crawler that counts those as success
-      // keeps hammering the site that is refusing it.
-      return spec.looksLikeIndex(html) ? spec.parse(html, index.url) : null;
-    });
+    const indexResult = await politeFetchIndex(
+      deps,
+      index.url,
+      sourceId,
+      crawlRunId,
+      (body) => {
+        const html = decoder.decode(body);
+        // Parsing is the fetch's success test. A WAF challenge and a maintenance
+        // notice both arrive as 200, and a crawler that counts those as success
+        // keeps hammering the site that is refusing it. It is also what catches a
+        // render that finished before the list did.
+        return spec.looksLikeIndex(html) ? spec.parse(html, index.url) : null;
+      },
+      'a',
+      spec.channel ?? 'structured',
+      spec.browserWait,
+    );
 
     if (!indexResult.ok) {
       deps.log({

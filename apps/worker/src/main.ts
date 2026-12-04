@@ -1,5 +1,6 @@
 import { loadConfig } from '@mr/core';
 import { createDatabase } from '@mr/db';
+import { createBrowserPool } from '@mr/fetcher';
 import pino from 'pino';
 import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
 import { createFanoutHandler } from './handlers/fanout.js';
@@ -29,6 +30,18 @@ const logger = pino({ level: config.LOG_LEVEL });
 // summarised once for everyone), and nothing here takes a tenant id from user
 // input. Anything serving an HTTP request uses the RLS-bound `app` connection.
 const db = createDatabase({ ownerUrl: config.DATABASE_URL });
+
+/**
+ * The headless browser, for the handful of sources whose list only exists after
+ * scripts run.
+ *
+ * Created here but not launched here: `createBrowserPool` starts Chromium on the
+ * first render and not before, so a worker that never touches a browser-channel
+ * source never pays for one. That matters on a small instance, where a hundred
+ * megabytes of idle renderer is a hundred megabytes not available to the
+ * queues.
+ */
+const browserPool = createBrowserPool();
 
 const handles: ConsumerHandle[] = [];
 
@@ -125,6 +138,13 @@ const handlers: Record<string, Handler> = {
           dailyBudget: 50,
           workerId: `${config.WORKER_ID}:crawl`,
           log: (event) => logger.info(event),
+          // Launched lazily on the first source that needs it, and kept alive
+          // afterwards. Chromium costs about a second and a hundred megabytes to
+          // start; paying that per page would make the browser channel slow
+          // enough that somebody would be tempted to raise concurrency to
+          // compensate, which is the one thing the politeness contract does not
+          // allow.
+          browser: browserPool,
         },
         log: (event) => logger.info(event),
       },
@@ -229,6 +249,9 @@ async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   for (const handle of handles) handle.stop();
   await Promise.allSettled(handles.map((h) => h.done));
+  // Before the database, because closing the browser can take a moment and a
+  // renderer left running outlives the process that was supposed to own it.
+  await browserPool.close();
   await db.close();
   process.exit(0);
 }

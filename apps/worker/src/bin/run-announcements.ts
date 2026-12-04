@@ -1,5 +1,6 @@
 import { loadConfig } from '@mr/core';
 import { createDatabase } from '@mr/db';
+import { createBrowserPool } from '@mr/fetcher';
 import { runAnnouncementSource } from '../announcements.js';
 import { announcementSpecFor, ANNOUNCEMENT_SOURCES } from '../sources-registry.js';
 
@@ -29,6 +30,7 @@ if (!spec) {
 
 const config = loadConfig();
 const handles = createDatabase({ ownerUrl: config.DATABASE_URL });
+const browserPool = createBrowserPool();
 
 try {
   const result = await runAnnouncementSource(
@@ -46,6 +48,7 @@ try {
       dailyBudget: 40,
       workerId: config.WORKER_ID,
       log: (e) => console.error('[log]', JSON.stringify(e)),
+      browser: browserPool,
     },
     spec,
     { maxItems },
@@ -72,5 +75,6 @@ try {
     console.log(`  → ${outcome.noteTr} (${outcome.summaries} özet, ${outcome.draftIds.length} taslak)`);
   }
 } finally {
+  await browserPool.close();
   await handles.close();
 }
