@@ -1,7 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { loadConfig } from '@mr/core';
+import { createSupabaseAuthProvider, decodeEncryptionKey, loadConfig } from '@mr/core';
 import { createDatabase, honourUnsubscribe } from '@mr/db';
 import pino from 'pino';
+import {
+  authErrorResponse,
+  completeGoogleFlow,
+  disconnectMailbox,
+  startGoogleFlow,
+  type OAuthDeps,
+} from './oauth-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -11,12 +18,10 @@ import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
  * authentication. The opt-out link has to be: it is printed in an email and
  * clicked by somebody who has no account with us and never will.
  *
- * The Google OAuth flow that connects a firm's mailbox is **not** here yet, and
- * that is a decision rather than an omission. The callback has to bind a grant
- * to the firm that started it, which needs a session, and the AuthProvider this
- * project is designed around does not exist yet. Written without one, anyone
- * could start a flow naming any firm and attach their own mailbox as that firm's
- * sender - so it waits for auth rather than shipping as a hole.
+ * The mailbox routes are the exception: they authenticate. Starting a flow needs
+ * the firm owner's bearer token, and the callback - which arrives from Google
+ * with no session at all - is bound to a firm only by a single-use state. See
+ * oauth-routes.ts for why that state is treated as a credential.
  */
 
 const config = loadConfig();
@@ -35,6 +40,39 @@ const unsubscribe = createUnsubscribeHandler({
   honour: (token) => honourUnsubscribe(db.owner, token),
   log: (event) => logger.info(event),
 });
+
+/**
+ * Sending configuration, resolved once at boot.
+ *
+ * Null when a deployment has not been given the Google client or the encryption
+ * key - which is a valid way to run this: the whole Solo package needs neither.
+ * The routes then answer 501 rather than half-working.
+ */
+const oauth: OAuthDeps | null =
+  config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET &&
+  config.TOKEN_ENCRYPTION_KEY && config.SUPABASE_JWT_SECRET
+    ? {
+        // The RLS-bound connection: these routes act for a signed-in user, so
+        // every query they make must be decided by row-level security rather
+        // than by this code being careful.
+        db: db.app,
+        auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
+        clientId: config.GOOGLE_OAUTH_CLIENT_ID,
+        clientSecret: config.GOOGLE_OAUTH_CLIENT_SECRET,
+        // Must match the Google console entry character for character.
+        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}/oauth/google/callback`,
+        appUrl: config.PUBLIC_BASE_URL,
+        encryptionKey: decodeEncryptionKey(config.TOKEN_ENCRYPTION_KEY),
+        log: (event) => logger.info(event),
+      }
+    : null;
+
+if (!oauth) {
+  logger.warn(
+    'mailbox connection is disabled: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, ' +
+      'TOKEN_ENCRYPTION_KEY and SUPABASE_JWT_SECRET are all required',
+  );
+}
 
 function send(res: ServerResponse, response: HttpResponse): void {
   res.writeHead(response.status, {
@@ -64,6 +102,49 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (unsubscribeMatch?.[1]) {
     send(res, await unsubscribe(method, decodeURIComponent(unsubscribeMatch[1])));
     return;
+  }
+
+  if (url.pathname.startsWith('/oauth/google')) {
+    if (!oauth) {
+      send(res, {
+        status: 501,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'Posta kutusu bağlama bu kurulumda yapılandırılmamış.' }),
+      });
+      return;
+    }
+
+    try {
+      if (url.pathname === '/oauth/google/start' && method === 'POST') {
+        send(res, await startGoogleFlow(oauth, req.headers.authorization));
+        return;
+      }
+      // GET, because Google redirects a browser here. It is the one endpoint
+      // that acts on a GET, and the single-use state is what makes that safe:
+      // a link scanner following it burns a state rather than connecting anything.
+      if (url.pathname === '/oauth/google/callback' && method === 'GET') {
+        send(
+          res,
+          await completeGoogleFlow(oauth, {
+            code: url.searchParams.get('code') ?? undefined,
+            state: url.searchParams.get('state') ?? undefined,
+            error: url.searchParams.get('error') ?? undefined,
+          }),
+        );
+        return;
+      }
+      if (url.pathname === '/oauth/google/disconnect' && method === 'POST') {
+        send(res, await disconnectMailbox(oauth, req.headers.authorization));
+        return;
+      }
+    } catch (error) {
+      const response = authErrorResponse(error);
+      if (response) {
+        send(res, response);
+        return;
+      }
+      throw error;
+    }
   }
 
   send(res, { status: 404, contentType: 'text/plain; charset=utf-8', body: 'Bulunamadı' });

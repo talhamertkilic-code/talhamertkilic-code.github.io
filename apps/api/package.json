@@ -12,6 +12,7 @@
   "dependencies": {
     "@mr/core": "0.1.0",
     "@mr/db": "0.1.0",
+    "@mr/delivery": "0.1.0",
     "pino": "10.3.1"
   }
 }
