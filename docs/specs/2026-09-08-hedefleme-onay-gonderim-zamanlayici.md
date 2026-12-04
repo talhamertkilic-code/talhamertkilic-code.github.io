@@ -471,3 +471,39 @@ hata vermez, **boş döner**. Boşluğu fark eden şey budur.
 
 1 ve 2 birbirinden bağımsız; 3, 2'yi bekler; 4, 3'ü bekler. 5 her an yapılabilir
 ve **önce yapılması için gerekçe var**: §4.5(a) bugün canlıda duran bir açıktır.
+
+---
+
+## 7. Uygulama durumu (2026-09-08)
+
+| Parça | Durum | Nerede |
+|---|---|---|
+| §4.5(a) sessiz blok düzeltmesi | ✅ | `apps/worker/src/pipeline.ts`, `looksLikeFihrist` |
+| §4.5(b) uyarlanabilir yavaşlama | ✅ | `app.release_domain_lease`, `domain_leases.delay_multiplier` |
+| §4.5(c) domain bütçesi | ✅ | `app.domain_daily_budget` |
+| §1 hedefleme (saf fonksiyon) | ✅ | `packages/core/src/domain/targeting.ts` |
+| §1.3 fan-out işçisi | ✅ | `packages/db/src/targeting.ts`, `apps/worker/src/handlers/fanout.ts` |
+| §4.4 pencere öğrenme (saf fonksiyon) | ✅ | `packages/core/src/domain/publication-window.ts` |
+| §0 paketler, `pricing_mode`, yetki otoritesi | ✅ | migration `20260908120000` |
+| §2 onay akışı | ✅ | `packages/db/src/approval.ts` |
+| §2.3 tetikleyiciler ve RLS | ✅ | migration `20260908120000` |
+| §3 gönderim (MIME, Gmail, bülten) | ✅ | `packages/delivery`, `apps/worker/src/handlers/deliver.ts` |
+| §3.5 ret ucu | ✅ | `apps/api` |
+| §4.2–4.3 zamanlayıcı, cron | ✅ | migration `20260908120500` |
+| Token şifreleme (org'a bağlı) | ✅ | `packages/core/src/util/sealed.ts` |
+
+**Bekleyenler ve sebepleri:**
+
+- **Google OAuth başlatma/callback uçları yazılmadı.** Callback, verilen izni
+  onu başlatan büroya bağlamak zorundadır; bu bir oturum ister ve projenin
+  tasarladığı `AuthProvider` katmanı henüz yok. Oturumsuz yazılan bir callback,
+  herkesin herhangi bir büro adına kendi posta kutusunu bağlamasına izin verirdi.
+  Auth katmanı geldiğinde eklenecek; `packages/delivery` tarafındaki token
+  yenileme ve gönderim hazır.
+- **`learn-windows` ve `silence-check` işçileri yazılmadı.** Cron girdileri ve
+  saf fonksiyonlar hazır; kuyruk işleyicileri eklenecek.
+- **Migration'lar veritabanına uygulanmadı.** `npm run db:migrate` ile
+  uygulanacak. Şema değişikliğinden sonra Supabase security advisor çalıştırılmalı.
+- **Tetikleyici ve RLS testleri şu an statik.** SQL metnini okuyup kuralların
+  yerinde olduğunu doğruluyorlar (`packages/db/src/delivery-guards.test.ts`);
+  canlı Postgres'e karşı davranış testi migration uygulandıktan sonra eklenecek.
