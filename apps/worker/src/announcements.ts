@@ -1,0 +1,519 @@
+import { sql } from 'drizzle-orm';
+import {
+  extractArticle,
+  extractPdf,
+  looksLikeArticle,
+  type AnnouncementItem,
+  type ArticleExtraction,
+} from '@mr/sources';
+import { createOpenAiClassifier, createAnthropic, summarise } from '@mr/ai';
+import type { SummaryStyle } from '@mr/core';
+import {
+  bumpUseCount,
+  findCachedSummaries,
+  findDocumentByUrl,
+  persistSummary,
+  upsertDocument,
+  upsertTags,
+} from './persist.js';
+import {
+  fanOutToSubscribers,
+  politeFetch,
+  politeFetchIndex,
+  PROMPT_VERSION,
+  type PipelineDeps,
+  type PoliteFailure,
+  type StoredSummary,
+} from './pipeline.js';
+
+/**
+ * One pass over an institution that publishes an announcement list.
+ *
+ * The Gazette has its own pass because a gazette issue is a structured document
+ * with sections, item types and a deterministic URL per date. Nineteen other
+ * institutions do something much simpler and all do it the same way: a page of
+ * links, newest first, each leading to a decision or a circular.
+ *
+ * Writing that pass nineteen times is how a codebase ends up with nineteen
+ * subtly different definitions of "already seen". So it is written once and a
+ * source supplies four things: where its lists are, how to read one, how to tell
+ * a real list from a maintenance page, and what it is called.
+ *
+ * Three properties matter more than the parsing, and all three are here rather
+ * than in the per-source parsers, precisely so that no parser can forget one:
+ *
+ *  - The index check is conditional, so an unchanged list costs one 304.
+ *  - An item already in `documents` is skipped without a request. An
+ *    announcement sits on its list for a week; re-fetching all ten of them every
+ *    hour would be forty requests a day per source, spent to learn nothing.
+ *  - Nothing is summarised that was not read. A link we could not open produces
+ *    a note, not a summary.
+ */
+
+export interface AnnouncementIndex {
+  url: string;
+  /** What this list is, in the institution's own words. Shown to the operator. */
+  labelTr: string;
+}
+
+export interface AnnouncementSourceSpec {
+  /** Matches `sources.key`. */
+  key: string;
+  /** The institution's name as a lawyer would write it in a citation. */
+  nameTr: string;
+  /**
+   * Usually one, sometimes two. KVKK splits its general rulings from its
+   * individual ones and a firm needs both; they share markup, so they share a
+   * parser and differ only by URL.
+   */
+  indexes: readonly AnnouncementIndex[];
+  parse: (html: string, baseUrl: string) => AnnouncementItem[];
+  looksLikeIndex: (html: string) => boolean;
+  /** Non-UTF-8 list pages exist; none of the three we start with need this. */
+  charset?: string;
+}
+
+export interface AnnouncementItemOutcome {
+  item: AnnouncementItem;
+  /** What happened, in one phrase, for the run log. */
+  noteTr: string;
+  summaries: number;
+  draftIds: string[];
+  costUsd: number;
+}
+
+export interface AnnouncementResult {
+  sourceKey: string;
+  /** Lists that answered 304 or hashed the same. The cheap, common case. */
+  indexesUnchanged: number;
+  /** Items the lists offered, across every list. */
+  listed: number;
+  /** Items we had already stored, skipped without a request. */
+  alreadyKnown: number;
+  /** Items this pass fetched and read. */
+  fetched: number;
+  documentsStored: number;
+  outcomes: AnnouncementItemOutcome[];
+  totalCostUsd: number;
+}
+
+export async function runAnnouncementSource(
+  deps: PipelineDeps,
+  spec: AnnouncementSourceSpec,
+  options: { maxItems?: number; styles?: SummaryStyle[] } = {},
+): Promise<AnnouncementResult> {
+  const styles = options.styles ?? (['flash', 'executive'] as SummaryStyle[]);
+  const maxItems = options.maxItems ?? 3;
+
+  const sourceRows = await deps.db.execute<{ id: string }>(
+    sql`select id from sources where key = ${spec.key}`,
+  );
+  const sourceId = sourceRows[0]?.id ?? null;
+
+  const run = await deps.db.execute<{ id: string }>(sql`
+    insert into crawl_runs (source_id, within_window) values (${sourceId}::uuid, true) returning id
+  `);
+  const crawlRunId = run[0]?.id ?? null;
+
+  const result: AnnouncementResult = {
+    sourceKey: spec.key,
+    indexesUnchanged: 0,
+    listed: 0,
+    alreadyKnown: 0,
+    fetched: 0,
+    documentsStored: 0,
+    outcomes: [],
+    totalCostUsd: 0,
+  };
+
+  const decoder = new TextDecoder(spec.charset ?? 'utf-8');
+
+  /* --------------------------- the lists --------------------------- */
+
+  const candidates: AnnouncementItem[] = [];
+  let anyIndexRead = false;
+
+  for (const index of spec.indexes) {
+    const indexResult = await politeFetchIndex(deps, index.url, sourceId, crawlRunId, (body) => {
+      const html = decoder.decode(body);
+      // Parsing is the fetch's success test. A WAF challenge and a maintenance
+      // notice both arrive as 200, and a crawler that counts those as success
+      // keeps hammering the site that is refusing it.
+      return spec.looksLikeIndex(html) ? spec.parse(html, index.url) : null;
+    });
+
+    if (!indexResult.ok) {
+      deps.log({
+        event: 'announcement_index_failed',
+        source: spec.key,
+        url: index.url,
+        reason: indexResult.reason,
+      });
+      continue;
+    }
+    anyIndexRead = true;
+
+    if (indexResult.unchanged) {
+      result.indexesUnchanged += 1;
+      continue;
+    }
+
+    result.listed += indexResult.value.length;
+    candidates.push(...indexResult.value);
+  }
+
+  // Every list refused us. That is a failed pass, and it must be reported as one
+  // so the circuit breaker and the silence check both see it - a pass that
+  // quietly returns zero looks exactly like an institution having a quiet day.
+  if (!anyIndexRead) {
+    const notes: Record<PoliteFailure, string> = {
+      politeness: 'Nezaket katmanı izin vermedi',
+      fetch: 'İstek başarısız',
+      empty_parse: 'Sayfa geldi ama liste yok — engelleme ya da bakım sayfası olabilir',
+      robots_excluded: 'robots.txt bu yolu kapatmış',
+    };
+    await deps.db.execute(sql`
+      update crawl_runs set finished_at = now(), outcome = 'exhausted',
+        notes_tr = ${`${spec.nameTr}: hiçbir liste sayfası okunamadı.`}
+      where id = ${crawlRunId}::uuid
+    `);
+    throw new Error(`${spec.key}: no index could be read (${Object.keys(notes).length} failure kinds possible)`);
+  }
+
+  /* --------------------------- the items --------------------------- */
+
+  // Newest first is how every one of these institutions lists, and the parsers
+  // preserve that order. Items with no date sort last rather than first: an
+  // undated item is usually a standing page that drifted into the list, and
+  // spending the budget on it ahead of a dated decision would be the wrong call.
+  candidates.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
+
+  const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });
+  const anthropic = createAnthropic(deps.anthropicKey);
+
+  let budget = maxItems;
+  for (const item of candidates) {
+    if (budget <= 0) break;
+
+    // Before any request. This is what keeps an hourly poll of a weekly list
+    // from being an hourly download of the same ten documents.
+    if (sourceId && !deps.dryRun) {
+      const known = await findDocumentByUrl(deps.db, item.url);
+      if (known) {
+        result.alreadyKnown += 1;
+        continue;
+      }
+    }
+
+    budget -= 1;
+    result.fetched += 1;
+
+    let fetched = item.isPdf
+      ? await politeFetch(deps, item.url, sourceId, crawlRunId, async (body) => {
+          const pdf = await extractPdf(body);
+          return pdf.outcome === 'unreadable' ? null : pdf;
+        })
+      : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
+          // Kept even when it is not usable prose, so the PDF links survive: the
+          // page may be a wrapper whose document is one level down.
+          return extractArticle(decoder.decode(body), item.url);
+        });
+
+    // The page was a wrapper.
+    //
+    // SGK's detail pages are a title, a directorate, a date and a link to the
+    // announcement itself as a PDF - measured 2026-09-11 - and they are not
+    // alone in that. Reading only the wrapper finds no document and reports a
+    // perfectly healthy source as unreadable, so when the HTML yields nothing
+    // usable and names exactly one PDF, that PDF is the document.
+    //
+    // Exactly one: a page offering three attachments has not told us which is
+    // the announcement, and guessing would put the wrong text under the right
+    // title. That case is left unread and said out loud.
+    if (!item.isPdf && fetched.ok && !looksLikeArticle(fetched.value as ArticleExtraction)) {
+      const attachments = (fetched.value as ArticleExtraction).pdfLinks;
+      if (attachments.length === 1) {
+        deps.log({ event: 'following_attachment', source: spec.key, url: attachments[0] });
+        fetched = await politeFetch(deps, attachments[0]!, sourceId, crawlRunId, async (body) => {
+          const pdf = await extractPdf(body);
+          return pdf.outcome === 'unreadable' ? null : pdf;
+        });
+      } else {
+        result.outcomes.push({
+          item,
+          noteTr:
+            attachments.length === 0
+              ? 'Sayfada okunabilir metin yok ve ekli belge de yok'
+              : `Sayfada metin yok, ${attachments.length} ekli PDF var — hangisi olduğu belirsiz, okunmadı`,
+          summaries: 0, draftIds: [], costUsd: 0,
+        });
+        continue;
+      }
+    }
+
+    if (!fetched.ok) {
+      const notes: Record<PoliteFailure, string> = {
+        politeness: 'Nezaket katmanı izin vermedi',
+        fetch: 'Çekilemedi',
+        empty_parse: 'Sayfa geldi, okunabilir metin çıkmadı',
+        robots_excluded: 'robots.txt bu yolu kapatmış — istek yapılmadı',
+      };
+      result.outcomes.push({
+        item, noteTr: notes[fetched.reason], summaries: 0, draftIds: [], costUsd: 0,
+      });
+      continue;
+    }
+
+    const raw = fetched.value as
+      | { title: string | null; bodyText: string; via?: string }
+      | { title: string | null; bodyText: string; outcome: string; noteTr?: string };
+
+    // A scanned PDF is a real decision we cannot read. Every claim in a summary
+    // has to be traceable to a verbatim quote in the source; with no source text
+    // there is nothing to quote, so a summary here would be unverifiable by
+    // construction. The honest answer is the link and a note.
+    if ('outcome' in raw && raw.outcome === 'image_only') {
+      if (sourceId && !deps.dryRun) {
+        const doc = await upsertDocument(deps.db, {
+          sourceId,
+          sourceUrl: item.url,
+          fetchedFromUrl: item.url,
+          title: item.title,
+          officialRef: item.officialRef,
+          publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+          retrievedVia: 'structured/a',
+          // Stored so the same scan is not downloaded again tomorrow, and so the
+          // lawyer can still be told the decision exists.
+          bodyText: `[Taranmış görüntü — metin çıkarılamadı] ${item.title}`,
+        });
+        // Counted like any other stored document. Leaving it out made the run
+        // log say "0 new documents" on a pass that had just written one, which
+        // is the kind of small lie that makes an operator distrust the whole
+        // report.
+        if (!doc.alreadyKnown) result.documentsStored += 1;
+      }
+      result.outcomes.push({
+        item,
+        noteTr: 'PDF taranmış görüntü; özet üretilmedi, bağlantı verildi.',
+        summaries: 0, draftIds: [], costUsd: 0,
+      });
+      continue;
+    }
+
+    const bodyText = raw.bodyText;
+    const title = item.title || raw.title || '(başlıksız)';
+
+    /* ----------------------- already summarised? ---------------------- */
+
+    if (!deps.dryRun && sourceId) {
+      const existing = await findDocumentByUrl(deps.db, item.url);
+      if (existing) {
+        const cached = await findCachedSummaries(
+          deps.db, existing.id, PROMPT_VERSION, styles, ['entrepreneur', 'investor'],
+        );
+        if (cached.length > 0) {
+          for (const c of cached) await bumpUseCount(deps.db, c.id);
+          const draftIds = await fanOutToSubscribers(
+            deps, sourceId, existing.id,
+            cached.map((c) => ({ id: c.id, style: c.style, audience: c.audience })),
+          );
+          result.outcomes.push({
+            item, noteTr: 'Önbellekten geldi — model çağrılmadı.',
+            summaries: cached.length, draftIds, costUsd: 0,
+          });
+          continue;
+        }
+      }
+    }
+
+    /* ---------------------------- classify ---------------------------- */
+
+    let classification;
+    let classifyUsage;
+    try {
+      const out = await classifier.classify({
+        sourceNameTr: spec.nameTr,
+        title,
+        docType: null,
+        bodyText,
+      });
+      classification = out.classification;
+      classifyUsage = out.usage;
+    } catch (error) {
+      // One document must never take the pass down with it: the items after this
+      // one are regulations a client would otherwise never hear about.
+      deps.log({ event: 'classify_failed', source: spec.key, url: item.url, error: String(error) });
+      result.outcomes.push({
+        item, noteTr: 'Sınıflandırma başarısız — insan kontrolü gerekiyor',
+        summaries: 0, draftIds: [], costUsd: 0,
+      });
+      continue;
+    }
+
+    const classifyCost = estimateClassify(deps.classifyModel, classifyUsage);
+    result.totalCostUsd += classifyCost;
+
+    if (classification.audience === 'none' || classification.topics.length === 0) {
+      result.outcomes.push({
+        item, noteTr: 'Kimseyi ilgilendirmiyor — özetlenmedi',
+        summaries: 0, draftIds: [], costUsd: classifyCost,
+      });
+      continue;
+    }
+
+    /* ---------------------------- summarise --------------------------- */
+
+    const audiences =
+      classification.audience === 'both'
+        ? (['entrepreneur', 'investor'] as const)
+        : ([classification.audience] as ('entrepreneur' | 'investor')[]);
+
+    const produced: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[] = [];
+    const verified: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
+    let itemCost = classifyCost;
+
+    for (const audience of audiences) {
+      const summary = await summarise(anthropic, deps.summaryModel, {
+        documentTitle: title,
+        documentBodyText: bodyText,
+        sourceNameTr: spec.nameTr,
+        sourceUrl: item.url,
+        ...(item.officialRef ? { officialRef: item.officialRef } : {}),
+        audience,
+        styles,
+      });
+
+      if (summary.usage) itemCost += estimateSummary(deps.summaryModel, summary.usage);
+
+      if (!summary.ok) {
+        deps.log({
+          event: 'summary_rejected', source: spec.key, url: item.url, reason: summary.reason,
+        });
+        continue;
+      }
+      if (summary.output.notRelevant) continue;
+
+      for (const s of summary.output.summaries) {
+        produced.push({ style: s.style, audience, subjectTr: s.subjectTr, bodyTr: s.bodyTr });
+      }
+      for (const c of summary.verifiedCitations) {
+        verified.push({
+          quote: c.quote,
+          startOffset: c.startOffset ?? null,
+          endOffset: c.endOffset ?? null,
+        });
+      }
+    }
+
+    result.totalCostUsd += itemCost - classifyCost;
+
+    /* ----------------------------- persist ---------------------------- */
+
+    // The document is stored whether or not a summary survived.
+    //
+    // Storing only on success looked harmless and was not: an item we fetched
+    // and failed to summarise stayed absent from `documents`, so the next pass
+    // did not recognise it, fetched it again, failed again - an hourly download
+    // of the same document, for ever, against an institution we have promised to
+    // be light on. It also throws away work: the text is read and verified, and
+    // a later prompt version can summarise it without another request.
+    //
+    // Drafts are a different question and still gated on a surviving summary. A
+    // stored document nobody can summarise is a record; a draft with no summary
+    // would be an empty thing in a lawyer's inbox.
+    let draftIds: string[] = [];
+    if (!deps.dryRun && sourceId) {
+      const doc = await upsertDocument(deps.db, {
+        sourceId,
+        sourceUrl: item.url,
+        fetchedFromUrl: item.url,
+        title,
+        officialRef: item.officialRef,
+        publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+        retrievedVia: 'structured/a',
+        bodyText,
+      });
+      if (!doc.alreadyKnown) result.documentsStored += 1;
+
+      await upsertTags(deps.db, {
+        documentId: doc.id,
+        audience: classification.audience,
+        topics: classification.topics,
+        urgency: classification.urgency,
+        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
+        confidence: classification.confidence,
+        classifierVersion: deps.classifyModel,
+      });
+
+      const stored: StoredSummary[] = [];
+      for (const s of produced) {
+        const id = await persistSummary(deps.db, {
+          documentId: doc.id,
+          style: s.style,
+          audience: s.audience,
+          subjectTr: s.subjectTr,
+          bodyTr: s.bodyTr,
+          promptVersion: PROMPT_VERSION,
+          model: deps.summaryModel,
+          inputTokens: 0,
+          outputTokens: 0,
+          citations: verified,
+        });
+        stored.push({ id, style: s.style, audience: s.audience });
+      }
+
+      if (stored.length > 0) {
+        draftIds = await fanOutToSubscribers(deps, sourceId, doc.id, stored);
+      }
+    }
+
+    result.outcomes.push({
+      item,
+      noteTr:
+        produced.length > 0
+          ? 'Özetlendi'
+          : 'Özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi',
+      summaries: produced.length,
+      draftIds,
+      costUsd: itemCost,
+    });
+  }
+
+  await deps.db.execute(sql`
+    update crawl_runs
+       set finished_at = now(), outcome = 'success', plan_used = 'a',
+           documents_found = ${result.listed}, documents_new = ${result.documentsStored},
+           notes_tr = ${
+             `${spec.indexes.length} liste, ${result.indexesUnchanged} değişmemiş, ` +
+             `${result.listed} kalem, ${result.alreadyKnown} zaten kayıtlı, ` +
+             `${result.fetched} çekildi.`
+           }
+     where id = ${crawlRunId}::uuid
+  `);
+
+  return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * Cost. Kept local and deliberately approximate: it drives the run log
+ * and the budget alarm, not an invoice.
+ * ------------------------------------------------------------------ */
+
+function estimateClassify(
+  model: string,
+  usage: { inputTokens: number; outputTokens: number } | undefined,
+): number {
+  if (!usage) return 0;
+  const perMillionIn = model.includes('luna') ? 0.05 : 0.15;
+  const perMillionOut = model.includes('luna') ? 0.4 : 0.6;
+  return (usage.inputTokens * perMillionIn + usage.outputTokens * perMillionOut) / 1_000_000;
+}
+
+function estimateSummary(
+  model: string,
+  usage: { inputTokens: number; outputTokens: number },
+): number {
+  const perMillionIn = model.includes('haiku') ? 1 : 3;
+  const perMillionOut = model.includes('haiku') ? 5 : 15;
+  return (usage.inputTokens * perMillionIn + usage.outputTokens * perMillionOut) / 1_000_000;
+}

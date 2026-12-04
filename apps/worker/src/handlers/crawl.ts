@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Handler } from '../consumer.js';
 import { runMevzuat, runResmiGazete, type PipelineDeps } from '../pipeline.js';
+import { runAnnouncementSource, type AnnouncementResult } from '../announcements.js';
+import { ANNOUNCEMENT_SOURCES } from '../sources-registry.js';
 
 /**
  * One pass over one source.
@@ -88,6 +90,36 @@ const ADAPTERS: Record<string, Adapter> = {
       recorded: r.recorded,
     }),
   },
+
+  // Every institution that publishes an announcement list shares one pass, so
+  // they are generated from the registry rather than written out. The table
+  // above is for the two sources whose shape is genuinely their own; a third
+  // hand-written entry that differed only in a URL would be the copy this
+  // avoids.
+  ...Object.fromEntries(
+    ANNOUNCEMENT_SOURCES.map((spec) => [
+      spec.key,
+      {
+        run: (deps: PipelineDeps, _date: string, tier: 'in_window' | 'off_window') =>
+          runAnnouncementSource(deps, spec, {
+            // The probe asks one question: has anything appeared. The conditional
+            // index check usually answers it without reading a single document,
+            // and when the list has moved, one item is enough to prove it - the
+            // window learner widens the window and the next in-window pass takes
+            // the rest.
+            maxItems: tier === 'off_window' ? 1 : 3,
+          }),
+        describe: (r: AnnouncementResult) => ({
+          indexesUnchanged: r.indexesUnchanged,
+          listed: r.listed,
+          alreadyKnown: r.alreadyKnown,
+          fetched: r.fetched,
+          stored: r.documentsStored,
+          costUsd: Number(r.totalCostUsd.toFixed(4)),
+        }),
+      } as Adapter,
+    ]),
+  ),
 };
 
 export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler {

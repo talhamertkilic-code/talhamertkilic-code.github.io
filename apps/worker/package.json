@@ -9,7 +9,8 @@
     "dev": "node --use-system-ca --env-file=../../.env dist/main.js",
     "start": "node --use-system-ca dist/main.js",
     "run-once": "node --use-system-ca --env-file=../../.env dist/bin/run-once.js",
-    "probe:channels": "node --use-system-ca --env-file=../../.env dist/bin/probe-channels.js"
+    "probe:channels": "node --use-system-ca --env-file=../../.env dist/bin/probe-channels.js",
+    "run-announcements": "node --use-system-ca --env-file=../../.env dist/bin/run-announcements.js"
   },
   "dependencies": {
     "@mr/ai": "0.1.0",

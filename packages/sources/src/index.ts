@@ -2,3 +2,8 @@ export * from './resmi-gazete/parse-fihrist.js';
 export * from './resmi-gazete/extract-item.js';
 export * from './resmi-gazete/extract-pdf.js';
 export * from './mevzuat/parse-guncellenenler.js';
+export * from './announcement.js';
+export * from './extract-article.js';
+export * from './kvkk/parse-kararlar.js';
+export * from './sgk/parse-duyurular.js';
+export * from './spk/parse-bultenler.js';

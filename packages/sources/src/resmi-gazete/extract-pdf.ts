@@ -121,13 +121,30 @@ export async function extractPdf(bytes: Uint8Array): Promise<PdfExtraction> {
       };
     }
 
+    // Opened cleanly, gave us its header, and still has almost no text in it.
+    //
+    // This is also a rasterised body - the mask count simply did not fire, which
+    // happens when the scan is drawn as an inline image rather than a mask.
+    // Measured on the Gazette's copy of KVKK decision 2026/1491
+    // (20260813-3.pdf): sixty-three characters, the masthead and the words
+    // "KURUL KARARI", and no masks counted.
+    //
+    // Calling that `unreadable` is what made a healthy source look broken. The
+    // pipeline maps `unreadable` to an empty parse, an empty parse counts
+    // towards the circuit breaker, and enough scanned decisions in a row would
+    // have frozen resmigazete.gov.tr for a day - over documents the institution
+    // published exactly as it meant to. `unreadable` now means what its own
+    // comment says: a PDF we could not open at all.
     if (bodyText.length < MIN_BODY_CHARS) {
       return {
-        outcome: 'unreadable',
+        outcome: 'image_only',
         bodyText,
         ...header,
         pageCount: doc.numPages,
-        noteTr: `PDF'ten yalnızca ${bodyText.length} karakter çıktı; içerik eksik görünüyor.`,
+        noteTr:
+          `PDF açıldı ama gövdeden yalnızca ${bodyText.length} karakter çıktı; ` +
+          'metin katmanı yok, taranmış görüntü olarak yayımlanmış. Belge ' +
+          'kaydedildi ve kaynağa bağlantı verildi, özet üretilmedi.',
       };
     }
 

@@ -224,3 +224,27 @@ export async function findDocumentByText(
   );
   return rows[0] ? { id: rows[0].id } : null;
 }
+
+/**
+ * Has this exact URL already been stored?
+ *
+ * The Gazette pass recognises a repeat by hashing the body, which means it has
+ * to download the document first. That is right for a gazette: one issue is read
+ * once, and the hash also catches the same instrument republished at a different
+ * address.
+ *
+ * An announcement list is the opposite case. The same ten items sit on it for a
+ * week, so hashing-after-fetching would re-download all ten every hour - forty
+ * unnecessary requests a day per source, against institutions we have promised
+ * to be light on. Asking the database first costs nothing and makes a repeat
+ * poll of an unchanged list produce no outbound requests at all.
+ */
+export async function findDocumentByUrl(
+  db: Database,
+  sourceUrl: string,
+): Promise<{ id: string } | null> {
+  const rows = await db.execute<{ id: string }>(
+    sql`select id from documents where source_url = ${sourceUrl} limit 1`,
+  );
+  return rows[0] ? { id: rows[0].id } : null;
+}

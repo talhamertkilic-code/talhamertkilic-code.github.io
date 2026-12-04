@@ -261,7 +261,12 @@ describe('the kill switch wins races', () => {
   });
 
   it('does not retry a source with no adapter', async () => {
-    const { db } = fakeDb({ key: 'spk' });
+    // `masak` is in the catalogue and has no adapter: measured 2026-09-11, the
+    // site sends an application shell and its list arrives by script, so it
+    // waits for the browser channel. Picking a key that genuinely has none
+    // matters - this test used to name `spk`, and the day SPK got an adapter the
+    // test started timing out against a real pass instead of asserting anything.
+    const { db } = fakeDb({ key: 'masak' });
     const result = await createCrawlHandler(deps(db), fallback)(
       message({ sourceId: SOURCE_ID, tier: 'in_window' }),
     );

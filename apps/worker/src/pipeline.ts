@@ -66,7 +66,7 @@ const MEVZUAT_HOME = 'https://www.mevzuat.gov.tr/';
  * different output. Part of the summary cache key, so a prompt change produces
  * new summaries instead of silently mixing two generations of wording.
  */
-const PROMPT_VERSION = 'v1';
+export const PROMPT_VERSION = 'v1';
 
 export interface PipelineDeps {
   db: Database;
@@ -267,7 +267,7 @@ export function chooseSummary(
  * path, because those are the two places that would otherwise drift apart, and
  * the way they would drift is one of them quietly serving one firm.
  */
-async function fanOutToSubscribers(
+export async function fanOutToSubscribers(
   deps: PipelineDeps,
   sourceId: string,
   documentId: string,
@@ -564,7 +564,7 @@ async function runFetch<T>(
  * changed would spend a round trip to be told something we are not going to act
  * on either way.
  */
-async function politeFetch<T>(
+export async function politeFetch<T>(
   deps: PipelineDeps,
   url: string,
   sourceId: string | null,
@@ -587,7 +587,7 @@ async function politeFetch<T>(
  * The caller must handle `unchanged`, and that is the point: it is the common
  * case, it is nearly free, and everything after it can be skipped.
  */
-async function politeFetchIndex<T>(
+export async function politeFetchIndex<T>(
   deps: PipelineDeps,
   url: string,
   sourceId: string | null,
