@@ -123,6 +123,26 @@ Aktif olmayan dört kaynak ve nedeni:
 | 3.3 | `TOKEN_ENCRYPTION_KEY` yedeklenmiş olmalı | Kaybolursa kayıtlı bütün Gmail token'ları çözülemez |
 | 3.4 | Worker konteyneri: SSH kapalı, değişmez imaj | KVKK programı §1.1 |
 | 3.5 | Yedekten geri dönüş **test edilmiş** olmalı | Test edilmemiş yedek yedek değildir |
+| 3.6 | Worker ve API'yi **uyumayan** bir sunucuya taşı | Ölçüldü, aşağıda |
+
+### Bu PC neden sunucu değil — ölçüm (2026-09-21)
+
+Gece boyunca worker ve API açıktı; makine uyudu. Kayıttaki iz üç uyanış
+gösteriyor — 00:59, 05:59, 10:31 — ve aralarında **hiçbir satır yok**
+(00:00–06:00 zaten sessiz saat, ama 06:00–10:30 arası kurumların yayın
+penceresidir). Her uyanış aynı biçimde başlıyor: bütün kuyruklarda aynı anda
+`read_failed`, Telegram yoklamasında `fetch failed`, sonra havuz yeniden
+bağlanıyor ve iş normale dönüyor.
+
+Süreç ölmüyor, yani **nöbetçi de bir şey görmüyor**; kaybedilen şey pencere.
+Uyanışta 11 saatlik zamanlama mesajları `crawl_skipped · reason: stale` ile
+atılıyor (doğru davranış: 11 saat önceki karara göre tarama yapılmaz), ama o
+pencerede yayımlananlar ancak bir sonraki geçişte görülüyor. 2026-09-19'daki
+~10 saatlik kesinti de aynı sebepti.
+
+Sonuç: `HEALTHCHECK_PING_URL` (ölü adam düğmesi) tek başına yetmez — süreç
+canlı görünürken de pencere kaçıyor. Gereken, uyumayan bir sunucu ve arıza
+durumunda devreye giren ikincisi.
 
 ---
 

@@ -26,10 +26,25 @@ interface DatabaseFields {
   routine?: string;
 }
 
+/**
+ * A code is the one field of a driver error that is safe by construction: it
+ * names the *kind* of failure and can hold no value from the row.
+ *
+ * Both shapes are accepted, and they are the two that matter on a bad night.
+ * The database's own SQLSTATE is five characters (`23505`); the driver's codes
+ * for losing the connection are words (`CONNECTION_ENDED`, `ECONNRESET`,
+ * `CONNECT_TIMEOUT`). Measured 2026-09-21: the host slept, every queue failed
+ * at once, and each line read `Error: Failed query: select msg_id ...` - which
+ * is what a permission error and a syntax error also read. A log that cannot
+ * tell "the database went away" from "the query is wrong" is the log you have
+ * when you most need the difference.
+ */
+const CODE = /^[0-9A-Z][0-9A-Z_]{3,31}$/;
+
 function databaseFields(value: unknown): DatabaseFields | null {
   if (typeof value !== 'object' || value === null) return null;
   const candidate = value as DatabaseFields;
-  return typeof candidate.code === 'string' && /^[0-9A-Z]{5}$/.test(candidate.code) ? candidate : null;
+  return typeof candidate.code === 'string' && CODE.test(candidate.code) ? candidate : null;
 }
 
 /** An address is personal data wherever it appears, and a long opaque run is usually a credential. */

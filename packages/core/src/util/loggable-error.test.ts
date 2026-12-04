@@ -25,6 +25,20 @@ describe('what a log line may say about a failure', () => {
     expect(line).not.toContain('muvekkil@ornek.com');
   });
 
+  it('names the failure when the connection is the thing that failed', () => {
+    // The shape postgres.js produces when the host sleeps and wakes: drizzle's
+    // wrapper says only which statement was in flight, and the cause carries
+    // the one word worth logging.
+    const lost = Object.assign(new Error('write CONNECTION_ENDED'), { code: 'CONNECTION_ENDED' });
+    const wrapped = Object.assign(new Error('Failed query: select msg_id, read_ct, enqueued_at, message'), {
+      cause: lost,
+    });
+    expect(loggableError(wrapped)).toBe('db CONNECTION_ENDED');
+    expect(loggableError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))).toBe(
+      'db ECONNRESET',
+    );
+  });
+
   it('keeps an ordinary failure readable, without the address or the token in it', () => {
     expect(loggableError(new Error('SMTP refused ali@ornek.com'))).toBe('Error: SMTP refused <adres>');
     expect(loggableError(new Error('GET /takvim/ics/Zx9AbCdEfGhIjKlMnOpQrStUvWx failed'))).toContain('<gizli>');
