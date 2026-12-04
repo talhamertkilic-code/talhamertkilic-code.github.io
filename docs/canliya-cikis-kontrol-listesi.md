@@ -753,6 +753,40 @@ yapılandırması onu dışlıyor, uygulama kendi kendini denetliyor ama kimse
 (türetilmiş durumu efektle kopyalayan kalıp kaldırıldı), biri gerekçesiyle
 işaretlendi. Kök komut artık ikisini birden çalıştırıyor.
 
+**Anahtar kelime ölçümü (2026-09-20).** Sayfanın *görünen metni* sayıldı:
+"Resmî Gazete" 21 kez geçiyordu, **"mevzuat takip/takibi" sıfır**, "hukuk
+bürosu" sıfır, "içtihat" sıfır. Metin ürünün kendi diliyle yazılmıştı, alıcının
+arama kutusuna yazdığı dille değil. Düzeltildi:
+- Başlık artık kategoriyi taşıyor: "Mevzudar — Mevzuat Takip ve Resmî Gazete
+  İzleme Platformu".
+- Kaynaklar bölümü, altındaki listenin kanıtı olduğu yerde, bir kez o
+  kelimelerle ne olduğunu söylüyor (üç dilde).
+- İnsanların birebir yazdığı iki soru SSS'ye eklendi — "Mevzuat takip programı
+  nedir?" ve "Resmî Gazete nasıl takip edilir?" — ki FAQPage şeması sorularını
+  oradan alıyor. İlk cevap ne *olmadığımızı* da söylüyor: aranan bir arşiv değil.
+- `llms.txt`: ürünün ne yaptığı, ne yapmadığı (kırmızı çizgiler) ve ne
+  tuttuğu, düz metin olarak. Sayfayla aynı değerlerden üretiliyor.
+Ölçüm tekrarlandı: "mevzuat takip" 0 → 3, "mevzuat takibi" 0 → 1, şemadaki soru
+14 → 16.
+
+**Rakip manzarası (arama ile ölçüldü).** Pazarı iki grup tutuyor: arşiv/içtihat
+bankaları (Kazancı, Lebib Yalkın, Sinerji, MevzuatTR, Dijital Mevzuat) ve dava
+takip otomasyonları. Bizim kategorimize en yakın olan Regulfy (RG, SPK, BDDK,
+GİB değişikliklerini sektöre göre skorlayan uyum platformu). Yapay zekânın
+"mevzuat takip programı öner" sorusuna verdiği cevaplar, bu firmaları sayan
+karşılaştırma yazılarından (avukatburada, adlikolay, ovekhukuk gibi) besleniyor.
+
+**Yapay zekâ bizi önerir mi? Bugün hayır — ve sebebi işaretleme değil.**
+`mevzudar.com` aramada hiç çıkmıyor: alan adı yayında değil, hiçbir yerde
+adımız geçmiyor. Yapısal veri ve llms.txt bizi *alıntılanabilir* yapar,
+*bilinir* yapmaz. Sıra şu: (1) alan adını yayına al, (2) Search Console ve Bing
+Webmaster doğrulaması, (3) o karşılaştırma yazılarına gerçek bilgiyle gir,
+(4) LinkedIn/Instagram'da marka adıyla düzenli varlık, (5) insanların sorduğu
+soruyu gerçekten cevaplayan bir-iki rehber sayfa ("mevzuat takibi nasıl
+yapılır", "Resmî Gazete'yi takip etmenin yolları"), (6) ilk müşteri referansı.
+Anahtar kelime doldurmak yapılmaz — GEO araştırması bunun görünürlüğü
+**düşürdüğünü** ölçmüş.
+
 **Sonraki adımlar (yayına alınca):** Google Rich Results Test ve Search Console
 doğrulaması; canlı adreste `site:mevzudar.com` ile dizinlenme kontrolü.
 
