@@ -68,7 +68,16 @@ export async function getOperations(
   const given = /^Bearer (.+)$/i.exec((authorization ?? '').trim())?.[1];
   if (!given || !tokenMatches(given, deps.token)) {
     deps.log?.({ level: 'warn', event: 'operations_denied' });
-    return json(401, { error: 'Yetkisiz.' });
+    // The hint leaks nothing - it is true of every deployment - and it is the
+    // cause nine times in ten: the process reads OPS_TOKEN once, at startup, so
+    // a key changed in .env afterwards is a key this process has never seen.
+    // Without it the answer is "no" with nowhere to go, which cost an evening.
+    return json(401, {
+      error: 'Yetkisiz.',
+      ipucuTr:
+        'Anahtar eşleşmedi. API, OPS_TOKEN değerini yalnızca açılışta okur: ' +
+        '.env dosyasını değiştirdiyseniz API sürecini yeniden başlatın.',
+    });
   }
 
   const snapshot = await operationsSnapshot(deps.db);

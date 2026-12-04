@@ -56,7 +56,10 @@ export function OperationsBoard() {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       });
-      if (response.status === 401) throw new Error('Anahtar kabul edilmedi.');
+      if (response.status === 401) {
+        const body = (await response.json().catch(() => ({}))) as { ipucuTr?: string };
+        throw new Error(body.ipucuTr ?? 'Anahtar kabul edilmedi.');
+      }
       if (!response.ok) throw new Error(`Sunucu ${response.status} döndü.`);
       setSnapshot((await response.json()) as OperationsSnapshot);
       setNow(new Date());
@@ -74,6 +77,24 @@ export function OperationsBoard() {
     const timer = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
+
+  /**
+   * Back to the form.
+   *
+   * A key that stopped working used to leave the page showing an error with no
+   * way to type another one, because the form only appears when there is no key
+   * at all. Clearing it is the whole fix and it belongs next to the error.
+   */
+  function forget() {
+    setToken('');
+    setSnapshot(null);
+    setError(null);
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Nothing to clear if storage was never available.
+    }
+  }
 
   function remember(nextToken: string, nextApi: string) {
     setToken(nextToken);
@@ -105,9 +126,17 @@ export function OperationsBoard() {
       </header>
 
       {error && (
-        <p className="mt-6 rounded-card border border-seal-500/40 bg-seal-900/20 p-4 text-[14px] text-text-on-ink">
-          {error} API adresi: <span className="cite">{apiBase || '—'}</span>
-        </p>
+        <div className="mt-6 rounded-card border border-seal-500/40 bg-seal-900/20 p-4">
+          <p className="text-[14px] leading-[1.6] text-text-on-ink">{error}</p>
+          <p className="cite mt-2 text-text-on-ink-muted">API adresi: {apiBase || '—'}</p>
+          <button
+            type="button"
+            onClick={forget}
+            className="mt-3 rounded-full border border-white/20 px-4 py-2 text-[13px] text-text-on-ink transition-colors duration-300 hover:bg-white/[0.06]"
+          >
+            Anahtarı ve adresi yeniden gir
+          </button>
+        </div>
       )}
 
       {snapshot && (
