@@ -134,7 +134,7 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | 6.1a | `NOTIFY_FROM_ADDRESS` kuruldu ve o kutudan gerçek bir test maili gönderildi |
 | 6.2 | Ret (unsubscribe) linki uçtan uca test edilmiş |
 | 6.3 | Her iletide gönderen kimliği görünüyor |
-| 6.4 | Kiracı izolasyonu üretim verisiyle bir kez daha doğrulanmış |
+| 6.4 | Kiracı izolasyonu üretim verisiyle bir kez daha doğrulanmış — `npx vitest run packages/db/src/red-lines.live.test.ts` üretim `DATABASE_URL`'i ile |
 | 6.5 | Kaynakların öğrenilmiş yayın pencereleri en az 2 hafta veri toplamış |
 | 6.6 | `CONTACT_EMAIL` ve `CONTACT_INSTAGRAM_URL` **izleniyor** — Partner talebi buradan geliyor |
 | 6.7 | Partner talebi uçtan uca denenmiş: talep → operatör alarmı → geri dönüş |

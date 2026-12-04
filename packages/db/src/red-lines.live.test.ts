@@ -1,0 +1,459 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+import { recipientListDigest } from '@mr/core';
+import { afterAll, describe, expect, it } from 'vitest';
+
+/**
+ * The red lines, tried against the database rather than read out of it.
+ *
+ * `rls.test.ts` and `delivery-guards.test.ts` assert on the text of the
+ * migrations, and they earn their place: they fail on the diff that deletes a
+ * policy or widens a grant, which is the cheapest moment to catch it. But text
+ * is not behaviour. A trigger disabled with ALTER TABLE passes them. A migration
+ * that was never applied to this database passes them. A function replaced later
+ * by one that still matches the pattern passes them. CLAUDE.md says as much:
+ * the tests read the migration, the audit reads the database - and the audit
+ * checks posture, not behaviour. Nothing checked behaviour.
+ *
+ * So these tests do the forbidden things and require the database to stop them.
+ * Every one runs inside a transaction that is rolled back, so the suite writes
+ * nothing that survives it.
+ *
+ * They need a database. Without one the suite skips rather than failing, and
+ * says so in its name, because a machine with no Postgres should still be able
+ * to run `npm test`. `npm run db:audit` remains the check that runs against
+ * production.
+ */
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** Reads only the two connection strings, and only for reading. */
+function databaseUrl(): string | undefined {
+  if (process.env['DATABASE_URL']) return process.env['DATABASE_URL'];
+  try {
+    const line = readFileSync(join(repoRoot, '.env'), 'utf8')
+      .split(/\r?\n/)
+      .find((l) => l.startsWith('DATABASE_URL='));
+    return line?.slice('DATABASE_URL='.length).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const url = databaseUrl();
+const sql = url ? postgres(url, { max: 1, onnotice: () => {} }) : null;
+
+afterAll(async () => {
+  await sql?.end({ timeout: 5 });
+});
+
+/**
+ * The production digest, not a copy of it.
+ *
+ * The trigger recomputes this in SQL; importing the TypeScript one here means a
+ * drift between the two definitions of "the approved list" fails a test rather
+ * than silently refusing every send.
+ */
+const listDigest = recipientListDigest;
+
+/** Marks the rollback deliberate, so a real failure is never mistaken for one. */
+class Rollback extends Error {}
+
+/** The transaction handle postgres.js hands to `begin` and `savepoint`. */
+type Tx = postgres.TransactionSql<Record<string, unknown>>;
+
+/**
+ * Runs the body in a transaction and always rolls it back.
+ *
+ * The suite therefore leaves the database exactly as it found it, which is what
+ * makes it safe to point at the same database everything else uses.
+ */
+async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
+  if (!sql) return;
+  try {
+    await sql.begin(async (tx) => {
+      await body(tx as Tx);
+      throw new Rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error;
+  }
+}
+
+/**
+ * One firm, ready to trade: DPA accepted and a subscription to `planKey`.
+ *
+ * Fixtures are built on the owner connection, which carries BYPASSRLS - the
+ * property assertRlsIsEnforced exists to keep out of the API. That is what makes
+ * it usable for setup: policies are off, so two firms' rows can be laid down in
+ * one transaction. Every assertion about a policy therefore has to become
+ * mr_app first, and the ones about triggers and constraints do not, because
+ * those apply to everybody.
+ *
+ * The DPA is set directly rather than through app.accept_dpa, which wants a
+ * user; what is under test here is not that path.
+ */
+async function firm(tx: Tx, slug: string, planKey: string): Promise<string> {
+  const [org] = await tx`
+    insert into organizations (name, slug, dpa_accepted_at)
+    values (${`${slug} Hukuk`}, ${slug}, now())
+    returning id
+  `;
+  const orgId = String(org?.['id']);
+  await tx`
+    insert into subscriptions (org_id, plan_id)
+    select ${orgId}::uuid, id from plans where key = ${planKey}
+  `;
+  return orgId;
+}
+
+async function recipient(tx: Tx, orgId: string, email: string): Promise<string> {
+  const [row] = await tx`
+    insert into recipients (org_id, email, segments, consent_source, unsubscribe_token)
+    values (${orgId}::uuid, ${email}, array['entrepreneur'], 'web_form', ${`tok-${email}`})
+    returning id
+  `;
+  return String(row?.['id']);
+}
+
+/**
+ * A document, a summary of it, and a draft of that summary for one firm.
+ *
+ * An approved draft has to name who approved it and when:
+ * `drafts_approval_is_attributable` refuses the status without the attribution,
+ * which is the point of the status.
+ */
+async function draft(tx: Tx, orgId: string, status: string): Promise<string> {
+  const [source] = await tx`select id from sources limit 1`;
+  const [doc] = await tx`
+    insert into documents (source_id, source_url, title, retrieved_via, content_hash)
+    values (${String(source?.['id'])}::uuid, 'https://example.test/probe', 'Deneme',
+            'structured', ${orgId.replace(/-/g, '').padEnd(64, '0').slice(0, 64)})
+    returning id
+  `;
+  const [summary] = await tx`
+    insert into summaries (document_id, style, audience, prompt_version, model)
+    values (${String(doc?.['id'])}::uuid, 'flash', 'entrepreneur', 'v1', 'test')
+    returning id
+  `;
+  const approver = status === 'approved' ? await lawyer(tx, orgId) : null;
+  const [row] = await tx`
+    insert into drafts (org_id, document_id, summary_id, status,
+                        approved_by_user_id, approved_at)
+    values (${orgId}::uuid, ${String(doc?.['id'])}::uuid, ${String(summary?.['id'])}::uuid,
+            ${status}::draft_status, ${approver}::uuid,
+            ${approver === null ? null : new Date()})
+    returning id
+  `;
+  return String(row?.['id']);
+}
+
+/** Somebody at the firm who can approve. */
+async function lawyer(tx: Tx, orgId: string): Promise<string> {
+  const [user] = await tx`
+    insert into users (id, auth_subject, email)
+    values (gen_random_uuid(), ${`probe-${orgId}`}, ${`avukat-${orgId}@probe.test`})
+    returning id
+  `;
+  const userId = String(user?.['id']);
+  await tx`insert into memberships (org_id, user_id) values (${orgId}::uuid, ${userId}::uuid)`;
+  return userId;
+}
+
+/** Becomes the application role, as the API does, for one firm. */
+async function asApp(tx: Tx, orgId: string): Promise<void> {
+  await tx`set local role mr_app`;
+  await tx`select set_config('app.current_org_id', ${orgId}, true)`;
+}
+
+/**
+ * Tries something the database should refuse, and returns how it said no.
+ *
+ * Each attempt gets its own savepoint. Without one the first refusal leaves the
+ * transaction aborted, and every later statement fails with "current transaction
+ * is aborted" - which looks like a second guard working and is nothing of the
+ * kind.
+ */
+async function rejects(tx: Tx, body: (sp: Tx) => Promise<unknown>): Promise<string> {
+  try {
+    await tx.savepoint(async (sp) => {
+      await body(sp as Tx);
+    });
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+  throw new Error('the database allowed it');
+}
+
+describe.skipIf(!sql)('red lines, tried against the database itself', () => {
+  /**
+   * The one that actually happened. DATABASE_URL_APP was empty, createDatabase
+   * fell back to the owner connection, the owner carries BYPASSRLS, and every
+   * policy in the schema silently stopped applying - one firm could export
+   * another's client list. assertRlsIsEnforced was written over that hole; this
+   * is the other half, checking that the policies underneath it do their job.
+   */
+  it('does not let one firm read another firm\'s clients', async () => {
+    await inRolledBackTx(async (tx) => {
+      const a = await firm(tx, 'probe-a', 'buro');
+      const b = await firm(tx, 'probe-b', 'buro');
+      await recipient(tx, a, 'a@probe.test');
+      await recipient(tx, b, 'b@probe.test');
+
+      await asApp(tx, a);
+      const visible = await tx`select email from recipients`;
+
+      expect(visible.map((r) => r['email'])).toEqual(['a@probe.test']);
+    });
+  });
+
+  /** An unset tenant is not "every tenant"; it is none of them. */
+  it('shows nothing at all when no tenant context is set', async () => {
+    await inRolledBackTx(async (tx) => {
+      const a = await firm(tx, 'probe-a', 'buro');
+      await recipient(tx, a, 'a@probe.test');
+
+      await tx`set local role mr_app`;
+      const visible = await tx`select count(*)::int as n from recipients`;
+
+      expect(visible[0]?.['n']).toBe(0);
+    });
+  });
+
+  /** Red line #2: approval covers the text. */
+  it('refuses to queue a delivery for a draft nobody approved', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'a@probe.test');
+      const unapproved = await draft(tx, org, 'pending_review');
+
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${org}::uuid, ${unapproved}::uuid, ${to}::uuid)
+        `,
+      );
+
+      expect(message).toContain('red line #2');
+    });
+  });
+
+  /**
+   * Red line #2 again, and the half that is easy to forget: approval covers the
+   * recipient list as well as the text. An approved draft going to somebody the
+   * lawyer never saw on the list is the same violation wearing a valid status.
+   */
+  it('refuses a recipient the approval did not cover', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const approved = await draft(tx, org, 'approved');
+      const onTheList = await recipient(tx, org, 'listed@probe.test');
+      const notOnIt = await recipient(tx, org, 'unlisted@probe.test');
+      await tx`
+        insert into draft_recipients (org_id, draft_id, recipient_id)
+        values (${org}::uuid, ${approved}::uuid, ${onTheList}::uuid)
+      `;
+
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${org}::uuid, ${approved}::uuid, ${notOnIt}::uuid)
+        `,
+      );
+
+      expect(message).toContain('not on the approved list');
+    });
+  });
+
+  /**
+   * The case the pinned digest was invented for. Approve a list, then add
+   * somebody to it: the approval no longer covers what would be sent, however
+   * legitimately the client was added.
+   */
+  it('refuses everything once the list has changed since approval', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const approved = await draft(tx, org, 'approved');
+      const first = await recipient(tx, org, 'first@probe.test');
+      await tx`
+        insert into draft_recipients (org_id, draft_id, recipient_id)
+        values (${org}::uuid, ${approved}::uuid, ${first}::uuid)
+      `;
+      await tx`
+        update drafts set approved_recipient_digest = ${listDigest([first])},
+                          approved_recipient_count = 1
+         where id = ${approved}::uuid
+      `;
+
+      // Added after the lawyer looked at it.
+      const late = await recipient(tx, org, 'late@probe.test');
+      await tx`
+        insert into draft_recipients (org_id, draft_id, recipient_id)
+        values (${org}::uuid, ${approved}::uuid, ${late}::uuid)
+      `;
+
+      // Not even to the client who *was* approved: the list is the unit.
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${org}::uuid, ${approved}::uuid, ${first}::uuid)
+        `,
+      );
+
+      expect(message).toContain('changed after approval');
+    });
+  });
+
+  /** And the ordinary path still works, or the guard is just an outage. */
+  it('allows the recipients the approval did cover', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const approved = await draft(tx, org, 'approved');
+      const to = await recipient(tx, org, 'listed@probe.test');
+      await tx`
+        insert into draft_recipients (org_id, draft_id, recipient_id)
+        values (${org}::uuid, ${approved}::uuid, ${to}::uuid)
+      `;
+      await tx`
+        update drafts set approved_recipient_digest = ${listDigest([to])},
+                          approved_recipient_count = 1
+         where id = ${approved}::uuid
+      `;
+
+      await expect(
+        tx`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${org}::uuid, ${approved}::uuid, ${to}::uuid)
+        `,
+      ).resolves.toBeTruthy();
+    });
+  });
+
+  /** Nothing crosses firms, even under the owner connection the worker uses. */
+  it('refuses a delivery item that mixes two firms', async () => {
+    await inRolledBackTx(async (tx) => {
+      const a = await firm(tx, 'probe-a', 'buro');
+      const b = await firm(tx, 'probe-b', 'buro');
+      const theirs = await recipient(tx, b, 'b@probe.test');
+      const ours = await draft(tx, a, 'approved');
+
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${a}::uuid, ${ours}::uuid, ${theirs}::uuid)
+        `,
+      );
+
+      expect(message).toContain('different firms');
+    });
+  });
+
+  /**
+   * Red line #9. pgmq archives rather than deletes, so an email address written
+   * to a queue outlives the recipients row it came from and survives both the
+   * retention policy and an erasure request.
+   */
+  it('refuses a queue payload carrying an email address', async () => {
+    await inRolledBackTx(async (tx) => {
+      const message = await rejects(tx, (sp) =>
+        sp`select app.enqueue('notify', jsonb_build_object('to', 'muvekkil@example.com'))`,
+      );
+
+      expect(message.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('still accepts a payload that carries only identifiers', async () => {
+    await inRolledBackTx(async (tx) => {
+      const sent = await tx`
+        select app.enqueue('notify', jsonb_build_object('job', 'silence-check')) as id
+      `;
+      expect(Number(sent[0]?.['id'])).toBeGreaterThan(0);
+    });
+  });
+
+  /**
+   * The package gate. One key carries the whole line - Solo is the full product
+   * minus sending to the firm's own clients - and app.org_has_entitlement is its
+   * only authority, so it has to be the thing that actually refuses.
+   */
+  it('keeps a Solo firm from holding a client list at all', async () => {
+    await inRolledBackTx(async (tx) => {
+      const solo = await firm(tx, 'probe-solo', 'solo');
+
+      const [gate] = await tx`
+        select app.org_has_entitlement(${solo}::uuid, 'client_delivery.enabled') as ok
+      `;
+      expect(gate?.['ok']).toBe(false);
+
+      // As the application role, because this gate is a policy rather than a
+      // trigger. The distinction is the design: the worker's owner connection
+      // is outside it, which is why CLAUDE.md requires the worker to carry an
+      // explicit org_id condition as well as a tenant context.
+      await asApp(tx, solo);
+      const message = await rejects(tx, (sp) => recipient(sp, solo, 'client@probe.test'));
+      expect(message.length).toBeGreaterThan(0);
+    });
+  });
+
+  it('lets a Büro firm hold one', async () => {
+    await inRolledBackTx(async (tx) => {
+      const buro = await firm(tx, 'probe-buro', 'buro');
+
+      const [gate] = await tx`
+        select app.org_has_entitlement(${buro}::uuid, 'client_delivery.enabled') as ok
+      `;
+      expect(gate?.['ok']).toBe(true);
+
+      await asApp(tx, buro);
+      await expect(recipient(tx, buro, 'client@probe.test')).resolves.toBeTruthy();
+    });
+  });
+
+  /**
+   * KVKK m.12/2: the firm is the controller and we are the processor, and there
+   * is no client data without a written contract between them. The guard fires
+   * on the first client rather than at signup, which is the moment it is about.
+   */
+  it('refuses client data from a firm that has not signed the DPA', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [org] = await tx`
+        insert into organizations (name, slug) values ('Imzasiz Hukuk', 'probe-nodpa')
+        returning id
+      `;
+      const orgId = String(org?.['id']);
+      await tx`
+        insert into subscriptions (org_id, plan_id)
+        select ${orgId}::uuid, id from plans where key = 'buro'
+      `;
+
+      const message = await rejects(tx, (sp) => recipient(sp, orgId, 'client@probe.test'));
+      expect(message).toMatch(/DPA|sözleşme/i);
+    });
+  });
+
+  /** The audit log is evidence. Evidence the application can rewrite is not. */
+  it('does not let the application rewrite or delete the audit log', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      await tx`
+        insert into audit_log (org_id, action, subject_type)
+        values (${org}::uuid, 'recipient.created', 'recipient')
+      `;
+
+      await asApp(tx, org);
+      expect(
+        await rejects(tx, (sp) => sp`update audit_log set action = 'recipient.deleted'`),
+      ).toMatch(/permission|denied|izin/i);
+      expect(await rejects(tx, (sp) => sp`delete from audit_log`)).toMatch(
+        /permission|denied|izin/i,
+      );
+    });
+  });
+});

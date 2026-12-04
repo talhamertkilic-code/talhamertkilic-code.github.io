@@ -510,10 +510,21 @@ ve **önce yapılması için gerekçe var**: §4.5(a) bugün canlıda duran bir 
   işlenemeyen 23 iş kuyruğa atması demekti — günde ~6.600 başarısız iş ve o
   kadar alarm. Bir adaptör yazıldığında o commit'in son satırı
   `status = 'active'` olur.
-- **Tetikleyici testlerinin bir kısmı hâlâ statik.** `delivery-guards.test.ts`
-  SQL metnini okur; canlı davranış ayrıca doğrulandı ama bu doğrulama henüz
-  CI'da koşan bir test değil, elle çalıştırılan bir betik.
+- ~~**Tetikleyici testlerinin bir kısmı hâlâ statik.**~~ **Kapatıldı 2026-09-10:**
+  `packages/db/src/red-lines.live.test.ts` yasak işlemleri gerçekten deniyor ve
+  veritabanının reddetmesini şart koşuyor. Her test geri alınan bir transaction
+  içinde koşar, veritabanına hiçbir şey bırakmaz; `DATABASE_URL` yoksa süit
+  atlanır.
+
+  İlk koşuşta **gerçek bir açık buldu**: kırmızı çizgi #2 onayın alıcı listesini
+  de kapsadığını söylüyor, `drafts.approved_recipient_digest` tam bunun için
+  yazılıyordu ve **hiçbir yerde okunmuyordu**. Statik test bunu onaylamıştı —
+  çünkü metin olarak, karşılaştırılmayan bir özet ile zorunlu kılınan bir özet
+  ayırt edilemez. `app.assert_delivery_is_permitted` artık hem alıcının onaylı
+  listede olmasını hem de listenin onaydan beri değişmemiş olmasını arıyor
+  (migration `20260910180000`).
 - **Microsoft Graph adaptörü yazılmadı.** `EmailSender` arayüzü hazır; Gmail
   çalışıyor.
-- **`SUPABASE_JWT_SECRET` boş.** Doldurulana kadar `/oauth/google/*` uçları 501
-  döner — Solo paketi bundan etkilenmez.
+- **Kimlik doğrulama `SUPABASE_PROJECT_REF` ile çalışır** (ES256/JWKS; gizli
+  anahtar gerekmez). `SUPABASE_JWT_SECRET` yalnızca asimetrik anahtara geçmemiş
+  projeler için duruyor. İkisi de boşsa bütün ürün uçları 501 döner.

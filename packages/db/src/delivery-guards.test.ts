@@ -67,9 +67,21 @@ describe('red line #2: no email without a lawyer approving it', () => {
     expect(fn).toContain('v_recipient_org IS DISTINCT FROM NEW.org_id');
   });
 
+  /**
+   * This assertion used to stop at the column, and that is how the hole lasted:
+   * a pinned value nobody compares is, in migration text, indistinguishable from
+   * an enforced one. The column existed, the constraint looked right, the test
+   * passed, and nothing read the digest. Found by trying the insert against a
+   * real database (red-lines.live.test.ts).
+   */
   it('pins the approved recipient list, so approval covers who as well as what', () => {
     expect(migration).toMatch(/ADD COLUMN approved_recipient_digest text/i);
     expect(migration).toMatch(/drafts_recipient_digest_is_sha256/i);
+
+    // And the gate actually reads it.
+    const fn = liveDefinitionOf('app.assert_delivery_is_permitted');
+    expect(fn).toContain('draft_recipients');
+    expect(fn).toContain('approved_recipient_digest');
   });
 });
 
