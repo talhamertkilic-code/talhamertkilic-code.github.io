@@ -161,11 +161,16 @@ async function draft(tx: Tx, orgId: string, status: string): Promise<string> {
   return String(row?.['id']);
 }
 
+/** Distinct identities, because a firm can have more than one person in it. */
+let seat = 0;
+const nextSeat = (): number => (seat += 1);
+
 /** Somebody at the firm who can approve. */
 async function lawyer(tx: Tx, orgId: string): Promise<string> {
+  const n = nextSeat();
   const [user] = await tx`
     insert into users (id, auth_subject, email)
-    values (gen_random_uuid(), ${`probe-${orgId}`}, ${`avukat-${orgId}@probe.test`})
+    values (gen_random_uuid(), ${`probe-${orgId}-${n}`}, ${`avukat-${orgId}-${n}@probe.test`})
     returning id
   `;
   const userId = String(user?.['id']);
@@ -600,6 +605,157 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       await expect(
         tx`update deliveries set status = 'sent', sent_at = now() where id = ${id}::uuid`,
       ).resolves.toBeTruthy();
+    });
+  });
+
+  /**
+   * Red line #6, as a shape rather than a behaviour. The rule is not only that we
+   * do not collect more about a client than email, name and segment - it is that
+   * the schema has nowhere to put more, so it cannot be filled in later by
+   * somebody who never read the rule.
+   *
+   * Pinned against the live table rather than the schema file, because a column
+   * added by hand to the database is exactly the one no reviewer would see. A
+   * new column here should fail this test and become a decision.
+   */
+  it('gives a client record nowhere to hold more than we agreed to collect', async () => {
+    if (!sql) return;
+    const columns = await sql`
+      select column_name from information_schema.columns
+       where table_schema = 'public' and table_name = 'recipients'
+       order by column_name
+    `;
+
+    expect(columns.map((c) => c['column_name'])).toEqual([
+      'consent_at',
+      'consent_evidence',
+      'consent_source',
+      'created_at',
+      'deleted_at',
+      'email',
+      'full_name',
+      'id',
+      'opted_out_at',
+      'org_id',
+      'segments',
+      'topic_interests',
+      'unsubscribe_token',
+      'updated_at',
+    ]);
+  });
+
+  /**
+   * Red line #7. gmail.compose is restricted rather than merely sensitive: asking
+   * for it puts an annual CASA security audit between us and being able to send
+   * at all, and reading a lawyer's mailbox is not a capability this product
+   * should be able to acquire by accident.
+   */
+  it('refuses a mail scope that can read or draft', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+
+      for (const scope of [
+        'https://www.googleapis.com/auth/gmail.compose',
+        'https://www.googleapis.com/auth/gmail.readonly',
+        'https://mail.google.com/',
+      ]) {
+        const message = await rejects(
+          tx,
+          (sp) => sp`
+            insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                        refresh_token_ciphertext, token_key_version)
+            values (${org}::uuid, 'gmail', ${`x-${scope}@probe.test`},
+                    array[${scope}]::text[], 'x', 1)
+          `,
+        );
+        expect(message).toContain('scopes_are_send_only');
+      }
+    });
+  });
+
+  /**
+   * The seat limit is a race the application cannot win: two invitations accepted
+   * in the same second both read "one seat left". So it lives here.
+   */
+  it('stops a Solo firm taking a third seat', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-solo', 'solo');
+      await lawyer(tx, org);
+      await lawyer(tx, org);
+
+      const message = await rejects(tx, (sp) => lawyer(sp, org));
+      expect(message).toContain('sınırına ulaşıldı');
+    });
+  });
+
+  /** Pending invitations hold a seat, or the limit is one refresh away from useless. */
+  it('counts a pending invitation against the seats', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-solo', 'solo');
+      const owner = await lawyer(tx, org);
+      await tx`
+        insert into invitations (org_id, email, role, token_hash, invited_by_user_id, expires_at)
+        values (${org}::uuid, 'davetli@probe.test', 'lawyer', ${'a1b2c3d4'.repeat(8)},
+                ${owner}::uuid, now() + interval '7 days')
+      `;
+
+      const message = await rejects(tx, (sp) => lawyer(sp, org));
+      expect(message).toContain('sınırına ulaşıldı');
+    });
+  });
+
+  /**
+   * A firm that removes its last owner has nobody who can connect a mailbox,
+   * invite anyone, or answer a KVKK request - and no way back in to fix it.
+   */
+  it('will not let a firm remove its last owner', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const owner = await lawyer(tx, org);
+      await tx`update memberships set role = 'owner' where user_id = ${owner}::uuid`;
+
+      expect(
+        await rejects(tx, (sp) => sp`delete from memberships where user_id = ${owner}::uuid`),
+      ).toMatch(/yönetici|owner/i);
+
+      // And the way round that a delete guard alone would miss.
+      expect(
+        await rejects(
+          tx,
+          (sp) => sp`update memberships set role = 'assistant' where user_id = ${owner}::uuid`,
+        ),
+      ).toMatch(/yönetici|owner/i);
+    });
+  });
+
+  /**
+   * KVKK erasure. The address has to stop being an address, and the targeting
+   * that made this person a target is personal data too - but the consent facts
+   * stay, because ETK requires the firm to be able to evidence them.
+   */
+  it('erases a client without erasing the evidence of their consent', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const id = await recipient(tx, org, 'silinecek@probe.test');
+      await tx`update recipients set topic_interests = array['vergi'] where id = ${id}::uuid`;
+
+      await tx`select app.erase_recipient(${id}::uuid)`;
+      const [row] = await tx`
+        select email, full_name, topic_interests, consent_source::text, consent_at,
+               unsubscribe_token, deleted_at
+          from recipients where id = ${id}::uuid
+      `;
+
+      expect(String(row?.['email'])).not.toContain('silinecek');
+      expect(String(row?.['email'])).toContain('@erased.invalid');
+      expect(row?.['full_name']).toBeNull();
+      expect(row?.['topic_interests']).toEqual([]);
+      expect(row?.['deleted_at']).not.toBeNull();
+      // An unsubscribe link printed in an email already sent must not find them again.
+      expect(String(row?.['unsubscribe_token'])).not.toBe('tok-silinecek@probe.test');
+      // Kept: facts about the consent, not about the person.
+      expect(row?.['consent_source']).toBe('web_form');
+      expect(row?.['consent_at']).not.toBeNull();
     });
   });
 
