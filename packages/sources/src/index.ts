@@ -24,3 +24,8 @@ export * from './tuik/parse-press.js';
 export * from './epdk/parse-duyurular.js';
 export * from './resmi-gazete/parse-ilanlar.js';
 export * from './sanayi/parse-duyurular.js';
+export * from './court-text.js';
+export * from './yargitay/parse-api.js';
+export * from './danistay/parse-api.js';
+export * from './tbmm/parse-teklifler.js';
+export * from './gib/parse-taslaklar.js';

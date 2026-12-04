@@ -155,6 +155,17 @@ export interface AnnouncementSourceSpec {
    * therefore turns this off: a scan there is recorded and linked, unread.
    */
   transcribeScans?: boolean;
+  /**
+   * How far back an item's date may lie and still be read, when not the default.
+   *
+   * For lists dated by decision rather than by publication. The high courts put
+   * a decision in their databases months after it was taken - Yargıtay's newest
+   * General Assembly decisions were ten weeks old on the day they appeared,
+   * Danıştay's board decisions eight months - and a sixty-day horizon would skip
+   * every one of them as history the day it became news. The list's first page
+   * still bounds how far back a first pass reaches.
+   */
+  horizonDays?: number;
 }
 
 export interface AnnouncementItemOutcome {
@@ -224,7 +235,7 @@ export async function runAnnouncementSource(
 ): Promise<AnnouncementResult> {
   const styles = options.styles ?? (['flash', 'executive'] as SummaryStyle[]);
   const maxItems = options.maxItems ?? 3;
-  const horizonDays = options.horizonDays ?? DEFAULT_HORIZON_DAYS;
+  const horizonDays = options.horizonDays ?? spec.horizonDays ?? DEFAULT_HORIZON_DAYS;
   const now = options.now ?? new Date();
 
   const sourceRows = await deps.db.execute<{ id: string }>(

@@ -1,4 +1,22 @@
 import {
+  DANISTAY_API_HEADERS,
+  DANISTAY_LIST_URL,
+  TBMM_API_HEADERS,
+  YARGITAY_API_HEADERS,
+  YARGITAY_LIST_URL,
+  courtDecisionGuard,
+  danistayListRequestBody,
+  looksLikeDanistayList,
+  looksLikeTbmmTeklifler,
+  looksLikeYargitayList,
+  parseDanistayList,
+  parseTbmmTeklifler,
+  parseYargitayList,
+  readDanistayDecision,
+  readYargitayDecision,
+  tbmmListUrl,
+  yargitayIdFromUrl,
+  yargitayListRequestBody,
   looksLikeSanayiDuyurular,
   parseSanayiDuyurular,
   sanayiPersonalDataReason,
@@ -20,8 +38,11 @@ import {
   TUIK_API_HEADERS,
   TUIK_LATEST_URL,
   gibListRequest,
+  gibDraftsRequest,
   looksLikeGibMevzuat,
+  looksLikeGibTaslaklar,
   parseGibMevzuat,
+  parseGibTaslaklar,
   KIK_LIST_URL,
   looksLikeKikDuyurular,
   parseKikDuyurular,
@@ -259,13 +280,24 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     // no announcement list and no /duyurular. Its legislation search page reads
     // from a POST endpoint that answers a plain request, and each item carries
     // its full text - one request per list, none per item.
+    //
+    // And the drafts open for comment (2026-09-14): a tax change before it is
+    // made, with the date by which a firm can still answer it.
     indexes: [
       { url: gibListRequest('sirkuler').url, labelTr: 'Sirküler' },
       { url: gibListRequest('ozelge').url, labelTr: 'Özelgeler' },
+      { url: gibDraftsRequest().url, labelTr: 'Görüşe açılan taslaklar' },
     ],
-    indexRequest: (index) => gibListRequest(index.url.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
-    parse: (json, listUrl) => parseGibMevzuat(json, listUrl.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
-    looksLikeIndex: looksLikeGibMevzuat,
+    indexRequest: (index) =>
+      index.url.includes('/taslak/')
+        ? gibDraftsRequest()
+        : gibListRequest(index.url.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
+    parse: (json, listUrl) =>
+      listUrl.includes('/taslak/')
+        ? parseGibTaslaklar(json)
+        : parseGibMevzuat(json, listUrl.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
+    // Drafts have no page link, so their answer has its own shape.
+    looksLikeIndex: (json) => looksLikeGibMevzuat(json) || looksLikeGibTaslaklar(json),
   },
   {
     key: 'bddk',
@@ -374,6 +406,82 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://btk.gov.tr/haberler', labelTr: 'Haberler' }],
     parse: parseBtkHaberler,
     looksLikeIndex: looksLikeBtkHaberler,
+  },
+  {
+    key: 'yargitay-hgk',
+    nameTr: 'Yargıtay Hukuk Genel Kurulu',
+    // The decisions practitioners cite as settled law: a General Assembly
+    // resolving a first-instance court's resistance to a chamber. The
+    // İçtihadı Birleştirme decisions arrive through the Resmî Gazete.
+    //
+    // Structured: the search page's own JSON calls, measured 2026-09-14 (see
+    // packages/sources/src/yargitay). Procedural decisions - "the file is sent
+    // to the 3rd Chamber" - are recorded and linked, never summarised.
+    indexes: [{ url: YARGITAY_LIST_URL, labelTr: 'Hukuk Genel Kurulu Kararları' }],
+    indexRequest: () => ({
+      url: YARGITAY_LIST_URL,
+      method: 'POST',
+      body: yargitayListRequestBody('Hukuk Genel Kurulu'),
+      contentType: 'application/json; charset=UTF-8',
+      headers: YARGITAY_API_HEADERS,
+    }),
+    parse: (json) => parseYargitayList(json, 'Hukuk Genel Kurulu'),
+    looksLikeIndex: looksLikeYargitayList,
+    itemRequest: (item) =>
+      yargitayIdFromUrl(item.url) ? { url: item.url, method: 'GET', headers: YARGITAY_API_HEADERS } : null,
+    readItem: (body) => readYargitayDecision(new TextDecoder('utf-8').decode(body)),
+    guardText: courtDecisionGuard,
+    transcribeScans: false,
+    horizonDays: 150,
+  },
+  {
+    key: 'danistay-kurullar',
+    nameTr: 'Danıştay',
+    // The İdare and Vergi Dava Daireleri Kurulu: administrative and tax law
+    // settled between the chambers, and regulations annulled outright. A
+    // regulation provision the İDDK strikes out stops binding everyone it
+    // covered, which is exactly the kind of change a firm is paid to notice.
+    //
+    // Same platform as Yargıtay's. Danıştay prints each party's UETS
+    // e-notification code; the reader removes them before anything is stored.
+    indexes: [
+      { url: `${DANISTAY_LIST_URL}#iddk`, labelTr: 'İdare Dava Daireleri Kurulu' },
+      { url: `${DANISTAY_LIST_URL}#vddk`, labelTr: 'Vergi Dava Daireleri Kurulu' },
+    ],
+    // The fragment rides along: fetch never sends one, and it keeps the two
+    // boards' lists apart in index_fingerprints, which is keyed by this URL.
+    indexRequest: (index) => ({
+      url: index.url,
+      method: 'POST',
+      body: danistayListRequestBody(index.url.endsWith('#vddk') ? 'Vergi Dava Daireleri Kurulu' : 'İdare Dava Daireleri Kurulu'),
+      contentType: 'application/json; charset=UTF-8',
+      headers: DANISTAY_API_HEADERS,
+    }),
+    // Both boards answer at the same address, so the index's fragment says which
+    // board a list is; the parser keeps only that board's rows.
+    parse: (json, baseUrl) =>
+      parseDanistayList(json, baseUrl.endsWith('#vddk') ? 'Vergi Dava Daireleri Kurulu' : 'İdare Dava Daireleri Kurulu'),
+    looksLikeIndex: looksLikeDanistayList,
+    itemRequest: (item) => ({ url: item.url, method: 'GET' }),
+    readItem: (body) => readDanistayDecision(new TextDecoder('utf-8').decode(body)),
+    guardText: courtDecisionGuard,
+    transcribeScans: false,
+    horizonDays: 365,
+  },
+  {
+    key: 'tbmm-teklifler',
+    nameTr: 'TBMM Kanun Teklifleri',
+    // A law before it is law. Bills a party group submits - twenty signatures or
+    // more - and anything past committee; single-member bills rarely reach the
+    // floor, and a firm told about each of them would stop reading within a
+    // week. Enacted bills are left to the Resmî Gazete.
+    //
+    // Structured: the results table's own data endpoint answers a plain GET
+    // (measured 2026-09-14). The bill text is a PDF on cdn.tbmm.gov.tr.
+    indexes: [{ url: tbmmListUrl(), labelTr: 'Kanun Teklifleri' }],
+    indexRequest: (index) => ({ url: index.url, method: 'GET', headers: TBMM_API_HEADERS }),
+    parse: (json) => parseTbmmTeklifler(json),
+    looksLikeIndex: looksLikeTbmmTeklifler,
   },
 ];
 
