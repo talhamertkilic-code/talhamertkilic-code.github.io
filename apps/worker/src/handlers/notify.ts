@@ -1,0 +1,171 @@
+import { z } from 'zod';
+import { pseudonymiseEmail, type Config } from '@mr/core';
+import {
+  alreadySent,
+  digestFingerprint,
+  dueNotifications,
+  markNotified,
+  notificationLines,
+  organisationName,
+  raiseAlert,
+  type Database,
+  type DueNotification,
+} from '@mr/db';
+import { EmailSendError, renderNotification, type EmailSender } from '@mr/delivery';
+import type { Handler } from '../consumer.js';
+
+/**
+ * Telling a lawyer there is something waiting.
+ *
+ * This is a service notification about somebody's own account, not a commercial
+ * electronic message: it goes to a user of the product, from us, and no ETK
+ * consent applies. The client digest is the opposite on every one of those
+ * points, which is why the two share a MIME builder and nothing else.
+ *
+ * The rule that shapes it: **no client personal data leaves the product**. A
+ * lawyer's mailbox sits outside our tenant isolation, syncs to a phone and is
+ * often read by an assistant, so the message carries counts and the titles of
+ * public legislation. Who a draft is addressed to stays behind authentication.
+ */
+
+const notifyPayloadSchema = z.object({
+  job: z.literal('pending-drafts'),
+});
+
+export interface NotifyDeps {
+  db: Database;
+  config: Config;
+  log: (event: Record<string, unknown>) => void;
+  /**
+   * Our own outbound mail. Null when SMTP is not configured, which is a valid
+   * way to run: a deployment doing crawl and summarisation only needs nothing
+   * here, and the handler says so rather than failing every quarter of an hour.
+   */
+  sender: EmailSender | null;
+  /** The address the firm sees. */
+  from: { address: string; name: string };
+}
+
+export function createNotifyHandler(deps: NotifyDeps): Handler {
+  return async (message) => {
+    const parsed = notifyPayloadSchema.safeParse(message.payload);
+    // The notify queue also carries the DSR deadline and silence-check jobs; the
+    // maintenance handler takes those and hands the rest here.
+    if (!parsed.success) {
+      return { ok: false, permanent: true, error: 'notify payload not understood' };
+    }
+
+    if (!deps.sender) {
+      // Once, not every fifteen minutes: the dedupe on the alert is what keeps
+      // this from becoming the noise that gets the channel muted.
+      await raiseAlert(deps.db, {
+        dedupeKey: 'notify:not-configured',
+        severity: 'p2',
+        messageTr:
+          'Hukukçu bildirimleri gönderilemiyor: SMTP yapılandırılmamış. ' +
+          'SMTP_URL ve NOTIFY_FROM_ADDRESS ayarlanana kadar taslaklar bekliyor ' +
+          'ama kimse haberdar edilmiyor.',
+      });
+      deps.log({ event: 'notify_skipped', reason: 'smtp_not_configured' });
+      return { ok: true };
+    }
+
+    const due = await dueNotifications(deps.db);
+    let sent = 0;
+    let unchanged = 0;
+    let failed = 0;
+
+    for (const person of due) {
+      const outcome = await notifyOne(deps, person);
+      if (outcome === 'sent') sent += 1;
+      else if (outcome === 'unchanged') unchanged += 1;
+      else failed += 1;
+    }
+
+    deps.log({ event: 'notify_done', due: due.length, sent, unchanged, failed });
+
+    if (failed > 0) {
+      await raiseAlert(deps.db, {
+        dedupeKey: 'notify:send-failures',
+        severity: 'p2',
+        messageTr:
+          `${failed} hukukçu bildirimi gönderilemedi. Taslaklar bekliyor ama ` +
+          'ilgili kişiler haberdar edilmiyor — SMTP sağlayıcısını kontrol edin.',
+      });
+    }
+
+    // The queue job succeeded even when individual sends did not: retrying the
+    // whole pass would re-notify everybody it already reached.
+    return { ok: true };
+  };
+}
+
+async function notifyOne(
+  deps: NotifyDeps,
+  person: DueNotification,
+): Promise<'sent' | 'unchanged' | 'failed'> {
+  const lines = await notificationLines(deps.db, person.orgId);
+  const fingerprint = digestFingerprint(lines, person.pendingCount);
+
+  // Nothing has changed since the last message. Sending it again teaches the
+  // reader that the notification means nothing, and then the day it does mean
+  // something they have already stopped opening it.
+  if (await alreadySent(deps.db, person.orgId, person.userId, fingerprint)) {
+    return 'unchanged';
+  }
+
+  const base = deps.config.PUBLIC_BASE_URL.replace(/\/+$/, '');
+  const rendered = renderNotification({
+    firmName: await organisationName(deps.db, person.orgId),
+    recipientName: person.fullName,
+    pendingCount: person.pendingCount,
+    drafts: lines,
+    inboxUrl: `${base}/taslaklar`,
+    settingsUrl: `${base}/ayarlar/bildirimler`,
+  });
+
+  try {
+    await deps.sender!.send({
+      from: deps.from,
+      to: { address: person.email, name: person.fullName ?? undefined },
+      subject: rendered.subjectTr,
+      textBody: rendered.textBody,
+      htmlBody: rendered.htmlBody,
+      // A service message still owes the reader a switch, and the mail providers
+      // want the header regardless of whether the message is commercial.
+      unsubscribeUrl: `${base}/ayarlar/bildirimler`,
+    });
+
+    // Recorded after a successful send and also after a failure below, because a
+    // provider outage that left this untouched would deliver an hour of repeats
+    // the moment it recovered.
+    await markNotified(deps.db, person.orgId, person.userId, fingerprint);
+
+    deps.log({
+      event: 'notified',
+      orgId: person.orgId,
+      // A pseudonym: the lawyer's address is personal data too, and a log line
+      // is a copy of it sitting somewhere with weaker access rules.
+      recipient: pseudonymiseEmail(person.email),
+      pending: person.pendingCount,
+      critical: person.criticalCount,
+    });
+    return 'sent';
+  } catch (error) {
+    const permanent = error instanceof EmailSendError ? !error.retryable : false;
+    deps.log({
+      event: 'notify_failed',
+      orgId: person.orgId,
+      recipient: pseudonymiseEmail(person.email),
+      permanent,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
+    // A rejected address will be rejected again in fifteen minutes. Marking it
+    // stops the loop; the alert above is what brings a person to look.
+    if (permanent) {
+      await markNotified(deps.db, person.orgId, person.userId, fingerprint);
+    }
+    return 'failed';
+  }
+}

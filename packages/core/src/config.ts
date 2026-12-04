@@ -56,6 +56,19 @@ const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_ID: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
   GOOGLE_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
+  /**
+   * Our own outbound mail, for notifying lawyers. Distinct from the firm's
+   * connected Gmail, which sends *client* email from the firm's own mailbox.
+   *
+   * SMTP rather than a provider's HTTP API: personal data must be able to move
+   * to Turkey (portability), and SMTP is the one interface every provider
+   * speaks, including a Turkish one. Optional - a deployment doing crawl and
+   * summarisation only needs none of it.
+   */
+  SMTP_URL: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  NOTIFY_FROM_ADDRESS: z.preprocess(emptyAsUndefined, z.email().optional()),
+  NOTIFY_FROM_NAME: z.string().default('Mevzuat Radar'),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

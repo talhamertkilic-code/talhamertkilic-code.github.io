@@ -7,6 +7,8 @@ import { createDeliverHandler } from './handlers/deliver.js';
 import { createMaintenanceHandler } from './handlers/maintenance.js';
 import { createCrawlHandler } from './handlers/crawl.js';
 import { createRetentionHandler } from './handlers/retention.js';
+import { createNotifyHandler } from './handlers/notify.js';
+import { createSmtpSender } from '@mr/delivery';
 
 /**
  * Worker entry point.
@@ -49,6 +51,23 @@ const maintenance = {
   log: (event: Record<string, unknown>) => logger.info(event),
 };
 
+/**
+ * Our own outbound mail. Null when SMTP is not configured, which is a valid way
+ * to run - the notify handler says so through the alert channel rather than
+ * failing silently every quarter of an hour.
+ */
+const notifySender =
+  config.SMTP_URL && config.NOTIFY_FROM_ADDRESS
+    ? createSmtpSender({
+        url: config.SMTP_URL,
+        from: { address: config.NOTIFY_FROM_ADDRESS, name: config.NOTIFY_FROM_NAME },
+      })
+    : null;
+
+if (!notifySender) {
+  logger.warn('lawyer notifications are disabled: SMTP_URL and NOTIFY_FROM_ADDRESS are required');
+}
+
 const handlers: Record<string, Handler> = {
   fanout: createFanoutHandler(db.owner, (event) => logger.info(event)),
   deliver: createDeliverHandler({
@@ -89,7 +108,22 @@ const handlers: Record<string, Handler> = {
       notImplemented('crawl'),
     ),
   ),
-  notify: createMaintenanceHandler(maintenance, notImplemented('notify')),
+  // The notify queue carries three jobs: the DSR deadline watcher, the silence
+  // check, and the lawyer notification. Maintenance takes the two it knows and
+  // hands the rest on.
+  notify: createMaintenanceHandler(
+    maintenance,
+    createNotifyHandler({
+      db: db.owner,
+      config,
+      log: (event) => logger.info(event),
+      sender: notifySender,
+      from: {
+        address: config.NOTIFY_FROM_ADDRESS ?? 'noreply@localhost',
+        name: config.NOTIFY_FROM_NAME,
+      },
+    }),
+  ),
   retention: createRetentionHandler(maintenance),
 };
 
