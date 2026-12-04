@@ -24,13 +24,20 @@ export interface CrawlerIdentity {
   infoUrl: string;
 }
 
-/** A genuine current Chrome UA. Not a disguise - it is what we run. */
-const CHROME_UA =
+/**
+ * A genuine current Chrome UA. Not a disguise - it is what we run.
+ *
+ * Exported because robots.txt matching needs the string we actually send. A
+ * robots check performed against a different agent than the request carries is
+ * not a check at all: a site could address us specifically and we would answer
+ * against the wildcard group.
+ */
+export const CRAWLER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
 export function buildHeaders(identity: CrawlerIdentity, extra: Record<string, string> = {}): Record<string, string> {
   return {
-    'User-Agent': CHROME_UA,
+    'User-Agent': CRAWLER_UA,
     From: identity.contactEmail,
     'X-Crawler-Info': identity.infoUrl,
     Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',

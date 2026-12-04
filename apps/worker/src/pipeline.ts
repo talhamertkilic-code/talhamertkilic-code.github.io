@@ -1,5 +1,11 @@
 import { sql } from 'drizzle-orm';
-import { createDraftAndQueueTargeting, recordLegislationUpdates, type Database } from '@mr/db';
+import {
+  cachedRobots,
+  createDraftAndQueueTargeting,
+  recordLegislationUpdates,
+  storeRobots,
+  type Database,
+} from '@mr/db';
 import { contentHash } from '@mr/core';
 import {
   bumpUseCount,
@@ -9,7 +15,16 @@ import {
   upsertDocument,
   upsertTags,
 } from './persist.js';
-import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
+import {
+  CRAWLER_UA,
+  domainOf,
+  fetchOnce,
+  looksLikeRobots,
+  parseRobots,
+  pathVerdict,
+  robotsPath,
+  type CrawlerIdentity,
+} from '@mr/fetcher';
 import {
   extractItem,
   extractPdf,
@@ -69,6 +84,13 @@ export interface PipelineDeps {
    * against a real day without filling the database with throwaway rows.
    */
   persistForOrgId?: string | undefined;
+  /**
+   * Injected in tests. Tests never reach a live site (CLAUDE.md), and the
+   * politeness gate is the part that most needs exercising: whether a robots
+   * exclusion is honoured cannot be asserted against a real institution without
+   * asking one to forbid us.
+   */
+  fetchImpl?: typeof fetch | undefined;
 }
 
 /**
@@ -76,7 +98,109 @@ export interface PipelineDeps {
  * refused lease is "not now", a failed fetch is "this route is unwell", and an
  * empty parse is "we were served something that is not the page we asked for".
  */
-export type PoliteFailure = 'politeness' | 'fetch' | 'empty_parse';
+export type PoliteFailure = 'politeness' | 'fetch' | 'empty_parse' | 'robots_excluded';
+
+/**
+ * What robots.txt says about this URL.
+ *
+ * The contract has always said the file is respected where it exists and that
+ * its absence is not permission. Both halves were written down and neither was
+ * implemented: the `robots_cache` table existed, `robots_excluded` existed as a
+ * failure kind, and nothing had ever fetched or parsed a robots file. This is
+ * the missing half - and it lives inside politeFetch, before the lease, so no
+ * call site can reach the network without passing it.
+ *
+ * The robots request itself does not take a lease and is not budgeted. It is one
+ * cheap request a day per domain, made precisely so that the rest of the day's
+ * requests are ones the institution has agreed to; charging it against the
+ * budget would mean a domain could exhaust its allowance asking permission.
+ */
+async function robotsVerdictFor(
+  deps: PipelineDeps,
+  url: string,
+  domain: string,
+  sourceId: string | null,
+  crawlRunId: string | null,
+): Promise<{ allowed: boolean; source: 'cache' | 'fetched'; state: 'present' | 'absent' }> {
+  let state = await cachedRobots(deps.db, domain);
+  let from: 'cache' | 'fetched' = 'cache';
+
+  if (state.kind === 'unknown') {
+    from = 'fetched';
+    const robotsUrl = `https://${domain}/robots.txt`;
+    const outcome = await fetchOnce(robotsUrl, {
+      identity: deps.identity,
+      timeoutMs: 15_000,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+
+    // A body is only a robots file if it says so. Measured 2026-09-09:
+    // kvkk.gov.tr answers /robots.txt with 200 and its own home page, and
+    // rekabet.gov.tr with 200 and an HTML error page. Parsed as robots, both
+    // yield no rules - indistinguishable from a file permitting everything - and
+    // we would have recorded a permission nobody granted.
+    const body =
+      outcome.ok && outcome.body ? new TextDecoder('utf-8').decode(outcome.body) : null;
+    const real = body !== null && looksLikeRobots(body, outcome.contentType);
+
+    // Recorded like every other request, because that is the rule and because
+    // this one is a request to the institution like any other. It is exempt from
+    // the lease and the daily budget - a domain must not be able to spend its
+    // allowance asking permission - but exempting it from the log as well would
+    // leave a gap in the answer to "what did you do on our site", which is the
+    // one question the log exists to answer.
+    //
+    // `empty_parse` for a 200 that was not a robots file: the status said yes and
+    // the content was something else, which is exactly what that kind means.
+    await deps.db.execute(sql`
+      insert into fetch_attempts
+        (crawl_run_id, source_id, domain, url, plan, strategy, http_status,
+         failure_kind, duration_ms, response_bytes, identity_headers_sent, retry_after_ms)
+      values (
+        ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${robotsUrl}, ${'a'}::fallback_plan,
+        ${'structured'}, ${outcome.status ?? null},
+        ${
+          outcome.failureKind ?? (outcome.ok && !real ? 'empty_parse' : null)
+        }::fetch_failure_kind,
+        ${outcome.durationMs}, ${outcome.body?.byteLength ?? null}, true,
+        ${outcome.retryAfterMs ?? null}
+      )
+    `);
+
+    // A failed request is stored as absence too, with the same day's life. The
+    // alternative - retrying every pass - would hammer a host that is already
+    // unwell with a request it cannot answer.
+    await storeRobots(deps.db, domain, real ? body : null);
+    state = real
+      ? { kind: 'present', body: body as string, fetchedAt: new Date() }
+      : { kind: 'absent', fetchedAt: new Date() };
+
+    deps.log({
+      event: 'robots_fetched',
+      domain,
+      status: outcome.status,
+      // The distinction that matters, and the one the log has to make explicit:
+      // "absent" is not "allows everything".
+      result: real ? 'present' : 'absent',
+      bytes: outcome.body?.byteLength ?? 0,
+    });
+  }
+
+  if (state.kind === 'absent') {
+    // Absence is not permission. It is silence, and what fills the silence is our
+    // own contract: one request at a time, five seconds apart, inside a learned
+    // window, under a daily ceiling, with a kill switch. Every one of those still
+    // applies below.
+    return { allowed: true, source: from, state: 'absent' };
+  }
+
+  const file = parseRobots(state.body);
+  return {
+    allowed: pathVerdict(file, robotsPath(url), CRAWLER_UA) === 'allowed',
+    source: from,
+    state: 'present',
+  };
+}
 
 export type PoliteResult<T> =
   | { ok: true; value: T }
@@ -108,6 +232,48 @@ async function politeFetch<T>(
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
 ): Promise<PoliteResult<T>> {
   const domain = domainOf(url);
+
+  // Before the lease, because a request robots.txt forbids should not consume a
+  // slot in the day's budget, and should not be delayed by the politeness gap
+  // before being refused. It should simply not happen.
+  const robots = await robotsVerdictFor(deps, url, domain, sourceId, crawlRunId);
+  if (!robots.allowed) {
+    deps.log({ event: 'robots_excluded', url, domain });
+
+    // An alert, not just a log line. Every other refusal in this function heals
+    // by itself; this one does not. An institution that adds a Disallow covering
+    // a path we read daily has told us to stop, and from here the source simply
+    // goes quiet - no error, no empty inbox anybody notices, just a product that
+    // has stopped saying the law changed. Somebody has to read the new file and
+    // decide whether another route is offered or the source is over.
+    //
+    // Deduplicated by domain: one alert while the exclusion stands, not one per
+    // item on every pass.
+    await deps.db.execute(sql`
+      select app.raise_alert(
+        ${`robots:${domain}`},
+        ${'warning'}::alert_severity,
+        ${
+          `${domain} robots.txt dosyası taradığımız bir yolu kapatmış: ${url}. ` +
+          'İstek yapılmadı. Kurumun dosyasını okuyup başka bir yol sunulup ' +
+          'sunulmadığına bakılmalı; aksi hâlde bu kaynak sessizce durur.'
+        },
+        ${sourceId}::uuid
+      )
+    `);
+    // Recorded like any other attempt: the answer to "what did you do on our
+    // site" has to include the things we decided not to do.
+    await deps.db.execute(sql`
+      insert into fetch_attempts
+        (crawl_run_id, source_id, domain, url, plan, strategy, http_status,
+         failure_kind, duration_ms, identity_headers_sent)
+      values (
+        ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${url}, ${plan}::fallback_plan,
+        ${'structured'}, null, ${'robots_excluded'}::fetch_failure_kind, 0, true
+      )
+    `);
+    return { ok: false, reason: 'robots_excluded' };
+  }
 
   // A refused lease usually means "not yet", not "never": the minimum delay
   // between requests to this domain has not elapsed. Waiting is the whole point,
@@ -146,7 +312,11 @@ async function politeFetch<T>(
     return { ok: false, reason: 'politeness' };
   }
 
-  const outcome = await fetchOnce(url, { identity: deps.identity, timeoutMs: 30_000 });
+  const outcome = await fetchOnce(url, {
+    identity: deps.identity,
+    timeoutMs: 30_000,
+    ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+  });
 
   // Parse before releasing the lease, so the breaker judges the content rather
   // than the status line. A parser that throws is an unusable response too, not
@@ -269,6 +439,7 @@ export async function runResmiGazete(
       politeness: 'Fihrist çekilemedi: nezaket katmanı izin vermedi (bütçe, pencere veya devre kesici).',
       fetch: 'Fihrist çekilemedi: istek başarısız.',
       empty_parse: 'Fihrist çekildi ama içinde gazete yok — engelleme sayfası olabilir.',
+      robots_excluded: 'Fihrist çekilmedi: kurumun robots.txt dosyası bu yolu kapatmış.',
     };
     await deps.db.execute(sql`
       update crawl_runs set finished_at = now(), outcome = 'exhausted',
@@ -313,12 +484,18 @@ export async function runResmiGazete(
         politeness: 'Nezaket katmanı izin vermedi',
         fetch: 'Çekilemedi',
         empty_parse: 'Boş ayrıştırma (empty_parse) — sayfa geldi, içerik çıkmadı',
+        robots_excluded: 'robots.txt bu yolu kapatmış — istek yapılmadı',
       };
       processed.push({
         item, classification: null, dropped: false,
-        // Only an empty parse means a human should look: the other two are the
-        // system correctly declining or a route being unwell, both self-healing.
-        needsTriage: itemResult.reason === 'empty_parse',
+        // Two of these want a human. An empty parse is the failure that looks
+        // like success. A robots exclusion is the one that never recovers on its
+        // own: the institution has newly told us to stay off a path we had been
+        // reading, and nothing about waiting changes that answer. The remaining
+        // two - a refused lease and a failed request - are the system declining
+        // correctly and a route being unwell, and both heal by themselves.
+        needsTriage:
+          itemResult.reason === 'empty_parse' || itemResult.reason === 'robots_excluded',
         summaries: [], citations: [], costUsd: 0, draftIds: [],
         note: notes[itemResult.reason],
       });
@@ -601,6 +778,7 @@ export async function runMevzuat(deps: PipelineDeps, date: string): Promise<Mevz
       politeness: 'Sayfa çekilemedi: nezaket katmanı izin vermedi (bütçe, pencere veya devre kesici).',
       fetch: 'Sayfa çekilemedi: istek başarısız.',
       empty_parse: 'Sayfa geldi ama güncellenenler tablosu yok — engelleme sayfası olabilir.',
+      robots_excluded: 'Sayfa çekilmedi: kurumun robots.txt dosyası bu yolu kapatmış.',
     };
     await deps.db.execute(sql`
       update crawl_runs set finished_at = now(), outcome = 'exhausted',

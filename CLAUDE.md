@@ -130,6 +130,26 @@ ikinci bir yol açıldığı gün baypas edilir.
 - `429`/`503` → `Retry-After`a uy, üstel backoff + jitter.
 - Ardışık N hatada devre kesici domaini 24 saat dondurur ve alarm üretir.
 - `robots.txt` varsa saygı duyulur (24 saat önbellek). **Yokluğu izin sayılmaz.**
+  Kontrol `politeFetch` içinde, kiralamadan **önce** yapılır: yasaklı bir istek
+  günlük bütçeden yer yemez, çünkü hiç yapılmaz.
+
+  **200 dönmesi robots.txt geldiği anlamına gelmez.** Ölçüldü (2026-09-09):
+  kvkk.gov.tr `/robots.txt` isteğine 200 + kendi ana sayfasını, rekabet.gov.tr
+  200 + HTML hata sayfasını döndürüyor. Bunlar robots gibi ayrıştırılırsa
+  "hiç kural yok" çıkar ve bu, her şeye izin veren gerçek bir dosyadan
+  ayırt edilemez — yani verilmemiş bir izni kayda geçirmiş oluruz. Gövde
+  ancak `text/plain` ise **ve** içinde robots direktifi varsa dosya sayılır;
+  değilse `absent` yazılır. `absent` ile `allowed` aynı şey değildir ve
+  veritabanında da aynı şey olarak durmaz.
+
+  **`Noindex:` bir çekme yasağı değildir.** Hem resmigazete.gov.tr hem
+  mevzuat.gov.tr robots dosyaları yalnızca Googlebot'a yazılmış `Noindex:`
+  listeleridir. Bilinmeyen bir alanı `Disallow` saymak, çalışan iki kaynağı da
+  sessizce durdururdu.
+
+  Yasak tespit edilirse `fetch_attempts`'e `robots_excluded` yazılır **ve alarm
+  üretilir**: diğer bütün ret sebepleri kendi kendine düzelir, bu düzelmez —
+  kaynak hatasız biçimde susar.
 - Her istek `fetch_attempts`'e yazılır — kurum sorarsa cevabımız hazır olmalı.
 - Kill switch: `sources.status = 'suspended'` tek kayıtla kaynağı durdurur.
 
