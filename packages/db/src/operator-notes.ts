@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { loggableError } from '@mr/core';
 import type { Database } from './client.js';
 
 /**
@@ -99,7 +100,10 @@ export async function deliverOperatorNotes(
     try {
       outcome = await send(fitForTelegram(note.bodyTr));
     } catch (error) {
-      outcome = { ok: false, detail: error instanceof Error ? error.message : 'unknown' };
+      // The detail is stored on the note and read by an operator later. A raw
+      // message is the request that failed: for Telegram that is a URL with the
+      // bot token in it, and for a query it is the parameters.
+      outcome = { ok: false, detail: loggableError(error) };
     }
 
     await settleOperatorNote(db, note.id, outcome.ok, outcome.detail);
@@ -144,10 +148,7 @@ export function startOperatorNoteCourier(options: {
     } catch (error) {
       // The database being unreachable is not this loop's problem to solve, and
       // it is already the loudest fault there is.
-      options.log?.({
-        event: 'operator-notes-failed',
-        err: error instanceof Error ? error.message : 'unknown',
-      });
+      options.log?.({ event: 'operator-notes-failed', err: loggableError(error) });
     } finally {
       running = false;
     }

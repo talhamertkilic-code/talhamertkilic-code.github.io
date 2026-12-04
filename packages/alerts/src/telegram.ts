@@ -1,3 +1,4 @@
+import { loggableError } from '@mr/core';
 import { z } from 'zod';
 
 /**
@@ -134,7 +135,10 @@ export async function sendToAll(
           ? { chatId, ok: true }
           : { chatId, ok: false, error: `http ${response.status}` };
       } catch (error) {
-        return { chatId, ok: false, error: error instanceof Error ? error.message : 'unknown' };
+        // The bot token is in the URL this request went to, and a transport
+        // error can carry the URL. What comes back here is stored on the
+        // operator note and read later, so it is struck out first.
+        return { chatId, ok: false, error: loggableError(error) };
       } finally {
         clearTimeout(timer);
       }
