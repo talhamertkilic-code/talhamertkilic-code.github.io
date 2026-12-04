@@ -211,6 +211,7 @@ npm run lint        # eslint
 npm run db:generate # drizzle migration üret
 npm run db:migrate  # migration uygula
 npm run db:audit    # canlı şemayı güvenlik açısından denetle
+npm run ops:status  # canlı sistem ne yapıyor: alarmlar, huni, kuyruklar, işçiler
 ```
 
 **Her şema değişikliğinden sonra `npm run db:audit`.** RLS'siz kalmış tablo,

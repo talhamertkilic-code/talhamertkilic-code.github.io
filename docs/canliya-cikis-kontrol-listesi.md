@@ -191,6 +191,15 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 
 ## 6B. Canlıya alır almaz — ilk 48 saat
 
+> **Önce `npm run ops:status`.** Aşağıdaki maddelerin çoğunu tek komut okuyor:
+> açık alarmlar (ve hiç gönderilip gönderilmedikleri), uçtan uca huni
+> (büro → belge → taslak → onay → gönderim), kaynakların son çıktısı, son 24
+> saatteki istekler, kuyruk derinlikleri, işçi kalp atışları, son taramalar.
+> Kişisel veri basmaz. `!!` bir kararı bekliyor, `?` bakmaya değer demektir.
+>
+> Elle tablo okumak yine de yararlı — ama her gün yapılmaz, ve yapılmadığı gün
+> hiçbir şey söylemez.
+
 | # | Yapılacak | Neden hemen |
 |---|---|---|
 | B.1 | İlk tarama turunu **canlı log'dan** izle: `crawl_done`, `robots_fetched`, `empty_parse` | `empty_parse` görürsen bir WAF bizi engelliyor demektir; devre kesici devreye girmeden fark etmek gerekir |

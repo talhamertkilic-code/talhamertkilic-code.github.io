@@ -22,7 +22,8 @@
     "db:migrate": "npm run db:migrate -w @mr/db",
     "api:dev": "npm run dev -w @mr/api",
     "worker:dev": "npm run dev -w @mr/worker",
-    "db:audit": "npm run db:audit -w @mr/db"
+    "db:audit": "npm run db:audit -w @mr/db",
+    "ops:status": "npm run ops:status -w @mr/db"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -13,7 +13,8 @@
     "build": "tsc --build",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../.env dist/bin/migrate.js",
-    "db:audit": "node --env-file-if-exists=../../.env dist/bin/audit-security.js"
+    "db:audit": "node --env-file-if-exists=../../.env dist/bin/audit-security.js",
+    "ops:status": "node --env-file-if-exists=../../.env dist/bin/ops-status.js"
   },
   "dependencies": {
     "@mr/core": "0.1.0",
