@@ -49,3 +49,4 @@ service-account*.json
 # Tooling rather than product: they have their own upstream and their own
 # review, and a copy in here would be a fork nobody updates.
 /.agents/skills/
+/.claude/skills/
