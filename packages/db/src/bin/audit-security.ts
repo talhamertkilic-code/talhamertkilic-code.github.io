@@ -1,0 +1,190 @@
+import postgres from 'postgres';
+
+/**
+ * The security questions, asked against the live database.
+ *
+ * A schema is only as safe as the last migration, and the mistakes that matter
+ * here are ones nothing else notices: a table that quietly ends up without a
+ * policy, a grant that widens, a foreign key nobody can look up. The unit tests
+ * read the migration text and can only see what was written; this reads what is
+ * actually there.
+ *
+ * Every finding below is either a real problem or is listed as accepted with the
+ * reason. That distinction is the point: an audit that reports twenty things
+ * every run is an audit nobody reads, so a decision made once stays made and
+ * only new findings show up.
+ *
+ *   npm run db:audit
+ */
+
+interface Finding {
+  check: string;
+  detail: string;
+}
+
+/**
+ * Findings reviewed and deliberately left alone.
+ *
+ * Keyed by `check:detail`, so a *different* instance of the same check still
+ * surfaces. Removing an entry makes the finding reappear, which is how a
+ * decision gets revisited rather than forgotten.
+ */
+const ACCEPTED = new Map<string, string>([
+  [
+    'audit-log-writable:postgres may UPDATE',
+    'postgres owns the table; an owner can always re-grant itself, so revoking is theatre. The rule that matters - mr_app cannot - holds.',
+  ],
+  [
+    'audit-log-writable:postgres may DELETE',
+    'Same, and the retention job deletes aged-out rows as the owner by design.',
+  ],
+  [
+    'audit-log-writable:postgres may TRUNCATE',
+    'Same again: an owner privilege that cannot meaningfully be removed.',
+  ],
+  // Foreign keys whose referencing side is never walked, or whose table is small
+  // enough that a sequential scan is cheaper than an index nobody reads. An
+  // index has a write cost on every insert; adding one "just in case" is not free.
+  ['unindexed-fk:drafts.drafts_document_id_documents_id_fk', 'Never queried by document alone; drafts is read by org and status.'],
+  ['unindexed-fk:drafts.drafts_summary_id_summaries_id_fk', 'Covered by the unique index on (org_id, summary_id).'],
+  ['unindexed-fk:drafts.drafts_summary_matches_document_fk', 'Composite integrity constraint, not a lookup path.'],
+  ['unindexed-fk:drafts.drafts_approved_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
+  ['unindexed-fk:draft_recipients.draft_recipients_decided_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
+  ['unindexed-fk:draft_revisions.draft_revisions_edited_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
+  ['unindexed-fk:email_accounts.email_accounts_connected_by_user_id_fkey', 'One row per firm.'],
+  ['unindexed-fk:oauth_states.oauth_states_org_id_fkey', 'Rows live ten minutes; the table is never more than a handful of rows.'],
+  ['unindexed-fk:oauth_states.oauth_states_user_id_fkey', 'Same.'],
+  ['unindexed-fk:operator_alerts.operator_alerts_source_id_sources_id_fk', 'Small table, triaged by status and severity.'],
+  ['unindexed-fk:org_sources.org_sources_source_id_sources_id_fk', 'Covered by the index on (org_id, is_enabled); at most 23 rows per firm.'],
+  ['unindexed-fk:subscriptions.subscriptions_plan_id_plans_id_fk', 'One row per firm, three plans.'],
+]);
+
+async function run(databaseUrl: string): Promise<number> {
+  const sql = postgres(databaseUrl, { max: 1 });
+  const findings: Finding[] = [];
+  const accepted: Finding[] = [];
+
+  const record = (check: string, detail: string): void => {
+    const finding = { check, detail };
+    (ACCEPTED.has(`${check}:${detail}`) ? accepted : findings).push(finding);
+  };
+
+  try {
+    // Tenant isolation. A public table without RLS is one bug away from being
+    // readable by whoever reaches the database next.
+    for (const row of await sql<{ relname: string }[]>`
+      select c.relname
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r'
+        and not c.relrowsecurity and c.relname <> '_migrations'
+      order by 1
+    `) {
+      record('table-without-rls', row.relname);
+    }
+
+    // A table carrying org_id and no policy is the single most damaging mistake
+    // available here: one firm reading another's client list.
+    for (const row of await sql<{ relname: string }[]>`
+      select c.relname
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and a.attnum > 0
+      where n.nspname = 'public' and c.relkind = 'r'
+        and not exists (select 1 from pg_policy p where p.polrelid = c.oid)
+      order by 1
+    `) {
+      record('tenant-table-without-policy', row.relname);
+    }
+
+    // An unpinned search_path lets anyone who can create a schema shadow a table
+    // name and have a SECURITY DEFINER function read theirs instead.
+    for (const row of await sql<{ proname: string }[]>`
+      select p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'app'
+        and not exists (
+          select 1 from unnest(coalesce(p.proconfig, '{}')) cfg where cfg like 'search_path=%'
+        )
+      order by 1
+    `) {
+      record('function-without-search-path', row.proname);
+    }
+
+    // Nothing in this product uses Supabase's built-in roles, so a grant to one
+    // is reach nothing needs.
+    for (const row of await sql<{ table_name: string; grantee: string; privilege_type: string }[]>`
+      select distinct table_name, grantee, privilege_type
+      from information_schema.role_table_grants
+      where table_schema = 'public' and grantee in ('anon', 'authenticated')
+      order by 1
+    `) {
+      record('granted-to-supabase-role', `${row.table_name} -> ${row.grantee} (${row.privilege_type})`);
+    }
+
+    // Evidence the application can edit is not evidence. audit_log is the KVKK
+    // accountability record; deliveries is the ETK proof a message was sent.
+    for (const row of await sql<{ grantee: string; privilege_type: string }[]>`
+      select grantee, privilege_type
+      from information_schema.role_table_grants
+      where table_schema = 'public' and table_name = 'audit_log'
+        and privilege_type in ('UPDATE', 'DELETE', 'TRUNCATE')
+      order by 1, 2
+    `) {
+      record('audit-log-writable', `${row.grantee} may ${row.privilege_type}`);
+    }
+
+    for (const row of await sql<{ grantee: string; privilege_type: string }[]>`
+      select grantee, privilege_type
+      from information_schema.role_table_grants
+      where table_schema = 'public' and table_name = 'deliveries'
+        and grantee <> 'postgres' and privilege_type in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE')
+      order by 1, 2
+    `) {
+      record('delivery-evidence-writable', `${row.grantee} may ${row.privilege_type}`);
+    }
+
+    // An unindexed foreign key turns a delete into a sequential scan and holds a
+    // lock while it runs. On the tables that grow, that is an outage.
+    for (const row of await sql<{ tbl: string; conname: string }[]>`
+      select conrelid::regclass::text as tbl, conname
+      from pg_constraint c
+      where c.contype = 'f' and connamespace = 'public'::regnamespace
+        and not exists (
+          select 1 from pg_index i
+          where i.indrelid = c.conrelid
+            and (i.indkey::smallint[])[0:array_length(c.conkey,1)-1] @> c.conkey
+        )
+      order by 1, 2
+    `) {
+      record('unindexed-fk', `${row.tbl}.${row.conname}`);
+    }
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+
+  for (const f of findings) console.log(`  ISSUE     ${f.check}: ${f.detail}`);
+  for (const f of accepted) {
+    console.log(`  accepted  ${f.check}: ${f.detail}`);
+    console.log(`              ${ACCEPTED.get(`${f.check}:${f.detail}`)}`);
+  }
+
+  console.log(
+    findings.length === 0
+      ? `\nno new findings (${accepted.length} previously accepted)`
+      : `\n${findings.length} finding(s) need a decision`,
+  );
+  return findings.length;
+}
+
+const url = process.env['DATABASE_URL'];
+if (!url) {
+  process.stderr.write('DATABASE_URL is not set\n');
+  process.exit(1);
+}
+
+run(url)
+  .then((count) => process.exit(count === 0 ? 0 : 1))
+  .catch((error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  });

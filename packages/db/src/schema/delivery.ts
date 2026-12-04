@@ -198,3 +198,42 @@ export const deliveryItems = pgTable(
     index('delivery_items_delivery_idx').on(t.deliveryId),
   ],
 );
+
+/**
+ * An OAuth handshake in flight.
+ *
+ * Present here so the schema describes the whole database rather than most of
+ * it: this table was created in SQL, and a table the code does not name is one
+ * the isolation regression test cannot check.
+ *
+ * Nothing reads or writes it through Drizzle. `mr_app` holds no privileges on
+ * it at all, and the only door is `app.begin_oauth_flow` / `app.consume_oauth_state`
+ * - both SECURITY DEFINER, so a state hash or a PKCE verifier can never be
+ * reached by a query the application could be talked into shaping.
+ */
+export const oauthStates = pgTable(
+  'oauth_states',
+  {
+    id: primaryId(),
+    /**
+     * SHA-256 of the state, never the state itself. The value travels in a URL,
+     * through browser history and Google's logs; storing it verbatim would make
+     * a read-only leak of this table enough to finish somebody else's handshake.
+     */
+    stateHash: text('state_hash').notNull().unique(),
+
+    orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    provider: emailProvider('provider').notNull(),
+
+    /** PKCE verifier, sent only at the token exchange. */
+    pkceVerifier: text('pkce_verifier').notNull(),
+
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Ten minutes: longer than an honest consent screen, short enough that a leak goes stale. */
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** Single use, so a replayed callback cannot attach a second mailbox. */
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  },
+  (t) => [index('oauth_states_expiry_idx').on(t.expiresAt)],
+);

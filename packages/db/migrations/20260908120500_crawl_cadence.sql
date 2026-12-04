@@ -80,7 +80,7 @@ $$;
 -- 3. Which sources are due, and in which tier
 --------------------------------------------------------------------------------
 
-CREATE TYPE crawl_tier AS ENUM ('in_window', 'off_window');
+-- public.crawl_tier is created in the migration before this one; see the note there.
 
 /*
  * The scheduler in one function.
@@ -107,7 +107,7 @@ CREATE TYPE crawl_tier AS ENUM ('in_window', 'off_window');
  * blocked one.
  */
 CREATE OR REPLACE FUNCTION app.due_sources(p_now timestamptz DEFAULT now())
-RETURNS TABLE (source_id uuid, tier crawl_tier)
+RETURNS TABLE (source_id uuid, tier public.crawl_tier)
 LANGUAGE sql
 STABLE
 SET search_path = ''
@@ -138,7 +138,7 @@ AS $$
     FROM candidate c
     LEFT JOIN public.domain_leases d ON d.domain = c.domain
   )
-  SELECT id, 'in_window'::crawl_tier
+  SELECT id, 'in_window'::public.crawl_tier
   FROM with_domain
   WHERE in_window
     AND (circuit_open_until IS NULL OR circuit_open_until < p_now)
@@ -149,7 +149,7 @@ AS $$
 
   UNION ALL
 
-  SELECT id, 'off_window'::crawl_tier
+  SELECT id, 'off_window'::public.crawl_tier
   FROM with_domain
   WHERE NOT in_window
     AND (circuit_open_until IS NULL OR circuit_open_until < p_now)
@@ -171,7 +171,7 @@ COMMENT ON FUNCTION app.due_sources(timestamptz) IS
 
 -- Recorded by the crawl worker when it starts a pass, so the cadence above is
 -- measured from real attempts rather than from whether one happened to succeed.
-CREATE OR REPLACE FUNCTION app.mark_source_polled(p_source_id uuid, p_tier crawl_tier)
+CREATE OR REPLACE FUNCTION app.mark_source_polled(p_source_id uuid, p_tier public.crawl_tier)
 RETURNS void
 LANGUAGE sql
 SET search_path = ''

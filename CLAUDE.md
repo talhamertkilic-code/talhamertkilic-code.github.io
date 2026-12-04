@@ -163,7 +163,25 @@ npm run test        # vitest
 npm run lint        # eslint
 npm run db:generate # drizzle migration üret
 npm run db:migrate  # migration uygula
+npm run db:audit    # canlı şemayı güvenlik açısından denetle
 ```
+
+**Her şema değişikliğinden sonra `npm run db:audit`.** RLS'siz kalmış tablo,
+genişlemiş bir yetki, aranamayan bir yabancı anahtar — hiçbiri derleyicinin ya
+da testlerin göreceği şeyler değil, çünkü testler migration *metnini* okur,
+denetim veritabanının kendisini. Bilinçli kararlar `ACCEPTED` listesinde
+gerekçesiyle durur; denetim yalnızca **yeni** bulguyu gösterir, ki her koşuda
+yirmi satır üreten bir denetim kimsenin okumadığı bir denetimdir.
+
+### Migration yazarken iki tuzak (ikisi de ölçüldü)
+
+- **`SET search_path = ''` olan bir fonksiyonda özel tipler şema ile nitelenir.**
+  Boş search_path fonksiyonun *imzasını* da kapsar, dolayısıyla `RETURNS TABLE
+  (tier crawl_tier)` "type crawl_tier does not exist" der — tip az önce
+  oluşturulmuş olsa bile. `public.crawl_tier` yazın.
+- **Bir dosyadaki `CREATE TYPE`, aynı dosyanın devamında kullanılamaz.** Her
+  migration tek bir batch olarak ayrıştırılır; tip, sonraki ifade *ayrıştırılırken*
+  henüz yoktur. Yeni tip kendi migration dosyasına konur.
 
 ---
 

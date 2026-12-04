@@ -1,12 +1,23 @@
--- app.raise_alert, which the worker has been calling since the consumer loop was
--- written and which has never existed.
+-- app.raise_alert, which the worker calls and which no migration creates.
 --
--- The consequence was worse than a missing function. Dead-lettering runs inside a
--- transaction that archives the message and raises the alert together, so the
--- undefined function would have aborted both: a poison message would never have
--- been parked, it would have been retried forever, and the alert saying so would
--- never have been sent. The one path built to make failure loud was itself a
--- silent failure. Nothing has hit it yet because no handler existed to fail.
+-- It does exist in the current database - somebody created it by hand while the
+-- operator-alerting work was being done - and that is precisely the problem: a
+-- fresh deployment builds its schema from these files, so it would come up
+-- without the function, and the difference would stay invisible until the first
+-- poison message.
+--
+-- The consequence there is worse than a missing function. Dead-lettering runs
+-- inside a transaction that archives the message and raises the alert together,
+-- so an undefined function aborts both: the message is never parked, it is
+-- retried forever, and the alert that would have said so is never sent. The one
+-- path built to make failure loud would itself have failed silently.
+--
+-- The signature is recreated rather than adopted, because the hand-made one
+-- names its last parameter `p_runway` where the schema comment and the rest of
+-- the codebase say `runway_minutes`, and CREATE OR REPLACE cannot rename a
+-- parameter. Dropping first is safe: the only caller passes arguments
+-- positionally.
+DROP FUNCTION IF EXISTS app.raise_alert(text, public.alert_severity, text, uuid, integer);
 
 --------------------------------------------------------------------------------
 -- 1. Raising an alert
@@ -17,7 +28,7 @@
 
 CREATE OR REPLACE FUNCTION app.raise_alert(
   p_dedupe_key      text,
-  p_severity        alert_severity,
+  p_severity        public.alert_severity,
   p_message_tr      text,
   p_source_id       uuid DEFAULT NULL,
   p_runway_minutes  integer DEFAULT NULL
@@ -50,7 +61,7 @@ BEGIN
 END;
 $$;
 
-COMMENT ON FUNCTION app.raise_alert(text, alert_severity, text, uuid, integer) IS
+COMMENT ON FUNCTION app.raise_alert(text, public.alert_severity, text, uuid, integer) IS
   'Open an operator alert, or bump the existing open one. Deduplication is the point: fifty messages for one broken parser is how an alert channel gets muted.';
 
 --------------------------------------------------------------------------------

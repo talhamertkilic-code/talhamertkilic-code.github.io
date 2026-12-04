@@ -1,0 +1,11 @@
+-- One enum, in its own migration, and the reason is not style.
+--
+-- Each migration file is executed as a single multi-statement batch, and
+-- PostgreSQL parses the whole batch before running any of it. A type created by
+-- an earlier statement in the same file therefore does not exist yet when a
+-- later statement's *signature* is parsed - so `CREATE TYPE crawl_tier` followed
+-- by a function returning `crawl_tier` fails with "type crawl_tier does not
+-- exist", which reads like the type was never created at all.
+--
+-- Found by running the migration rather than by reading it.
+CREATE TYPE crawl_tier AS ENUM ('in_window', 'off_window');

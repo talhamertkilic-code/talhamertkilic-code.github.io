@@ -23,7 +23,7 @@ CREATE TABLE oauth_states (
   -- of the firm's identity when the callback returns.
   org_id        uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id       uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  provider      email_provider NOT NULL,
+  provider      public.email_provider NOT NULL,
 
   -- PKCE. Google does not require it for a confidential web client, but it costs
   -- one hash and removes the whole class of attack where an authorization code
@@ -58,7 +58,7 @@ CREATE OR REPLACE FUNCTION app.begin_oauth_flow(
   p_state_hash    text,
   p_org_id        uuid,
   p_user_id       uuid,
-  p_provider      email_provider,
+  p_provider      public.email_provider,
   p_pkce_verifier text
 ) RETURNS uuid
 LANGUAGE plpgsql
@@ -100,7 +100,7 @@ $$;
 -- race where they would.
 
 CREATE OR REPLACE FUNCTION app.consume_oauth_state(p_state_hash text)
-RETURNS TABLE (org_id uuid, user_id uuid, provider email_provider, pkce_verifier text)
+RETURNS TABLE (org_id uuid, user_id uuid, provider public.email_provider, pkce_verifier text)
 LANGUAGE sql
 SECURITY DEFINER
 SET search_path = ''
@@ -116,9 +116,9 @@ $$;
 COMMENT ON FUNCTION app.consume_oauth_state(text) IS
   'Redeem a state exactly once. Returns no rows for an unknown, expired or already-used state - the callback treats all three identically.';
 
-REVOKE ALL ON FUNCTION app.begin_oauth_flow(text, uuid, uuid, email_provider, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.begin_oauth_flow(text, uuid, uuid, public.email_provider, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app.consume_oauth_state(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.begin_oauth_flow(text, uuid, uuid, email_provider, text) TO mr_app;
+GRANT EXECUTE ON FUNCTION app.begin_oauth_flow(text, uuid, uuid, public.email_provider, text) TO mr_app;
 GRANT EXECUTE ON FUNCTION app.consume_oauth_state(text) TO mr_app;
 
 --------------------------------------------------------------------------------
@@ -129,7 +129,7 @@ GRANT EXECUTE ON FUNCTION app.consume_oauth_state(text) TO mr_app;
 -- model rests on this value being one we found rather than one we were handed.
 
 CREATE OR REPLACE FUNCTION app.resolve_membership(p_auth_subject text)
-RETURNS TABLE (user_id uuid, org_id uuid, role membership_role, email text)
+RETURNS TABLE (user_id uuid, org_id uuid, role public.membership_role, email text)
 LANGUAGE sql
 STABLE
 SECURITY DEFINER

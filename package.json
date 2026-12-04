@@ -21,7 +21,8 @@
     "db:generate": "npm run db:generate -w @mr/db",
     "db:migrate": "npm run db:migrate -w @mr/db",
     "api:dev": "npm run dev -w @mr/api",
-    "worker:dev": "npm run dev -w @mr/worker"
+    "worker:dev": "npm run dev -w @mr/worker",
+    "db:audit": "npm run db:audit -w @mr/db"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
