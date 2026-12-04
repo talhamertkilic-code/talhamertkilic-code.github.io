@@ -1,3 +1,4 @@
+import type { Decision, RelevanceRule } from './relevance';
 import type { Language, License, Sector, Topic } from './taxonomy';
 import type { DocumentAudience } from './targeting';
 
@@ -165,6 +166,22 @@ MADDE 2 — Bu Tebliğ ile belirlenen ücretler, bu tarihten sonra başlayan ara
 MADDE 3 — Bu Tebliğ 1/1/2027 tarihinde yürürlüğe girer.
 
 MADDE 4 — Bu Tebliğ hükümlerini Adalet Bakanı yürütür.`;
+
+const EVL_TEXT = `MADDE 1 — Evlendirme Yönetmeliğinin 16 ncı maddesinin birinci fıkrasına aşağıdaki cümle eklenmiştir.
+
+"Evlenme başvurusunda istenen sağlık raporu, Sağlık Bakanlığının elektronik sisteminden doğrulanabildiği hâllerde ayrıca istenmez."
+
+MADDE 2 — Bu Yönetmelik yayımı tarihinde yürürlüğe girer.
+
+MADDE 3 — Bu Yönetmelik hükümlerini İçişleri Bakanı yürütür.`;
+
+const TC_TEXT = `MADDE 1 — Tıbbi Cihaz Satış, Reklam ve Tanıtım Yönetmeliğinin 20 nci maddesine aşağıdaki fıkra eklenmiştir.
+
+"(4) Satış merkezlerinin sosyal medya hesapları üzerinden yaptığı paylaşımlar da bu Yönetmelikte yer alan reklam ve tanıtım hükümlerine tabidir."
+
+MADDE 2 — Bu Yönetmelik yayımı tarihinde yürürlüğe girer.
+
+MADDE 3 — Bu Yönetmelik hükümlerini Sağlık Bakanı yürütür.`;
 
 const TBK_TEXT = `MADDE 1 — Bu Tebliğin amacı, 11/1/2011 tarihli ve 6098 sayılı Türk Borçlar Kanununun 344 üncü maddesi uyarınca konut ve çatılı işyeri kiralarında kira bedelinin belirlenmesine ilişkin usul ve esasları düzenlemektir.
 
@@ -401,6 +418,120 @@ export const CHANGES: PublishedChange[] = [
     ),
     generated: [],
   },
+  {
+    // A family-law amendment in a fintech practice's inbox: the kind of item the
+    // firm has closed three times this month, which is what the suggestion
+    // card in the inbox is about.
+    id: 'd-5',
+    status: 'pending_review',
+    origin: 'live',
+    title: 'Evlendirme Yönetmeliğinde Değişiklik Yapılmasına Dair Yönetmelik',
+    sourceNameTr: 'Resmî Gazete',
+    sourceDomain: 'resmigazete.gov.tr',
+    sourceUrl: 'https://www.resmigazete.gov.tr/eskiler/2026/09/20260912-3.htm',
+    officialRef: 'RG 33372',
+    publishedAt: '2026-09-12',
+    observedAt: '2026-09-12T06:38:00+03:00',
+    suggestedAudience: 'none',
+    audienceConfidence: 91,
+    urgency: 'normal',
+    topics: ['family_and_inheritance'],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: true,
+    fullText: EVL_TEXT,
+    bodySource: 'published',
+    flash: flash(
+      'Evlenme başvurusunda sağlık raporu e-sistemden doğrulanabilecek',
+      'Sağlık raporu Sağlık Bakanlığının elektronik sisteminden doğrulanabiliyorsa evlenme başvurusunda ayrıca istenmeyecek. Değişiklik yayımı tarihinde yürürlüğe girdi.',
+      'practice',
+      [
+        {
+          quote: 'elektronik sisteminden doğrulanabildiği hâllerde ayrıca istenmez',
+          verified: true,
+          reasonTr: 'Değişikliğin tamamı bu cümlede: rapor kalkmıyor, doğrulanabiliyorsa ayrıca istenmiyor.',
+          startOffset: EVL_TEXT.indexOf('elektronik sisteminden doğrulanabildiği'),
+          endOffset:
+            EVL_TEXT.indexOf('elektronik sisteminden doğrulanabildiği') +
+            'elektronik sisteminden doğrulanabildiği hâllerde ayrıca istenmez'.length,
+        },
+      ],
+      '2026-09-12T06:41:00+03:00',
+    ),
+    generated: [],
+  },
+  {
+    // Moved aside by the firm's own rule (health, accepted in August): still here,
+    // in the low-priority tab, and not counted in the notification email.
+    id: 'd-6',
+    status: 'pending_review',
+    origin: 'live',
+    title: 'Tıbbi Cihaz Satış, Reklam ve Tanıtım Yönetmeliğinde Değişiklik Yapılmasına Dair Yönetmelik',
+    sourceNameTr: 'Resmî Gazete',
+    sourceDomain: 'resmigazete.gov.tr',
+    sourceUrl: 'https://www.resmigazete.gov.tr/eskiler/2026/09/20260913-4.htm',
+    officialRef: 'RG 33373',
+    publishedAt: '2026-09-13',
+    observedAt: '2026-09-13T06:44:00+03:00',
+    suggestedAudience: 'entrepreneur',
+    audienceConfidence: 72,
+    urgency: 'normal',
+    topics: ['health'],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: false,
+    fullText: TC_TEXT,
+    bodySource: 'published',
+    flash: flash(
+      'Tıbbi cihaz tanıtım kuralları sosyal medyayı da kapsıyor',
+      'Satış merkezlerinin sosyal medya hesaplarından yaptığı paylaşımlar da yönetmeliğin reklam ve tanıtım hükümlerine tabi. Değişiklik yayımı tarihinde yürürlüğe girdi.',
+      'entrepreneur',
+      [
+        {
+          quote: 'sosyal medya hesapları üzerinden yaptığı paylaşımlar da',
+          verified: true,
+          reasonTr: 'Kapsamı genişleten ifade: sosyal medya paylaşımı artık ayrı bir alan değil.',
+          startOffset: TC_TEXT.indexOf('sosyal medya hesapları'),
+          endOffset:
+            TC_TEXT.indexOf('sosyal medya hesapları') + 'sosyal medya hesapları üzerinden yaptığı paylaşımlar da'.length,
+        },
+      ],
+      '2026-09-13T06:47:00+03:00',
+    ),
+    generated: [],
+  },
+];
+
+/**
+ * "Now" for the stand-in panel, the same day the calendar counts from - so the
+ * thirty-day window below holds whatever the viewer's clock says.
+ */
+export const STAND_IN_NOW = '2026-09-14T12:00:00+03:00';
+
+/**
+ * The firm's rules: one accepted in August (health - it closed four such items
+ * in a fortnight), which is why d-6 waits in the low-priority tab.
+ */
+export const RELEVANCE_RULES: RelevanceRule[] = [
+  { id: 'r-1', kind: 'topic', topic: 'health', sourceNameTr: null, state: 'active', decidedAt: '2026-08-27T10:05:00+03:00' },
+];
+
+/**
+ * The firm's decisions over the last thirty days, as `relevanceSuggestions`
+ * reads them from its drafts. Three family-law items closed as "not ours" and
+ * none approved is the suggestion the inbox shows; two tax summaries closed as
+ * wrong teach nothing, and tax is approved regularly anyway.
+ */
+export const DECISIONS: Decision[] = [
+  { topics: ['family_and_inheritance'], sourceNameTr: 'Resmî Gazete', outcome: 'discarded', reason: 'konu_ilgisiz', at: '2026-08-21T09:10:00+03:00' },
+  { topics: ['family_and_inheritance'], sourceNameTr: 'Resmî Gazete', outcome: 'discarded', reason: 'konu_ilgisiz', at: '2026-09-01T08:52:00+03:00' },
+  { topics: ['family_and_inheritance', 'procedure_and_enforcement'], sourceNameTr: 'Resmî Gazete', outcome: 'discarded', reason: 'onemsiz', at: '2026-09-08T10:31:00+03:00' },
+  { topics: ['tax'], sourceNameTr: 'Gelir İdaresi Başkanlığı', outcome: 'discarded', reason: 'ozet_hatali', at: '2026-09-03T11:02:00+03:00' },
+  { topics: ['tax'], sourceNameTr: 'Gelir İdaresi Başkanlığı', outcome: 'discarded', reason: 'ozet_hatali', at: '2026-09-05T09:40:00+03:00' },
+  { topics: ['tax'], sourceNameTr: 'Gelir İdaresi Başkanlığı', outcome: 'approved', at: '2026-09-09T14:20:00+03:00' },
+  { topics: ['banking', 'aml_and_fx'], sourceNameTr: 'Resmî Gazete', outcome: 'approved', at: '2026-09-04T09:15:00+03:00' },
+  { topics: ['data_protection'], sourceNameTr: 'Kişisel Verileri Koruma Kurumu', outcome: 'approved', at: '2026-09-10T16:05:00+03:00' },
+  { topics: ['procedure_and_enforcement'], sourceNameTr: 'Resmî Gazete', outcome: 'approved', at: '2026-09-02T08:30:00+03:00' },
 ];
 
 /**
@@ -512,7 +643,7 @@ export const STATUS_LABEL: Record<DraftStatus, string> = {
   edited: 'Düzenlendi',
   approved: 'Onaylandı',
   sent: 'Gönderildi',
-  discarded: 'Reddedildi',
+  discarded: 'Kapatıldı',
 };
 
 /** Turkish long date, the way a citation is written. */

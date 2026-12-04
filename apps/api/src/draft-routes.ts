@@ -18,7 +18,9 @@ import {
   requestDraftTranslation,
   getDraftView,
   listDrafts,
+  relevanceSuggestions,
   type Database,
+  type DiscardCategory,
   type DraftStatus,
 } from '@mr/db';
 import { z } from 'zod';
@@ -58,17 +60,53 @@ const approveSchema = z.object({
     .max(5_000, 'Alıcı listesi çok uzun.'),
 });
 
-const discardSchema = z.object({
-  gerekce: z
-    .string({ error: '`gerekce` zorunludur.' })
-    .trim()
-    .min(
-      3,
-      '`gerekce` zorunludur. Bu alan "özet yanlıştı" ile "bu kaynak gereksiz" ' +
-        'arasındaki farkı gösteren tek sinyaldir ve ikisi farklı düzeltme gerektirir.',
-    )
-    .max(2_000, 'Gerekçe en fazla 2.000 karakter olabilir.'),
-});
+/**
+ * Why a draft was closed, from a closed list.
+ *
+ * The distinction the free-text reason used to carry alone: "not our subject"
+ * and "not a source we need" teach the inbox what this firm reads, while "the
+ * summary was wrong" is about us and must never teach it to hide a regulation.
+ */
+const DISCARD_REASONS = {
+  konu_ilgisiz: { category: 'not_relevant_topic', labelTr: 'Konumuz değil' },
+  kaynak_ilgisiz: { category: 'not_relevant_source', labelTr: 'Bu kaynağı izlememiz gerekmiyor' },
+  onemsiz: { category: 'too_minor', labelTr: 'Rutin, işlem gerektirmiyor' },
+  ozet_hatali: { category: 'summary_wrong', labelTr: 'Özet hatalı' },
+  mukerrer: { category: 'duplicate', labelTr: 'Mükerrer' },
+  diger: { category: 'other', labelTr: 'Diğer' },
+} as const satisfies Record<string, { category: DiscardCategory; labelTr: string }>;
+
+type DiscardReason = keyof typeof DISCARD_REASONS;
+const DISCARD_REASON_KEYS = Object.keys(DISCARD_REASONS) as [DiscardReason, ...DiscardReason[]];
+
+const discardSchema = z
+  .object({
+    neden: z
+      .enum(DISCARD_REASON_KEYS, {
+        error: '`neden` şunlardan biri olmalı: ' + DISCARD_REASON_KEYS.join(', ') + '.',
+      })
+      .optional(),
+    gerekce: z
+      .string({ error: '`gerekce` metin olmalı.' })
+      .trim()
+      .max(2_000, 'Gerekçe en fazla 2.000 karakter olabilir.')
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    // A listed reason is enough on its own; "other", or no reason at all, has to
+    // say what it is - otherwise the discard teaches nobody anything.
+    const needsText = value.neden === undefined || value.neden === 'diger';
+    if (needsText && (value.gerekce ?? '').length < 3) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['gerekce'],
+        message:
+          value.neden === 'diger'
+            ? '"Diğer" seçildiğinde kısa bir gerekçe yazın.'
+            : '`neden` ya da `gerekce` gerekli: "konumuz değil" ile "özet yanlıştı" farklı düzeltme ister.',
+      });
+    }
+  });
 
 const recipientSchema = z.object({
   muvekkilId: z.uuid({ error: '`muvekkilId` gerekli.' }),
@@ -124,17 +162,24 @@ export async function getDraftInbox(
   }
   const limit = intParam(query, 'adet', { fallback: 25, min: 1, max: 100 });
   if (!limit.ok) return limit.response;
+  const priority = query.get('oncelik');
+  if (priority !== null && priority !== 'normal' && priority !== 'dusuk') {
+    return json(400, { error: '`oncelik` "normal" veya "dusuk" olmalı.' });
+  }
 
   const page = await listDrafts(deps.db, user.orgId, {
     ...(requested.length > 0 ? { statuses: requested } : {}),
     limit: limit.value,
     ...(beforeDate ? { before: beforeDate } : {}),
+    ...(priority ? { priority: priority === 'dusuk' ? 'low' : 'normal' } : {}),
   });
 
   return json(200, {
     taslaklar: page.drafts,
     // The number that decides whether the lawyer opens the product today.
     bekleyen: page.pendingTotal,
+    // Waiting too, but moved aside by the firm's own rules.
+    dusukOncelikBekleyen: page.lowPriorityPending,
     sonrakiSayfa: page.nextCursor?.toISOString() ?? null,
   });
 }
@@ -350,10 +395,13 @@ export async function postDiscardDraft(
   const parsed = parseBody(discardSchema, body ?? {});
   if (!parsed.ok) return parsed.response;
 
+  const reason = parsed.data.neden ? DISCARD_REASONS[parsed.data.neden] : DISCARD_REASONS.diger;
   const { discarded } = await discardDraft(deps.db, user.orgId, {
     draftId,
     userId: user.userId,
-    reason: parsed.data.gerekce,
+    // The lawyer's words when there are any, the listed reason otherwise.
+    reason: parsed.data.gerekce || reason.labelTr,
+    category: reason.category,
   });
 
   if (!discarded) {
@@ -362,8 +410,12 @@ export async function postDiscardDraft(
     });
   }
 
-  deps.log?.({ event: 'draft_discarded', orgId: user.orgId, draftId });
-  return json(200, { reddedildi: true });
+  deps.log?.({ event: 'draft_discarded', orgId: user.orgId, draftId, category: reason.category });
+  // The moment to ask is the moment the pattern shows: the third "not our
+  // subject" in a month comes back with the question, not a week later in a
+  // settings page nobody opens.
+  const suggestions = await relevanceSuggestions(deps.db, user.orgId);
+  return json(200, { reddedildi: true, oneriler: suggestions });
 }
 
 /** POST /taslaklar/:id/alicilar - the lawyer overruling the targeting engine. */

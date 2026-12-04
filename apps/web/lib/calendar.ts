@@ -39,6 +39,20 @@ export const CALENDAR_ENTRIES: readonly CalendarEntry[] = [
     quote: 'Bu Karar yayımı tarihinde yürürlüğe girer.',
   },
   {
+    changeId: 'd-5',
+    kind: 'effective',
+    dueOn: '2026-09-12',
+    basis: 'publication_date',
+    quote: 'Bu Yönetmelik yayımı tarihinde yürürlüğe girer.',
+  },
+  {
+    changeId: 'd-6',
+    kind: 'effective',
+    dueOn: '2026-09-13',
+    basis: 'publication_date',
+    quote: 'Bu Yönetmelik yayımı tarihinde yürürlüğe girer.',
+  },
+  {
     changeId: 'd-2',
     kind: 'deadline',
     dueOn: '2026-12-31',

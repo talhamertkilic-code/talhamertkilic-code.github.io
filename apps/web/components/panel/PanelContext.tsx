@@ -7,6 +7,7 @@ import { planByKey, type Plan } from '@/lib/product';
 import { UpgradeDialog } from './UpgradeDialog';
 import { DpaDialog } from './DpaDialog';
 import { ConnectMailboxDialog } from './ConnectMailboxDialog';
+import { RelevanceProvider } from './RelevanceContext';
 
 /**
  * The firm the panel is drawn for, and the three dialogs any screen can open.
@@ -109,7 +110,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
 
   return (
     <PanelContext.Provider value={value}>
-      {children}
+      <RelevanceProvider>{children}</RelevanceProvider>
 
       {upgradeFeature && (
         <UpgradeDialog

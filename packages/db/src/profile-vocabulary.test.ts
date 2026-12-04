@@ -31,7 +31,19 @@ function checkValues(constraint: string): string[] {
   return [...last[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1] ?? '');
 }
 
+/** The values in a scalar check written `ARRAY[<col>] <@ ARRAY[...]`. */
+function scalarCheckValues(constraint: string): string[] {
+  const pattern = new RegExp(`CONSTRAINT ${constraint} CHECK \\([a-z_]+ IS NULL OR ARRAY\\[[a-z_]+\\] <@ ARRAY\\[([^\\]]*)\\]`, 'g');
+  const last = [...allMigrations.matchAll(pattern)].at(-1);
+  if (!last?.[1]) throw new Error(`no CHECK constraint named ${constraint} in the migrations`);
+  return [...last[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1] ?? '');
+}
+
 describe('profile vocabulary: database and application agree', () => {
+  it('relevance_rules_topic_valid holds exactly the application topics', () => {
+    expect([...scalarCheckValues('relevance_rules_topic_valid')].sort()).toEqual([...topicSchema.options].sort());
+  });
+
   it.each([
     ['recipients_sectors_valid', SECTORS],
     ['document_tags_sectors_valid', SECTORS],

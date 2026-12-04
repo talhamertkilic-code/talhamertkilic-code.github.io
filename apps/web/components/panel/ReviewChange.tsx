@@ -11,6 +11,7 @@ import {
   type PublishedChange,
 } from '@/lib/panel-data';
 import { englishFor, englishIsStale, type EnglishText } from '@/lib/english';
+import { discardReason, subjectLabelTr, type Suggestion } from '@/lib/relevance';
 import { summaryFor } from '@/lib/summaries';
 import type { TargetDocument } from '@/lib/targeting';
 import { LICENSE_LABELS_TR, SECTOR_LABELS_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
@@ -18,6 +19,9 @@ import { SourceText } from './SourceText';
 import { StylePicker } from './StylePicker';
 import { RecipientPicker, chosenRecipients, type RecipientSelection } from './RecipientPicker';
 import { usePanel } from './PanelContext';
+import { DiscardDialog } from './DiscardDialog';
+import { useRelevance } from './RelevanceContext';
+import { RelevanceSuggestion } from './RelevanceSuggestion';
 
 type Lens = GeneratedSummary['audience'];
 
@@ -84,7 +88,13 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const [selection, setSelection] = useState<RecipientSelection>({ removed: new Set(), added: new Set() });
   const [confirming, setConfirming] = useState(false);
   const [approved, setApproved] = useState<null | { at: Date; count: number; queued: boolean }>(null);
+  const [discarding, setDiscarding] = useState(false);
+  // The suggestion this discard completed, asked right here rather than later.
+  const [followUp, setFollowUp] = useState<Suggestion | null>(null);
   const panel = usePanel();
+  const relevance = useRelevance();
+  const closed = relevance.closedOf(change);
+  const demotedBy = relevance.demotedBy(change);
   const delivers = panel.allows('delivery') && !practiceOnly;
 
   // The lens the summary is written through. A document for both audiences is
@@ -151,6 +161,16 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
         </svg>
         Yayımlananlar
       </Link>
+
+      {demotedBy && (
+        <p className="mb-4 rounded-xl border border-black/8 bg-paper-50 px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper-muted">
+          <span className="font-semibold text-text-on-paper">Düşük öncelik.</span> “{subjectLabelTr(demotedBy)}” kuralınız bu
+          yayını geri plana aldı; bildirim e-postasında sayılmaz.{' '}
+          <Link href="/panel/ayarlar#oncelik" className="text-text-on-paper underline underline-offset-4">
+            Kuralı gör
+          </Link>
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
         <div className="min-w-0 space-y-5">
@@ -559,7 +579,8 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
         {/* ------------------------------ right rail ------------------------- */}
         <aside className="space-y-5 lg:sticky lg:top-[88px]">
-          {practiceOnly ? (
+          {/* A closed publication has no list to check: the rail says what was decided. */}
+          {closed ? null : practiceOnly ? (
             <section className="rounded-card border border-black/8 bg-paper-50 p-5">
               <p className="eyebrow text-text-on-paper-muted">Avukat notu · müvekkile gitmez</p>
               <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
@@ -605,7 +626,31 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             </section>
           )}
 
-          {approved ? (
+          {closed ? (
+            <>
+              <section className="rounded-card border border-black/10 bg-paper-50 p-5" role="status">
+                <p className="eyebrow text-text-on-paper-muted">Kapatıldı</p>
+                <p className="mt-2 text-[14px] font-semibold leading-[1.45] text-text-on-paper">
+                  {discardReason(closed.reason).labelTr}
+                </p>
+                {closed.note && <p className="mt-1.5 text-[13px] leading-[1.6] text-text-on-paper-muted">“{closed.note}”</p>}
+                <p className="mt-3 text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+                  {discardReason(closed.reason).teaches
+                    ? 'Kutunuz bunu not etti. Bir örüntü çıkarsa size soracak; kendiliğinden hiçbir şeyi geri plana almaz.'
+                    : closed.reason === 'ozet_hatali'
+                      ? 'Özet ekibimize iletildi. Bu seçim kutunuzun sıralamasını değiştirmez.'
+                      : 'Kaydedildi. Bu seçim kutunuzun sıralamasını değiştirmez.'}
+                </p>
+                <Link
+                  href="/panel"
+                  className="mt-4 inline-flex text-[13px] font-semibold text-seal-600 underline underline-offset-4"
+                >
+                  Sıradaki yayına dön
+                </Link>
+              </section>
+              {followUp && <RelevanceSuggestion suggestion={followUp} tone="rail" />}
+            </>
+          ) : approved ? (
             <section className="rounded-card border border-verdict-500/30 bg-verdict-500/[0.05] p-5" role="status">
               <p className="eyebrow text-verdict-600">Onaylandı</p>
               <p className="mt-2 text-[14px] font-semibold leading-[1.45] text-text-on-paper">
@@ -690,6 +735,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setDiscarding(true)}
                   className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper-muted transition-colors duration-200 hover:border-seal-500/40 hover:text-seal-600"
                 >
                   İlgilendirmiyor
@@ -698,6 +744,16 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             </section>
           )}
         </aside>
+
+        {discarding && (
+          <DiscardDialog
+            onClose={() => setDiscarding(false)}
+            onDiscard={(reason, note) => {
+              setFollowUp(relevance.discard(change, reason, note));
+              setDiscarding(false);
+            }}
+          />
+        )}
 
         {confirming && (
           <Dialog

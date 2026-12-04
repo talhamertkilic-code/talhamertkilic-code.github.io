@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CHANGES,
   DOCUMENT_AUDIENCE_LABEL,
@@ -10,7 +10,10 @@ import {
   type DraftStatus,
   type PublishedChange,
 } from '@/lib/panel-data';
+import { subjectLabelTr, type RelevanceRule } from '@/lib/relevance';
 import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
+import { useRelevance } from './RelevanceContext';
+import { DecisionNotice, RelevanceSuggestion } from './RelevanceSuggestion';
 
 /**
  * What was published, and what still needs a look.
@@ -23,23 +26,46 @@ import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR } from '@/lib/taxo
  * A list of substantial rows rather than a table: the job here is one document
  * at a time, and a row with room answers "is this mine" faster than eight narrow
  * columns do.
+ *
+ * What the firm's own rules moved aside waits in its own tab rather than
+ * disappearing: out of the way of the morning, out of the notification email,
+ * and one click from being read.
  */
 
-const FILTERS: { key: DraftStatus | 'all'; label: string }[] = [
+type Filter = DraftStatus | 'all' | 'low';
+
+const FILTERS: { key: Filter; label: string }[] = [
   { key: 'pending_review', label: 'İncelenmedi' },
   { key: 'edited', label: 'Üzerinde çalışılan' },
   { key: 'approved', label: 'Onaylandı' },
+  { key: 'low', label: 'Düşük öncelik' },
   { key: 'all', label: 'Tümü' },
 ];
 
 export function ChangeInbox() {
-  const [filter, setFilter] = useState<DraftStatus | 'all'>('pending_review');
+  const [filter, setFilter] = useState<Filter>('pending_review');
   const [query, setQuery] = useState('');
+  const relevance = useRelevance();
+  const { notice, clearNotice } = relevance;
+  // Said once: leaving the inbox clears it.
+  useEffect(() => clearNotice, [clearNotice]);
+
+  const matches = useMemo(() => {
+    return (change: PublishedChange, key: Filter): boolean => {
+      const status = relevance.statusOf(change);
+      const demoted = relevance.demotedBy(change) !== null;
+      if (key === 'all') return true;
+      if (key === 'low') return demoted;
+      // Open work in the normal tabs is what the rules have not moved aside.
+      if (key === 'pending_review' || key === 'edited') return status === key && !demoted;
+      return status === key;
+    };
+  }, [relevance]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr');
     return CHANGES.filter((change) => {
-      if (filter !== 'all' && change.status !== filter) return false;
+      if (!matches(change, filter)) return false;
       if (!needle) return true;
       return (
         change.title.toLocaleLowerCase('tr').includes(needle) ||
@@ -48,17 +74,29 @@ export function ChangeInbox() {
         change.topics.some((t) => TOPIC_LABELS_TR[t].toLocaleLowerCase('tr').includes(needle))
       );
     });
-  }, [filter, query]);
+  }, [filter, query, matches]);
 
   const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const change of CHANGES) map.set(change.status, (map.get(change.status) ?? 0) + 1);
-    map.set('all', CHANGES.length);
+    const map = new Map<Filter, number>();
+    for (const item of FILTERS) map.set(item.key, CHANGES.filter((c) => matches(c, item.key)).length);
     return map;
-  }, []);
+  }, [matches]);
 
   return (
     <div className="mx-auto max-w-[1080px]">
+      {notice && (
+        <div className="mb-5">
+          <DecisionNotice text={notice} onDismiss={clearNotice} />
+        </div>
+      )}
+      {relevance.suggestions.length > 0 && (
+        <div className="mb-5 space-y-3">
+          {relevance.suggestions.slice(0, 2).map((s) => (
+            <RelevanceSuggestion key={`${s.kind}-${s.topic ?? s.sourceNameTr}`} suggestion={s} />
+          ))}
+        </div>
+      )}
+
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
@@ -107,13 +145,23 @@ export function ChangeInbox() {
         </label>
       </div>
 
+      {filter === 'low' && (
+        <p className="mb-4 text-[13px] leading-[1.65] text-text-on-paper-muted">
+          Kurallarınızın geri plana aldığı yayınlar. Bildirim e-postasında sayılmazlar; kritik bir yayın hiçbir
+          kuralla buraya düşmez.{' '}
+          <Link href="/panel/ayarlar#oncelik" className="text-text-on-paper underline underline-offset-4">
+            Kuralları düzenle
+          </Link>
+        </p>
+      )}
+
       {visible.length === 0 ? (
-        <Empty query={query} />
+        <Empty query={query} low={filter === 'low'} />
       ) : (
         <ul className="space-y-3">
           {visible.map((change) => (
             <li key={change.id}>
-              <ChangeRow change={change} />
+              <ChangeRow change={change} status={relevance.statusOf(change)} demotedBy={relevance.demotedBy(change)} />
             </li>
           ))}
         </ul>
@@ -128,11 +176,21 @@ const SPINE: Record<PublishedChange['urgency'], string> = {
   low: 'bg-black/12',
 };
 
-function ChangeRow({ change }: { change: PublishedChange }) {
+function ChangeRow({
+  change,
+  status,
+  demotedBy,
+}: {
+  change: PublishedChange;
+  status: DraftStatus;
+  demotedBy: RelevanceRule | null;
+}) {
   return (
     <Link
       href={`/panel/mevzuat/${change.id}`}
-      className="group relative flex overflow-hidden rounded-card border border-black/8 bg-paper-50 transition-all duration-300 hover:border-black/16 hover:bg-white hover:shadow-[0_10px_30px_-16px_rgba(0,0,0,0.25)]"
+      className={`group relative flex overflow-hidden rounded-card border border-black/8 transition-all duration-300 hover:border-black/16 hover:bg-white hover:shadow-[0_10px_30px_-16px_rgba(0,0,0,0.25)] ${
+        demotedBy || status === 'discarded' ? 'bg-paper-100/70' : 'bg-paper-50'
+      }`}
     >
       <span aria-hidden className={`w-[3px] shrink-0 ${SPINE[change.urgency]}`} />
 
@@ -189,6 +247,14 @@ function ChangeRow({ change }: { change: PublishedChange }) {
               {TOPIC_LABELS_TR[topic]}
             </span>
           ))}
+          {demotedBy && (
+            <span
+              title="Öncelik kurallarınızdan biri bu yayını geri plana aldı. Bildirim e-postasında sayılmaz."
+              className="rounded-full bg-black/[0.06] px-2.5 py-1 text-[12px] text-text-on-paper-muted"
+            >
+              düşük öncelik · {subjectLabelTr(demotedBy)}
+            </span>
+          )}
           {change.origin === 'backfill' && (
             <span
               title="Hesabınız açılmadan önceki 30 gün içinde yayımlandı; ilk gününüz boş kalmasın diye kutunuza eklendi."
@@ -199,14 +265,14 @@ function ChangeRow({ change }: { change: PublishedChange }) {
           )}
           <span
             className={`cite ml-auto rounded-full px-2.5 py-1 ${
-              change.status === 'approved'
+              status === 'approved'
                 ? 'bg-verdict-500/10 text-verdict-600'
-                : change.status === 'edited'
+                : status === 'edited'
                   ? 'bg-brass-400/12 text-brass-500'
                   : 'bg-black/[0.05] text-text-on-paper-muted'
             }`}
           >
-            {STATUS_LABEL[change.status]}
+            {STATUS_LABEL[status]}
           </span>
         </div>
       </div>
@@ -223,16 +289,18 @@ function ChangeRow({ change }: { change: PublishedChange }) {
   );
 }
 
-function Empty({ query }: { query: string }) {
+function Empty({ query, low }: { query: string; low: boolean }) {
   return (
     <div className="rounded-card border border-dashed border-black/12 bg-paper-50 px-6 py-16 text-center">
       <p className="display text-[20px] text-text-on-paper">
-        {query ? 'Aramanıza uyan yayın yok' : 'Bu kutuda bir şey yok'}
+        {query ? 'Aramanıza uyan yayın yok' : low ? 'Geri plana alınmış yayın yok' : 'Bu kutuda bir şey yok'}
       </p>
       <p className="mx-auto mt-2 max-w-[46ch] text-[14px] leading-[1.7] text-text-on-paper-muted">
         {query
           ? 'Farklı bir başlık, RG sayısı veya konu deneyin.'
-          : 'Kaynaklar her gün taranıyor. Sizi ilgilendiren bir değişiklik yayımlandığında burada göreceksiniz.'}
+          : low
+            ? 'İlgilendirmediğini söylediğiniz yayınlardan bir örüntü çıkınca size soracağız; onayınız olmadan hiçbir şey buraya düşmez.'
+            : 'Kaynaklar her gün taranıyor. Sizi ilgilendiren bir değişiklik yayımlandığında burada göreceksiniz.'}
       </p>
     </div>
   );

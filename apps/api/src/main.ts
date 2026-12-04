@@ -60,6 +60,7 @@ import {
   getNotificationSettings,
   patchNotificationSettings,
 } from './notification-routes.js';
+import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relevance-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import {
@@ -661,6 +662,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send(res, await postDraftRecipient(product, req.headers.authorization, draftId, body));
           return;
         }
+      }
+
+      // What the inbox learned from the firm's discards, and the rules it accepted.
+      if (url.pathname === '/ayarlar/oncelik') {
+        if (method === 'GET') {
+          send(res, await getRelevance(product, req.headers.authorization));
+          return;
+        }
+        if (method === 'POST') {
+          send(res, await postRelevanceDecision(product, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+      }
+      const rulePath = /^\/ayarlar\/oncelik\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
+      if (rulePath?.[1] && method === 'PATCH') {
+        send(res, await patchRelevanceRule(product, req.headers.authorization, rulePath[1], await readJsonBody(req)));
+        return;
       }
 
       if (url.pathname === '/ayarlar/alan-adi' && domainSettings) {

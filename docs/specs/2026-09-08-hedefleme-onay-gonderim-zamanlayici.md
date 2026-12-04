@@ -235,6 +235,33 @@ Uygulama katmanı doğru davransa bile kural veritabanında da durur:
 - `recipients` üstünde `INSERT`/`UPDATE` için RLS politikası aynı yetkiyi arar:
   Solo bir büro müvekkil kaydedemez, donmuş bir büro listesini okuyamaz.
 
+### 2.4 Kapatma nedeni ve öğrenen öncelik (2026-09-14)
+
+"İlgilendirmiyor" kapalı bir listeden neden ister (`drafts.discard_category`):
+konumuz değil, bu kaynağı izlememiz gerekmiyor, rutin, özet hatalı, mükerrer,
+diğer. Serbest gerekçe yalnızca "diğer" için zorunludur.
+
+Kutu bu nedenlerden öneri çıkarır; kendisi karar vermez.
+
+- Son 30 günde bir konu en az 3 kez "konumuz değil" ya da "rutin" diye
+  kapatılmış ve o konuda hiçbir taslak onaylanmamışsa konu önerilir. Kaynak için
+  eşik aynıdır, sayılan neden "bu kaynağı izlememiz gerekmiyor"dur.
+- "Özet hatalı" ve "mükerrer" hiçbir zaman sayılmaz: bizim hatamız bir mevzuatı
+  geri plana itmeyi öğretemez.
+- Öneri ancak avukat ya da yönetici kabul ederse kural olur (`relevance_rules`).
+  Asistan öneriyi görür, karar veremez. Reddedilen öneri ve kapatılan kural
+  `declined` olarak kalır ve bir daha önerilmez.
+- Kural taslağı silmez, **düşük önceliğe** alır: taslak kutudaki "Düşük öncelik"
+  sekmesinde durur, bildirim e-postasında (`app.due_notifications`,
+  `notificationLines`) sayılmaz.
+- **Kritik bir belge hiçbir kuralla düşük önceliğe alınmaz** (`app.demoting_rule`).
+- Konu kuralı bir belgeyi ancak belgenin bütün konuları düşürülmüşse kapsar:
+  vergi ve gayrimenkul konulu bir tebliğ, gayrimenkulü düşüren büroya yine
+  normal öncelikle gelir.
+- Öncelik tek yerde verilir. Yeni taslak `BEFORE INSERT` tetikleyicisiyle
+  önceliğiyle doğar; kural değişince `app.reprioritise_open_drafts` açık
+  taslakları yeniden değerlendirir. Onaylanmış taslaklara dokunulmaz.
+
 ---
 
 ## 3. Gönderim

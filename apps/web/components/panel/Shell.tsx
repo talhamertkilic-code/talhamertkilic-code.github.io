@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
-import { CHANGES, CURRENT_USER } from '@/lib/panel-data';
+import { CURRENT_USER } from '@/lib/panel-data';
 import { PLANS } from '@/lib/product';
 import type { GatedFeature, PlanKey } from '@/lib/plan';
 import { usePanel } from './PanelContext';
+import { useRelevance } from './RelevanceContext';
 
 /**
  * The working panel's shell.
@@ -41,8 +42,6 @@ const NAV: NavItem[] = [
   {
     href: '/panel',
     label: 'Yayımlananlar',
-    // What is waiting on a decision - the number the inbox header says too.
-    badge: CHANGES.filter((c) => c.status === 'pending_review').length,
     icon: DraftIcon,
     exact: true,
   },
@@ -66,12 +65,15 @@ export function Shell({
 }: {
   children: ReactNode;
   title: string;
-  lede?: string;
+  lede?: ReactNode;
   actions?: ReactNode;
 }) {
   const pathname = usePathname();
   const [railOpen, setRailOpen] = useState(false);
   const panel = usePanel();
+  // What is waiting on a decision - the number the inbox header says too. Not
+  // what the firm's own rules moved aside: that waits in its own tab.
+  const waiting = useRelevance().waiting;
 
   return (
     <div className="min-h-screen bg-paper-100 [color-scheme:light] lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -113,6 +115,7 @@ export function Shell({
             {NAV.map((item) => {
               const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
               const locked = item.feature ? !panel.allows(item.feature) : false;
+              const badge = item.href === '/panel' ? waiting : item.badge;
               const Icon = item.icon;
               return (
                 <Link
@@ -147,9 +150,9 @@ export function Shell({
                       <LockIcon />
                       Büro
                     </span>
-                  ) : item.badge ? (
+                  ) : badge ? (
                     <span className="cite flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-seal-500 px-1.5 font-medium text-white">
-                      {item.badge}
+                      {badge}
                     </span>
                   ) : null}
                 </Link>

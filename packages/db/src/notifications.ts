@@ -82,6 +82,8 @@ export async function notificationLines(
         -- The thirty days a new firm was given are shown, not announced; the
         -- counts in app.due_notifications leave them out too.
         and d.origin = 'live'
+        -- Demoted by the firm's own rules: in the inbox, not in the email.
+        and d.priority = 'normal'
       -- Critical first, then newest: the order a lawyer would sort them in.
       order by (t.urgency = 'critical') desc nulls last, d.created_at desc
       limit ${limit}

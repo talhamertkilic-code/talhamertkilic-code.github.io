@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { usePanel } from './PanelContext';
+import { RelevanceRules } from './RelevanceRules';
 
 /**
  * Settings, in the order a firm actually needs them.
@@ -164,6 +165,9 @@ export function SettingsScreen() {
           />
         </ul>
       </section>
+
+      {/* ---------------------------- priority rules ------------------------ */}
+      <RelevanceRules />
 
       {/* ------------------------------- firm ------------------------------- */}
       <section className="rounded-card border border-black/8 bg-paper-50 p-6">

@@ -10,7 +10,7 @@ import { calendarFeedItems, hasCalendarFeed, listCalendar, setCalendarFeed } fro
 import { importClients } from './client-import.js';
 import { addClient, listClients, removeClient, updateClient } from './clients.js';
 import { createDatabase, type Database } from './client.js';
-import { draftRecipients, listDrafts } from './draft-inbox.js';
+import { discardDraft, draftRecipients, listDrafts } from './draft-inbox.js';
 import { editDraft, getDraftView } from './drafts.js';
 import { exportSubjectData, recordDsrRequest } from './dsr.js';
 import { inviteMember, listMembers } from './invitations.js';
@@ -18,6 +18,7 @@ import { legislationUpdatesBetween } from './legislation.js';
 import { getNotificationPreference, setNotificationPreference } from './notifications.js';
 import { beginOAuthFlow, connectMailbox, consumeOAuthState, revokeMailbox } from './oauth.js';
 import { currentContext, signUp } from './onboarding.js';
+import { decideRelevanceRule, listRelevanceRules, relevanceSuggestions, setRelevanceRuleState } from './relevance.js';
 import { getSendingDomain, setSendingDomain } from './sending-domain.js';
 import { explainNotSuggested, runFanout } from './targeting.js';
 import { requestDraftTranslation } from './translations.js';
@@ -251,6 +252,71 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
 
       const second = (await listClients(tx, firm.orgId)).clients.find((c) => c.email === 'ikinci@probe.test');
       expect((await removeClient(tx, firm.orgId, { clientId: String(second?.id), userId: firm.userId })).removed).toBe(true);
+    });
+  });
+
+  it('learns from discards and applies what a lawyer accepted', async () => {
+    await inRolledBackTx(async (tx) => {
+      await asApp(tx);
+      const firm = await signUp(tx, { authSubject: 'probe-relevance-app', email: 'oncelik@probe.test' });
+
+      // The pipeline's side: four publications on a subject the firm does not practise.
+      await asWorker(tx);
+      const source = await tx.execute<{ id: string }>(sql`select id from sources where status = 'active' limit 1`);
+      const draftFor = async (title: string) => {
+        const doc = await tx.execute<{ id: string }>(sql`
+          insert into documents (source_id, source_url, title, retrieved_via, content_hash, body_text)
+          values (${String(source[0]?.id)}::uuid, ${`https://example.test/${title}`}, ${title}, 'structured',
+                  ${createHash('sha256').update(title).digest('hex')}, 'Deneme metni.')
+          returning id
+        `);
+        const documentId = String(doc[0]?.id);
+        await tx.execute(sql`
+          insert into document_tags (document_id, audience, topics, urgency, confidence, classifier_version)
+          values (${documentId}::uuid, 'investor', array['family_and_inheritance'], 'normal', 95, 'v1')
+        `);
+        const summary = await tx.execute<{ id: string }>(sql`
+          insert into summaries (document_id, style, audience, prompt_version, model, subject_tr, body_tr)
+          values (${documentId}::uuid, 'flash', 'investor', 'v1', 'test', ${title}, 'Özet.')
+          returning id
+        `);
+        const draft = await tx.execute<{ id: string }>(sql`
+          insert into drafts (org_id, document_id, summary_id)
+          values (${firm.orgId}::uuid, ${documentId}::uuid, ${String(summary[0]?.id)}::uuid)
+          returning id
+        `);
+        return String(draft[0]?.id);
+      };
+      const ids = [
+        await draftFor('Probe aile 1'), await draftFor('Probe aile 2'),
+        await draftFor('Probe aile 3'), await draftFor('Probe aile 4'),
+      ];
+
+      // The lawyer's side, as the API runs it.
+      await asApp(tx);
+      for (const draftId of ids.slice(0, 3)) {
+        await discardDraft(tx, firm.orgId, { draftId, userId: firm.userId, reason: 'Konumuz değil', category: 'not_relevant_topic' });
+      }
+      const suggestions = await relevanceSuggestions(tx, firm.orgId);
+      expect(suggestions).toEqual([expect.objectContaining({ kind: 'topic', topic: 'family_and_inheritance', discarded: 3 })]);
+      const decided = await decideRelevanceRule(tx, firm.orgId, {
+        kind: 'topic', topic: 'family_and_inheritance', state: 'active', userId: firm.userId,
+      });
+      expect(decided.reprioritised).toBe(1);
+      const low = await listDrafts(tx, firm.orgId, { priority: 'low' });
+      expect(low.drafts.map((d) => d.id)).toEqual([ids[3]]);
+      expect((await listRelevanceRules(tx, firm.orgId))[0]?.demotedOpen).toBe(1);
+
+      // What arrives next is born low - the trigger runs for whoever inserts.
+      await asWorker(tx);
+      const next = await draftFor('Probe aile 5');
+      const born = await tx.execute<{ priority: string }>(sql`select priority from drafts where id = ${next}::uuid`);
+      expect(born[0]?.priority).toBe('low');
+
+      await asApp(tx);
+      expect(
+        (await setRelevanceRuleState(tx, firm.orgId, { ruleId: decided.ruleId, state: 'declined', userId: firm.userId })).reprioritised,
+      ).toBe(2);
     });
   });
 });

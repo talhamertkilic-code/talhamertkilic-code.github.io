@@ -12,6 +12,7 @@ export const auditAction = pgEnum('audit_action', [
   'dsr.received', 'dsr.fulfilled',
   'org.dpa_accepted',
   'personal_data.exported', 'personal_data.erased',
+  'org.relevance_rule_changed',
 ]);
 
 /**

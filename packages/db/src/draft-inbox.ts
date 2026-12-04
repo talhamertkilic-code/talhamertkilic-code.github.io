@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { ApprovalRefusedError } from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
+import type { DiscardCategory } from './relevance.js';
 import { requestTranslation } from './translations.js';
 
 /**
@@ -41,6 +42,8 @@ export interface DraftSummaryRow {
   isEdited: boolean;
   /** `backfill` for the thirty days before the firm signed up; shown, never announced. */
   origin: 'live' | 'backfill';
+  /** `low` when one of the firm's relevance rules demoted it; never for a critical one. */
+  priority: 'normal' | 'low';
   createdAt: Date;
   approvedAt: Date | null;
 }
@@ -51,14 +54,22 @@ export interface ListDraftsOptions {
   limit?: number;
   /** `createdAt` of the last row of the previous page. */
   before?: Date;
+  /** Only this priority; both when absent. */
+  priority?: 'normal' | 'low';
 }
 
 export interface DraftPage {
   drafts: DraftSummaryRow[];
   /** Pass as `before` to get the next page; null when this is the last. */
   nextCursor: Date | null;
-  /** Waiting on a decision, regardless of the filter - the number that matters. */
+  /**
+   * Waiting on a decision, regardless of the filter - the number that matters.
+   * Normal priority only: what the firm's own rules demoted does not make the
+   * morning look busier than it is.
+   */
   pendingTotal: number;
+  /** Waiting, but demoted by one of the firm's relevance rules. */
+  lowPriorityPending: number;
 }
 
 const DEFAULT_STATUSES: readonly DraftStatus[] = ['pending_review', 'edited'];
@@ -91,6 +102,7 @@ export async function listDrafts(
         coalesce(d.subject_tr, s.subject_tr, doc.title) as subject_tr,
         (d.body_tr is not null) as is_edited,
         d.origin,
+        d.priority,
         d.created_at,
         d.approved_at,
         doc.title as document_title,
@@ -113,6 +125,7 @@ export async function listDrafts(
         and d.status::text = any(${sql.param(statuses as string[])}::text[])
         and (${options.before?.toISOString() ?? null}::timestamptz is null
              or d.created_at < ${options.before?.toISOString() ?? null}::timestamptz)
+        and (${options.priority ?? null}::text is null or d.priority = ${options.priority ?? null}::text)
       order by d.created_at desc
       -- One more than asked for, so "is there another page" is a fact rather
       -- than a guess that shows an empty page at the end.
@@ -123,9 +136,11 @@ export async function listDrafts(
     const page = all.slice(0, limit);
     const hasMore = all.length > limit;
 
-    const pending = await tx.execute<{ n: number }>(sql`
-      select count(*)::int as n from drafts
-      where org_id = ${orgId}::uuid and status in ('pending_review', 'edited')
+    const pending = await tx.execute<{ n: number; low: number }>(sql`
+      select count(*) filter (where priority = 'normal')::int as n,
+             count(*) filter (where priority = 'low')::int as low
+        from drafts
+       where org_id = ${orgId}::uuid and status in ('pending_review', 'edited')
     `);
 
     const drafts = page.map((r): DraftSummaryRow => ({
@@ -142,6 +157,7 @@ export async function listDrafts(
       recipientCount: Number(r.recipient_count ?? 0),
       isEdited: r.is_edited === true,
       origin: r.origin === 'backfill' ? 'backfill' : 'live',
+      priority: r.priority === 'low' ? 'low' : 'normal',
       createdAt: new Date(String(r.created_at)),
       approvedAt: r.approved_at ? new Date(String(r.approved_at)) : null,
     }));
@@ -150,6 +166,7 @@ export async function listDrafts(
       drafts,
       nextCursor: hasMore ? (drafts[drafts.length - 1]?.createdAt ?? null) : null,
       pendingTotal: Number(pending[0]?.n ?? 0),
+      lowPriorityPending: Number(pending[0]?.low ?? 0),
     };
   });
 }
@@ -314,12 +331,13 @@ export async function changeDraftRecipient(
 export async function discardDraft(
   db: Database,
   orgId: string,
-  input: { draftId: string; userId: string; reason: string },
+  input: { draftId: string; userId: string; reason: string; category?: DiscardCategory | undefined },
 ): Promise<{ discarded: boolean }> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
       update drafts
-         set status = 'discarded', discarded_at = now(), discard_reason = ${input.reason.slice(0, 500)}
+         set status = 'discarded', discarded_at = now(), discard_reason = ${input.reason.slice(0, 500)},
+             discard_category = ${input.category ?? 'other'}
        where id = ${input.draftId}::uuid
          and org_id = ${orgId}::uuid
          -- An approved draft may already have deliveries queued against it.
@@ -335,7 +353,7 @@ export async function discardDraft(
       insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
       values (
         ${orgId}::uuid, ${input.userId}::uuid, 'draft.discarded', 'drafts',
-        ${input.draftId}::uuid, ${JSON.stringify({ reason: input.reason.slice(0, 200) })}::jsonb
+        ${input.draftId}::uuid, ${JSON.stringify({ reason: input.reason.slice(0, 200), category: input.category ?? 'other' })}::jsonb
       )
     `);
 
