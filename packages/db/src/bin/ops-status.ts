@@ -252,6 +252,41 @@ async function requests(sql: Sql): Promise<void> {
   }
 }
 
+/**
+ * The watchman: what the database noticed while nothing else was running.
+ *
+ * Read first, because if it has been shouting then everything below is a
+ * description of an outage rather than of a system. On 2026-09-18 every line
+ * below said "8 gün önce" and nothing had told anybody.
+ */
+async function watchman(sql: Sql): Promise<void> {
+  heading('Nöbetçi');
+
+  const findings = await sql<{ finding: string }[]>`select finding from app.watchdog_findings()`;
+  const recent = await sql<{ sent_at: string; delivered: boolean; detail: string | null }[]>`
+    select sent_at, delivered, detail from watchdog_notices order by sent_at desc limit 1`;
+  const [configured] = await sql<{ ok: boolean }[]>`
+    select coalesce(length(value), 0) > 0 as ok
+      from app_settings where key = 'watchdog_telegram_bot_token'`;
+
+  if (!configured?.ok) {
+    say('stop', 'telegram', 'yapılandırılmamış',
+      'app_settings.watchdog_telegram_* boş: nöbetçi görür ama söyleyemez.');
+  }
+
+  if (findings.length === 0) {
+    say('ok', 'durum', 'sistem çalışıyor');
+  } else {
+    for (const f of findings) say('stop', 'bulgu', f.finding);
+  }
+
+  const last = recent[0];
+  if (last) {
+    say(last.delivered ? 'ok' : 'stop', 'son uyarı', ago(last.sent_at),
+      last.detail ?? undefined);
+  }
+}
+
 /** Queue depth and the workers that are supposed to be draining it. */
 async function queues(sql: Sql): Promise<void> {
   heading('Kuyruklar ve işçiler');
@@ -371,6 +406,7 @@ export async function run(url: string): Promise<void> {
   const sql = postgres(url, { max: 1, onnotice: () => {} });
   try {
     console.log(`Mevzudar — ${new Date().toISOString()}`);
+    await watchman(sql);
     await alerts(sql);
     await funnel(sql);
     await sources(sql);

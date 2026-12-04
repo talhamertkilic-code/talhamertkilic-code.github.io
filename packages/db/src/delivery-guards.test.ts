@@ -227,6 +227,16 @@ describe('the scheduler carries no business logic', () => {
    * noticing that the law changed.
    */
   it.each(cronBodies)('only enqueues: %s', (body: string) => {
+    // One exception, and it is the reason the rule exists rather than a hole in
+    // it. The watchman must *not* enqueue: on 2026-09-18 the system had been
+    // dead for eight days and every alarm about the outage was sitting in a
+    // queue behind the outage. Its body is still a single function call, so no
+    // logic lives in the cron expression - which is the part this rule protects.
+    if (body.includes('app.watchdog_run(')) {
+      expect(body).not.toMatch(/app\.enqueue/);
+      expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
+      return;
+    }
     expect(body).toMatch(/app\.enqueue(_once)?\(/);
     expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
   });
@@ -371,5 +381,60 @@ describe('the trial', () => {
     expect(fn).not.toMatch(/SET[\s\S]*current_period_end\s*=/);
     expect(fn).toMatch(/status = 'trialing'/);
     expect(fn).toMatch(/m\.role = 'owner'/);
+  });
+});
+
+/**
+ * The watchman, read back out of the SQL.
+ *
+ * On 2026-09-18 the system had been dead for eight days and nobody knew. The
+ * alarms were written, tested and correct; what raises them is a cron job that
+ * enqueues work for the worker, and the worker was the dead thing. Every alarm
+ * about the outage sat in a queue behind the outage.
+ *
+ * So the one rule that matters here is negative: the watchman must not touch
+ * the worker, the queue, or anything the application runs. These assert that.
+ */
+describe('the watchman', () => {
+  it('asks the three questions an outage can answer to', () => {
+    const fn = liveDefinitionOf('app.watchdog_findings');
+    // The process is gone, the process is stuck, or both look fine and nothing
+    // moves. Only the first was ever noticed by anything.
+    expect(fn).toContain('worker_heartbeats');
+    expect(fn).toContain('enqueued_at');
+    expect(fn).toContain('fetch_attempts');
+  });
+
+  it('sends from inside the database, not through the queue', () => {
+    const fn = liveDefinitionOf('app.watchdog_run');
+    // pg_net's own background worker carries it: up whenever Postgres is.
+    expect(fn).toContain('net.http_post');
+    // The failure being fixed. Either of these would put the alarm about the
+    // outage behind the outage again.
+    expect(fn).not.toContain('app.enqueue');
+    expect(fn).not.toContain('pgmq.send');
+  });
+
+  it('holds its tongue between shouts', () => {
+    const fn = liveDefinitionOf('app.watchdog_run');
+    // An outage lasting a week should produce a message every few hours. One
+    // every ten minutes is indistinguishable from noise and gets muted, which
+    // is how the next outage goes unnoticed for eight days.
+    expect(fn).toContain('p_cooldown_minutes');
+    expect(fn).toMatch(/RETURN 'cooldown'/);
+  });
+
+  it('keeps the log even when it has no phone', () => {
+    const fn = liveDefinitionOf('app.watchdog_run');
+    const insertAt = fn.indexOf('INSERT INTO public.watchdog_notices');
+    const unconfiguredAt = fn.indexOf("RETURN 'unconfigured'");
+    expect(insertAt).toBeGreaterThan(-1);
+    // Written before the early return, or an unconfigured channel would mean
+    // no record that anything was ever wrong.
+    expect(insertAt).toBeLessThan(unconfiguredAt);
+  });
+
+  it('runs on a schedule of its own', () => {
+    expect(migration).toMatch(/cron\.schedule\(\s*\n?\s*'watchdog'/);
   });
 });

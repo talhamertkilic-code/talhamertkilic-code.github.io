@@ -165,5 +165,38 @@ Zincirin tamamı her kaynakta yok; olan ve olmayan açıkça:
 | Diğer kaynaklarda B planı | **Yok.** Ölçülmüş ikinci bir yol yok. Karşılığı içerikte: kanun, yönetmelik, tebliğ ve Cumhurbaşkanı kararları Resmî Gazete'de de yayımlanır, yani kurum sitesi düşse de bu metinler Gazete'den gelir. Duyuru, taslak, özelge, Gazete'de yayımlanmayan kurul kararları ve mahkeme kararları ise yalnız kendi sitesinden gelir. |
 | C (tarayıcı) | Yalnız TCMB'de, birincil yol olarak. |
 | D (ayna) | Mevzuat Bilgi Sistemi bağımsız bir kaynak olarak çalışıyor (yeni mevzuatın adlarını listeler); Gazete'yle otomatik çapraz kontrol **yok**. |
-| E (insan) | Alarm → Telegram. Sistem tümden ölürse içerideki alarm susar: dış izleyici (`HEALTHCHECK_PING_URL`, healthchecks.io) kendi Telegram entegrasyonuyla yazmalı — kontrol listesi 4.2 ve 4.8. |
+| E (insan) | Alarm → Telegram. **Nöbetçi var** (`20260918130000`): `app.watchdog_run`, on dakikada bir `pg_cron` ile koşar ve arıza varsa `pg_net` ile doğrudan Telegram'a yazar — işçiye, kuyruğa ya da herhangi bir uygulama sürecine dokunmadan. Veritabanının kendisi ölürse bu da susar; onu dış izleyici (`HEALTHCHECK_PING_URL`) yakalamalı — kontrol listesi 4.2 ve 4.8. |
+
+---
+
+## 7. Nöbetçi — neden içeride değil de veritabanında (2026-09-18)
+
+Sekiz gün boyunca sistem ölüydü ve **hiçbir alarm gitmedi.** Alarmlar eksik
+değildi: yazılmış, test edilmiş ve doğruydular. Sorun onları kimin
+gönderdiğiydi. `push-operator-alerts` iki dakikada bir kuyruğa iş atıyor,
+gönderen işçi. Ölü olan da işçiydi. Yani kesintiyi haber verecek her alarm,
+kesintinin arkasındaki kuyrukta bekledi.
+
+**İzlediği şeyle aynı arıza alanını paylaşan bir izleyici, izleyici değildir;
+aynı bahsin ikinci kopyasıdır.**
+
+Çalışmaya devam ettiği kanıtlanan tek bileşen veritabanıydı: `pg_cron` sekiz gün
+boyunca zamanında ateşledi — 58 mesajın kuyrukta birikmesinin sebebi tam olarak
+bu. Nöbetçi de oraya kondu.
+
+`app.watchdog_findings()` üç soru sorar, çünkü kesinti üç farklı yüz takar ve
+yalnızca birincisini bir şey fark ediyordu:
+
+1. **Hiçbir işçi haber vermiyor** (20 dk) — süreç gitmiş.
+2. **Bir kuyrukta bir saatten eski mesaj var** — süreç ayakta ama takılmış.
+3. **12 saattir hiçbir kaynağa istek yok** — ikisi de iyi görünüyor, hiçbir şey akmıyor.
+
+Sistem çalışıyorsa hiçbir satır dönmez; sessizlik "iyi" demektir. Arıza varsa
+`app.watchdog_run()` en fazla **3 saatte bir** konuşur: bir haftalık kesinti
+birkaç saatte bir mesaj üretmeli, on dakikada bir değil — ikincisi gürültüden
+ayırt edilemez, susturulur ve sonraki kesinti yine sekiz gün fark edilmez.
+
+Kimlik bilgileri `app_settings` içinde (Supabase Vault değil: veri katmanı
+TR'ye taşınabilmeli). Telegram yapılandırılmamışsa uyarı yine de
+`watchdog_notices`'e yazılır — telefonu olmayan nöbetçi de kaydı tutar.
 
