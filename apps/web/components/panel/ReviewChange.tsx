@@ -10,8 +10,17 @@ import {
   type GeneratedSummary,
   type PublishedChange,
 } from '@/lib/panel-data';
-import { englishFor, englishIsStale, type EnglishText } from '@/lib/english';
-import { articleFrom, englishArticleFrom } from '@/lib/export/from-panel';
+import {
+  SUBJECT_LABEL,
+  TRANSLATION_LANGUAGES,
+  TRANSLATION_NAMES,
+  TRANSLATION_POSSESSIVE,
+  translationFor,
+  translationIsStale,
+  type TranslatedText,
+  type TranslationLanguage,
+} from '@/lib/translations';
+import { articleFrom, translatedArticleFrom } from '@/lib/export/from-panel';
 import { lawLabelTr } from '@/lib/laws';
 import { discardReason, subjectLabelTr, type Suggestion } from '@/lib/relevance';
 import { summaryFor } from '@/lib/summaries';
@@ -74,13 +83,17 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const [body, setBody] = useState(initial?.body ?? change.flash.bodyTr);
   const [subject, setSubject] = useState(initial?.subject ?? change.flash.subjectTr);
   const [editing, setEditing] = useState(false);
-  // English, for clients who read English: the shared machine translation, the
-  // firm's own English once saved, and when each language was last touched.
-  const [lang, setLang] = useState<'tr' | 'en'>('tr');
-  const [english, setEnglish] = useState<EnglishText | null>(englishFor(change.id, 'flash'));
-  const [editingEnglish, setEditingEnglish] = useState(false);
+  // English and German: the shared machine translation, the firm's own text once
+  // saved, and when each language was last touched. Every plan reads them;
+  // sending one to a client who reads it is Büro's.
+  const [lang, setLang] = useState<'tr' | TranslationLanguage>('tr');
+  const [translations, setTranslations] = useState<Record<TranslationLanguage, TranslatedText | null>>(() => ({
+    en: translationFor(change.id, 'flash', 'en'),
+    de: translationFor(change.id, 'flash', 'de'),
+  }));
+  const [editingForeign, setEditingForeign] = useState(false);
   const [trEditedAt, setTrEditedAt] = useState<number | null>(null);
-  const [enEditedAt, setEnEditedAt] = useState<number | null>(null);
+  const [foreignEditedAt, setForeignEditedAt] = useState<Record<TranslationLanguage, number | null>>({ en: null, de: null });
   const [litQuote, setLitQuote] = useState<string | null>(null);
   const [showText, setShowText] = useState(true);
 
@@ -118,13 +131,20 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const audience = lens;
 
   const chosen = useMemo(() => chosenRecipients(document, CLIENTS, selection), [document, selection]);
-  const englishReaders = chosen.filter((c) => c.dil === 'en').length;
-  const englishStale = englishIsStale({ trEditedAt, enEditedAt });
-  // What approval waits for, when English readers are on the list: an English
-  // text, reviewed after the last change to the Turkish. The API refuses the
+  const readersOf = (language: TranslationLanguage) => chosen.filter((c) => c.dil === language).length;
+  const staleOf = (language: TranslationLanguage) =>
+    translationIsStale({ trEditedAt, translationEditedAt: foreignEditedAt[language] });
+  const readyOf = (language: TranslationLanguage) => {
+    const text = translations[language];
+    return text !== null && text.subject.trim().length > 0 && text.body.trim().length > 0;
+  };
+  // What approval waits for, for each language with readers on the list: a text
+  // in it, reviewed after the last change to the Turkish. The API refuses the
   // same approval for the same reasons.
-  const englishReady = english !== null && english.subject.trim().length > 0 && english.body.trim().length > 0;
-  const englishBlocks = delivers && englishReaders > 0 && (!englishReady || englishStale);
+  const blocksOf = (language: TranslationLanguage) =>
+    delivers && readersOf(language) > 0 && (!readyOf(language) || staleOf(language));
+  const blocking = TRANSLATION_LANGUAGES.find(blocksOf) ?? null;
+  const foreign = lang === 'tr' ? null : lang;
 
   /** The same style, read through the other audience's lens. */
   function switchLens(next: Lens) {
@@ -135,15 +155,15 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
     setSubject(rewritten.subjectTr);
     setBody(rewritten.bodyTr);
     setEditing(false);
-    resetEnglish(summary.style);
+    resetTranslations(summary.style);
   }
 
-  /** A new text in Turkish is a new text in English: the firm's edits of the old one do not carry over. */
-  function resetEnglish(style: string) {
-    setEnglish(englishFor(change.id, style));
-    setEditingEnglish(false);
+  /** A new text in Turkish is a new text in every language: the firm's edits of the old one do not carry over. */
+  function resetTranslations(style: string) {
+    setTranslations({ en: translationFor(change.id, style, 'en'), de: translationFor(change.id, style, 'de') });
+    setEditingForeign(false);
     setTrEditedAt(null);
-    setEnEditedAt(null);
+    setForeignEditedAt({ en: null, de: null });
   }
 
   async function pickStyle(style: string) {
@@ -159,7 +179,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
     setBody(next.bodyTr);
     setProduced((prev) => (prev.includes(style) ? prev : [...prev, style]));
     setEditing(false);
-    resetEnglish(style);
+    resetTranslations(style);
     setGenerating(null);
   }
 
@@ -315,129 +335,86 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 </div>
               )}
               <div className="flex shrink-0 items-center gap-2">
-                {delivers && englishReaders > 0 && (
-                  <div className="flex gap-1 rounded-lg border border-black/8 bg-white p-1" role="tablist" aria-label="Metnin dili">
-                    {(['tr', 'en'] as const).map((key) => (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={lang === key}
-                        onClick={() => setLang(key)}
-                        className={`relative rounded-md px-2.5 py-1 text-[12px] transition-colors duration-200 ${
-                          lang === key ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:text-text-on-paper'
-                        }`}
-                      >
-                        {key === 'tr' ? 'Türkçe' : 'İngilizce'}
-                        {key === 'en' && englishBlocks && (
-                          <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-seal-500" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {/* Every plan reads a summary in three languages; the dot marks a
+                    language its readers on the list are still waiting for. */}
+                <div className="flex gap-1 rounded-lg border border-black/8 bg-white p-1" role="tablist" aria-label="Metnin dili">
+                  {(['tr', ...TRANSLATION_LANGUAGES] as const).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={lang === key}
+                      onClick={() => {
+                        setLang(key);
+                        setEditingForeign(false);
+                      }}
+                      className={`relative rounded-md px-2.5 py-1 text-[12px] transition-colors duration-200 ${
+                        lang === key ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:text-text-on-paper'
+                      }`}
+                    >
+                      {key === 'tr' ? 'Türkçe' : TRANSLATION_NAMES[key]}
+                      {key !== 'tr' && blocksOf(key) && (
+                        <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-seal-500" />
+                      )}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   disabled={approved !== null}
                   title={approved ? 'Onaylanan metin değiştirilemez; onay bu metni kapsadı.' : undefined}
-                  onClick={() => (lang === 'en' ? setEditingEnglish((v) => !v) : setEditing((v) => !v))}
+                  onClick={() => (foreign ? setEditingForeign((v) => !v) : setEditing((v) => !v))}
                   className="rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
-                  {(lang === 'en' ? editingEnglish : editing) ? 'Düzenlemeyi bitir' : 'Düzenle'}
+                  {(foreign ? editingForeign : editing) ? 'Düzenlemeyi bitir' : 'Düzenle'}
                 </button>
               </div>
             </header>
 
-            {delivers && englishReaders > 0 && englishStale && (
-              <div className="flex flex-wrap items-center gap-3 border-b border-brass-400/30 bg-brass-400/[0.08] px-6 py-3" role="status">
-                <p className="min-w-0 flex-1 text-[13px] leading-[1.55] text-text-on-paper">
-                  Türkçe metni değiştirdiniz. İngilizce okuyan {englishReaders} alıcı için İngilizce metni de gözden
-                  geçirip kaydedin — makine çevirisi özgün Türkçe özetten yapıldı.
-                </p>
-                {lang === 'tr' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLang('en');
-                      setEditingEnglish(true);
-                    }}
-                    className="shrink-0 text-[13px] font-semibold text-seal-600 underline underline-offset-4"
-                  >
-                    İngilizce metni aç
-                  </button>
-                )}
-              </div>
-            )}
-
-            {lang === 'en' && delivers && englishReaders > 0 ? (
-              <div className="px-6 py-5" lang="en">
-                {english ? (
-                  <>
-                    <p className="eyebrow text-text-on-paper-muted">Subject</p>
-                    {editingEnglish ? (
-                      <input
-                        value={english.subject}
-                        onChange={(e) => setEnglish({ ...english, subject: e.target.value })}
-                        className="mt-1.5 w-full rounded-lg border border-seal-500/30 bg-white px-3 py-2 text-[15.5px] font-semibold text-text-on-paper focus:border-seal-500/60 focus:outline-none"
-                      />
-                    ) : (
-                      <p className="mt-1.5 text-[16px] font-semibold leading-[1.4] text-text-on-paper">{english.subject}</p>
-                    )}
-                    <div className="mt-5">
-                      {editingEnglish ? (
-                        <textarea
-                          value={english.body}
-                          onChange={(e) => setEnglish({ ...english, body: e.target.value })}
-                          rows={12}
-                          className="w-full resize-y rounded-xl border border-seal-500/30 bg-white p-4 text-[15px] leading-[1.78] text-text-on-paper focus:border-seal-500/60 focus:outline-none"
-                        />
-                      ) : (
-                        <div className="whitespace-pre-line text-[15px] leading-[1.78] text-text-on-paper">{english.body}</div>
-                      )}
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3" lang="tr">
-                      <p className="cite text-text-on-paper-muted">
-                        {enEditedAt === null
-                          ? 'makine çevirisi · tarih ve sayılar Türkçe metinle karşılaştırıldı'
-                          : 'sizin İngilizce metniniz · kaydedildi'}
-                      </p>
-                      <button
-                        type="button"
-                        disabled={!englishReady}
-                        onClick={() => {
-                          setEnEditedAt(Date.now());
-                          setEditingEnglish(false);
-                        }}
-                        className={`rounded-full px-4 py-2 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                          englishStale
-                            ? 'bg-ink-900 text-text-on-ink'
-                            : 'border border-black/12 text-text-on-paper hover:border-black/25'
-                        }`}
-                      >
-                        {englishStale ? 'İnceledim, İngilizce metni kaydet' : 'İngilizce metni kaydet'}
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div lang="tr" className="rounded-xl border border-dashed border-black/15 bg-white px-5 py-8 text-center">
-                    <p className="text-[14px] font-medium text-text-on-paper">Bu biçimin İngilizcesi hazırlanıyor</p>
-                    <p className="mx-auto mt-1.5 max-w-[52ch] text-[12.5px] leading-[1.6] text-text-on-paper-muted">
-                      Çeviri, özgün Türkçe özetten yapılır ve tarihler ile sayılar karşılaştırılmadan gösterilmez. İsterseniz
-                      İngilizce metni kendiniz de yazabilirsiniz.
-                    </p>
+            {delivers &&
+              TRANSLATION_LANGUAGES.filter((language) => readersOf(language) > 0 && staleOf(language)).map((language) => (
+                <div
+                  key={language}
+                  className="flex flex-wrap items-center gap-3 border-b border-brass-400/30 bg-brass-400/[0.08] px-6 py-3"
+                  role="status"
+                >
+                  <p className="min-w-0 flex-1 text-[13px] leading-[1.55] text-text-on-paper">
+                    Türkçe metni değiştirdiniz. {TRANSLATION_NAMES[language]} okuyan {readersOf(language)} alıcı için{' '}
+                    {TRANSLATION_NAMES[language]} metni de gözden geçirip kaydedin — makine çevirisi özgün Türkçe özetten yapıldı.
+                  </p>
+                  {lang !== language && (
                     <button
                       type="button"
                       onClick={() => {
-                        setEnglish({ subject: '', body: '' });
-                        setEditingEnglish(true);
+                        setLang(language);
+                        setEditingForeign(true);
                       }}
-                      className="mt-4 rounded-full border border-black/12 px-4 py-2 text-[13px] text-text-on-paper hover:border-black/25"
+                      className="shrink-0 text-[13px] font-semibold text-seal-600 underline underline-offset-4"
                     >
-                      İngilizce metni kendim yazacağım
+                      {TRANSLATION_NAMES[language]} metni aç
                     </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              ))}
+
+            {foreign ? (
+              <ForeignText
+                language={foreign}
+                text={translations[foreign]}
+                editing={editingForeign}
+                edited={foreignEditedAt[foreign] !== null}
+                stale={staleOf(foreign)}
+                ready={readyOf(foreign)}
+                onChange={(text) => setTranslations((prev) => ({ ...prev, [foreign]: text }))}
+                onWriteOwn={() => {
+                  setTranslations((prev) => ({ ...prev, [foreign]: { subject: '', body: '' } }));
+                  setEditingForeign(true);
+                }}
+                onSave={() => {
+                  setForeignEditedAt((prev) => ({ ...prev, [foreign]: Date.now() }));
+                  setEditingForeign(false);
+                }}
+              />
             ) : (
             <div className="px-6 py-5">
               <p className="eyebrow text-text-on-paper-muted">Konu</p>
@@ -744,7 +721,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
               <button
                 type="button"
-                disabled={(delivers && chosen.length === 0) || generating !== null || englishBlocks}
+                disabled={(delivers && chosen.length === 0) || generating !== null || blocking !== null}
                 onClick={() =>
                   delivers
                     ? setConfirming(true)
@@ -765,17 +742,21 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                     ? 'Onayla ve arşive al'
                     : chosen.length === 0
                       ? 'Alıcı seçilmedi'
-                      : englishBlocks
-                        ? !englishReady
-                          ? 'İngilizce metin bekleniyor'
-                          : 'Önce İngilizce metni gözden geçirin'
+                      : blocking
+                        ? !readyOf(blocking)
+                          ? `${TRANSLATION_NAMES[blocking]} metin bekleniyor`
+                          : `Önce ${TRANSLATION_NAMES[blocking]} metni gözden geçirin`
                         : `Onayla ve ${chosen.length} müvekkile gönder`}
                 </span>
               </button>
 
               <p className="cite mt-2.5 text-center text-text-on-paper-muted">
                 {summary.styleNameTr} · {LENS_LABEL[lens]}
-                {delivers && englishReaders > 0 ? ` · ${englishReaders} alıcıya İngilizce` : ''}
+                {delivers
+                  ? TRANSLATION_LANGUAGES.filter((language) => readersOf(language) > 0)
+                      .map((language) => ` · ${readersOf(language)} alıcıya ${TRANSLATION_NAMES[language]}`)
+                      .join('')
+                  : ''}
               </p>
 
               <div className="mt-3 flex gap-2">
@@ -800,7 +781,10 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
         {exporting && approved && (
           <ExportDialog
             turkish={articleFrom(change, { subject: approved.subject, body: approved.body })}
-            english={englishArticleFrom(change, approved.style)}
+            translations={{
+              en: translatedArticleFrom(change, approved.style, 'en'),
+              de: translatedArticleFrom(change, approved.style, 'de'),
+            }}
             accent={panel.delivery.brandColor}
             onClose={() => setExporting(false)}
           />
@@ -855,15 +839,22 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               <p className="cite mt-2 text-text-on-paper-muted">
                 {summary.styleNameTr} · {body.split(/\s+/).filter(Boolean).length} kelime
               </p>
-              {englishReaders > 0 && english && (
-                <div className="mt-3 border-t border-black/6 pt-3" lang="en">
-                  <p className="eyebrow text-text-on-paper-muted" lang="tr">İngilizce · {englishReaders} alıcı</p>
-                  <p className="mt-1 text-[14px] font-semibold leading-[1.45] text-text-on-paper">{english.subject}</p>
-                  <p className="cite mt-1 text-text-on-paper-muted" lang="tr">
-                    Onayınız İngilizce metni de kapsar; İngilizce okuyan müvekkillere bu metin gider.
-                  </p>
-                </div>
-              )}
+              {TRANSLATION_LANGUAGES.map((language) => {
+                const text = translations[language];
+                if (readersOf(language) === 0 || !text) return null;
+                return (
+                  <div key={language} className="mt-3 border-t border-black/6 pt-3" lang={language}>
+                    <p className="eyebrow text-text-on-paper-muted" lang="tr">
+                      {TRANSLATION_NAMES[language]} · {readersOf(language)} alıcı
+                    </p>
+                    <p className="mt-1 text-[14px] font-semibold leading-[1.45] text-text-on-paper">{text.subject}</p>
+                    <p className="cite mt-1 text-text-on-paper-muted" lang="tr">
+                      Onayınız {TRANSLATION_NAMES[language]} metni de kapsar; {TRANSLATION_NAMES[language]} okuyan
+                      müvekkillere bu metin gider.
+                    </p>
+                  </div>
+                );
+              })}
             </div>
             <div className="mt-3 rounded-xl border border-black/8 bg-white p-4">
               <p className="eyebrow text-text-on-paper-muted">Alıcılar · {chosen.length}</p>
@@ -882,6 +873,97 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             </p>
           </Dialog>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A summary in English or German: the machine translation of the machine's
+ * Turkish, or the firm's own text once saved. Any plan reads it here; a client
+ * who reads the language receives it only on Büro and Partner, after approval.
+ */
+function ForeignText({
+  language,
+  text,
+  editing,
+  edited,
+  stale,
+  ready,
+  onChange,
+  onWriteOwn,
+  onSave,
+}: {
+  language: TranslationLanguage;
+  text: TranslatedText | null;
+  editing: boolean;
+  edited: boolean;
+  stale: boolean;
+  ready: boolean;
+  onChange: (text: TranslatedText) => void;
+  onWriteOwn: () => void;
+  onSave: () => void;
+}) {
+  const name = TRANSLATION_NAMES[language];
+  if (!text) {
+    return (
+      <div className="px-6 py-5">
+        <div className="rounded-xl border border-dashed border-black/15 bg-white px-5 py-8 text-center">
+          <p className="text-[14px] font-medium text-text-on-paper">Bu biçimin {TRANSLATION_POSSESSIVE[language]} hazırlanıyor</p>
+          <p className="mx-auto mt-1.5 max-w-[52ch] text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+            Çeviri, özgün Türkçe özetten yapılır ve tarihler ile sayılar karşılaştırılmadan gösterilmez. İsterseniz {name} metni
+            kendiniz de yazabilirsiniz.
+          </p>
+          <button
+            type="button"
+            onClick={onWriteOwn}
+            className="mt-4 rounded-full border border-black/12 px-4 py-2 text-[13px] text-text-on-paper hover:border-black/25"
+          >
+            {name} metni kendim yazacağım
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-6 py-5" lang={language}>
+      <p className="eyebrow text-text-on-paper-muted">{SUBJECT_LABEL[language]}</p>
+      {editing ? (
+        <input
+          value={text.subject}
+          onChange={(e) => onChange({ ...text, subject: e.target.value })}
+          className="mt-1.5 w-full rounded-lg border border-seal-500/30 bg-white px-3 py-2 text-[15.5px] font-semibold text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+        />
+      ) : (
+        <p className="mt-1.5 text-[16px] font-semibold leading-[1.4] text-text-on-paper">{text.subject}</p>
+      )}
+      <div className="mt-5">
+        {editing ? (
+          <textarea
+            value={text.body}
+            onChange={(e) => onChange({ ...text, body: e.target.value })}
+            rows={12}
+            className="w-full resize-y rounded-xl border border-seal-500/30 bg-white p-4 text-[15px] leading-[1.78] text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+          />
+        ) : (
+          <div className="whitespace-pre-line text-[15px] leading-[1.78] text-text-on-paper">{text.body}</div>
+        )}
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3" lang="tr">
+        <p className="cite text-text-on-paper-muted">
+          {edited ? `sizin ${name} metniniz · kaydedildi` : 'makine çevirisi · tarih ve sayılar Türkçe metinle karşılaştırıldı'}
+        </p>
+        <button
+          type="button"
+          disabled={!ready}
+          onClick={onSave}
+          className={`rounded-full px-4 py-2 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+            stale ? 'bg-ink-900 text-text-on-ink' : 'border border-black/12 text-text-on-paper hover:border-black/25'
+          }`}
+        >
+          {stale ? `İnceledim, ${name} metni kaydet` : `${name} metni kaydet`}
+        </button>
       </div>
     </div>
   );

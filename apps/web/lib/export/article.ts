@@ -32,7 +32,7 @@ export type Block =
   /** Between the items of a compilation. */
   | { kind: 'rule' };
 
-export type ExportLanguage = 'tr' | 'en';
+export type ExportLanguage = 'tr' | 'en' | 'de';
 
 /** One approved text and what it is about. */
 export interface ArticleSource {
@@ -70,6 +70,7 @@ export interface ArticleOptions {
 const MONTHS: Record<ExportLanguage, string[]> = {
   tr: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'],
   en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  de: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
 };
 
 /**
@@ -80,7 +81,8 @@ export function formatDay(value: string, language: ExportLanguage): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!m) return value;
   const [, y, mo, d] = m;
-  return `${Number(d)} ${MONTHS[language][Number(mo) - 1]} ${y}`;
+  // German writes the day as an ordinal: "1. Januar 2027".
+  return `${Number(d)}${language === 'de' ? '.' : ''} ${MONTHS[language][Number(mo) - 1]} ${y}`;
 }
 
 const LABELS = {
@@ -97,6 +99,13 @@ const LABELS = {
     deadline: 'Deadline',
     source: 'Source:',
     disclaimer: 'This article is for general information only and does not constitute legal advice.',
+  },
+  de: {
+    dates: 'Wichtige Termine',
+    effective: 'Inkrafttreten',
+    deadline: 'Frist',
+    source: 'Quelle:',
+    disclaimer: 'Dieser Beitrag dient ausschließlich der allgemeinen Information und stellt keine Rechtsberatung dar.',
   },
 } as const;
 

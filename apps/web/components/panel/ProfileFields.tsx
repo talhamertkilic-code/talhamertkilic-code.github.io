@@ -184,9 +184,11 @@ export function ProfileFields({
               );
             })}
           </div>
-          {value.dil === 'en' && (
+          {value.dil !== 'tr' && (
             <span className="text-[12px] leading-[1.5] text-text-on-paper-muted">
-              Onayladığınız özetin İngilizcesi de hazırlanır; bu müvekkile İngilizce gider.
+              {value.dil === 'en'
+                ? 'Onayladığınız özetin İngilizcesi de hazırlanır; bu müvekkile İngilizce gider.'
+                : 'Onayladığınız özetin Almancası da hazırlanır; bu müvekkile Almanca gider.'}
             </span>
           )}
         </div>
@@ -256,9 +258,12 @@ export function ProfileChips({
         </span>
       ))}
       {rest > 0 && <span className="cite text-text-on-paper-muted">+{rest}</span>}
-      {dil === 'en' && (
-        <span title="İngilizce okuyor" className="cite rounded-full border border-black/12 px-1.5 py-0.5 text-text-on-paper">
-          EN
+      {dil !== 'tr' && (
+        <span
+          title={dil === 'en' ? 'İngilizce okuyor' : 'Almanca okuyor'}
+          className="cite rounded-full border border-black/12 px-1.5 py-0.5 text-text-on-paper"
+        >
+          {dil.toUpperCase()}
         </span>
       )}
     </span>

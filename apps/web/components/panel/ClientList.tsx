@@ -540,7 +540,7 @@ export function ClientList() {
                 <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   {client.optedOut ? (
                     <span className="cite text-text-on-paper-muted">abonelikten ayrıldı · gönderim dışı</span>
-                  ) : hasProfile(client) || client.dil === 'en' ? (
+                  ) : hasProfile(client) || client.dil !== 'tr' ? (
                     <ProfileChips sektorler={client.sektorler} lisanslar={client.lisanslar} dil={client.dil} />
                   ) : (
                     <button

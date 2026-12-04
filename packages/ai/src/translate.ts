@@ -4,21 +4,28 @@ import { z } from 'zod';
 import { cachedSystem, readUsage, wasRefused, type TokenUsage } from './client.js';
 
 /**
- * Turning an approved-to-be Turkish summary into English for a client who reads
- * English.
+ * Turning a Turkish summary into English or German, for a lawyer who wants to
+ * read it that way and for a client who reads that language.
  *
  * The input is the machine's Turkish summary of a public regulation and nothing
  * else - never a lawyer's edit, which can hold whatever they typed (red line #1).
  * The output is checked the way a summary is: a translation that changes a
- * number, a date or an amount is refused, because an English-reading client
- * acts on "within 30 days" exactly as a Turkish one acts on "otuz gün içinde".
+ * number, a date or an amount is refused, because a German-reading client acts
+ * on "innerhalb von 30 Tagen" exactly as a Turkish one acts on "otuz gün içinde".
  */
 
+export type TranslationLanguage = 'en' | 'de';
+
+/**
+ * Part of the cache key with the language (summary × language × version). The
+ * English prompt is the one written on 2026-09-14; German was added on
+ * 2026-09-15 with its own glossary and started at the same version.
+ */
 export const TRANSLATE_PROMPT_VERSION = 't1';
 
 export const translationOutputSchema = z.object({
-  subjectEn: z.string().min(5).max(200),
-  bodyEn: z.string().min(20),
+  subject: z.string().min(5).max(200),
+  body: z.string().min(20),
 });
 export type TranslationOutput = z.infer<typeof translationOutputSchema>;
 
@@ -56,7 +63,42 @@ const GLOSSARY: readonly [string, string][] = [
   ['TL', 'TRY'],
 ];
 
-export function buildTranslationSystemPrompt(): string {
+/**
+ * The same bodies, named the way German-language legal updates about Turkey
+ * name them. The Turkish name stays in brackets where a German reader will meet
+ * it in the Turkish text itself.
+ */
+const GLOSSARY_DE: readonly [string, string][] = [
+  ['Resmî Gazete', 'Amtsblatt (Resmî Gazete)'],
+  ['Kanun', 'Gesetz'],
+  ['Cumhurbaşkanı Kararı', 'Präsidialbeschluss'],
+  ['Cumhurbaşkanlığı Kararnamesi', 'Präsidialdekret'],
+  ['Yönetmelik', 'Verordnung'],
+  ['Tebliğ', 'Mitteilung (Tebliğ)'],
+  ['Genelge', 'Rundschreiben'],
+  ['Kurul Kararı', 'Beschluss des Aufsichtsrats der Behörde (Kurul Kararı)'],
+  ['yürürlüğe girer', 'tritt in Kraft'],
+  ['geçici madde', 'Übergangsvorschrift'],
+  ['TCMB', 'Zentralbank der Republik Türkei (TCMB)'],
+  ['BDDK', 'Bankenregulierungs- und Aufsichtsbehörde (BDDK)'],
+  ['SPK', 'Kapitalmarktbehörde (SPK)'],
+  ['KVKK / Kişisel Verileri Koruma Kurumu', 'Datenschutzbehörde (KVKK)'],
+  ['MASAK', 'Behörde zur Ermittlung von Finanzkriminalität (MASAK)'],
+  ['Rekabet Kurumu', 'Türkische Wettbewerbsbehörde'],
+  ['EPDK', 'Regulierungsbehörde für den Energiemarkt (EPDK)'],
+  ['BTK', 'Behörde für Informations- und Kommunikationstechnologien (BTK)'],
+  ['SEDDK', 'Aufsichtsbehörde für Versicherungen und private Altersvorsorge (SEDDK)'],
+  ['GİB', 'Steuerverwaltung (GİB)'],
+  ['Yargıtay', 'Kassationshof (Yargıtay)'],
+  ['Danıştay', 'Staatsrat (Danıştay)'],
+  ['Anayasa Mahkemesi', 'Verfassungsgericht'],
+  ['VERBİS', 'Register der Verantwortlichen (VERBİS)'],
+  ['idari para cezası', 'Verwaltungsbußgeld'],
+  ['TL', 'TRY'],
+];
+
+export function buildTranslationSystemPrompt(language: TranslationLanguage = 'en'): string {
+  if (language === 'de') return buildGermanSystemPrompt();
   return [
     'You translate legal-update summaries written by a Turkish law firm for its clients into English,',
     'for clients who read English. The lawyer will review and approve your English before it is sent',
@@ -97,6 +139,30 @@ export function buildTranslationUserPrompt(request: TranslationRequest): string 
     '---',
     request.bodyTr,
     '---',
+  ].join('\n');
+}
+
+function buildGermanSystemPrompt(): string {
+  return [
+    'You translate legal-update summaries written by a Turkish law firm for its clients into German,',
+    'for readers of German: a lawyer at the firm, or a client who reads German. The lawyer will review',
+    'and approve your German before it is sent under their name, so an addition or an omission is a',
+    'professional error, not a style choice.',
+    '',
+    'RULES:',
+    '1. Translate what the Turkish says. Add no explanation, no advice, no background of your own.',
+    '2. Every number, amount, percentage, article number and date must carry over exactly.',
+    '   Write dates as "1. Januar 2027". Write amounts as "256.357 TRY" for "256.357 TL", keeping the',
+    '   German number format: full stops between thousands, a comma before decimals.',
+    '3. Keep the structure: paragraphs stay paragraphs; a checklist stays a checklist with the same items.',
+    '4. Plain, professional German, formal register ("Sie"). Keep the names of Turkish instruments and',
+    '   institutions recognisable using the glossary below; give the Turkish name in brackets only where',
+    '   the glossary does.',
+    '5. A quoted Turkish provision is translated and stays in quotation marks.',
+    '6. The subject line is a translation of the Turkish subject, at most 200 characters.',
+    '',
+    'GLOSSARY (Turkish → German):',
+    ...GLOSSARY_DE.map(([tr, de]) => `- ${tr} → ${de}`),
   ].join('\n');
 }
 
@@ -185,14 +251,43 @@ function englishFacts(text: string): { dates: Set<string>; numbers: Set<string> 
   return { dates, numbers };
 }
 
+const DE_MONTHS: Record<string, number> = {
+  januar: 1, februar: 2, märz: 3, maerz: 3, april: 4, mai: 5, juni: 6,
+  juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12,
+};
+
 /**
- * What the English states that the Turkish does not: dates, and numbers above
- * ten. Small bare numbers are prose ("two parties", "3 items") on both sides and
- * checking them would refuse sound translations for word choice.
+ * The same, from German text. German writes numbers the way Turkish does -
+ * full stops between thousands, a comma before decimals - so "256.357,50" is
+ * read by the same rule on both sides.
  */
-export function translationDrift(turkish: string, english: string): string[] {
+function germanFacts(text: string): { dates: Set<string>; numbers: Set<string> } {
+  const dates = new Set<string>();
+  const numbers = new Set<string>();
+  let rest = text;
+
+  rest = rest.replace(/(\d{1,2})\.?\s+(januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)\s+(\d{4})/giu, (_, d: string, m: string, y: string) => {
+    dates.add(isoOf(Number(y), DE_MONTHS[m.toLowerCase()] ?? 0, Number(d)));
+    return ' ';
+  });
+  rest = rest.replace(/(\d{1,2})[./](\d{1,2})[./](\d{4})/g, (_, d: string, m: string, y: string) => {
+    dates.add(isoOf(Number(y), Number(m), Number(d)));
+    return ' ';
+  });
+  for (const m of rest.matchAll(/\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?/g)) {
+    numbers.add(String(Number(m[0].replace(/\./g, '').replace(',', '.'))));
+  }
+  return { dates, numbers };
+}
+
+/**
+ * What the translation states that the Turkish does not: dates, and numbers
+ * above ten. Small bare numbers are prose ("two parties", "3 items") on both
+ * sides and checking them would refuse sound translations for word choice.
+ */
+export function translationDrift(turkish: string, translated: string, language: TranslationLanguage = 'en'): string[] {
   const tr = turkishFacts(turkish);
-  const en = englishFacts(english);
+  const en = language === 'de' ? germanFacts(translated) : englishFacts(translated);
   const drift: string[] = [];
   for (const date of en.dates) if (!tr.dates.has(date)) drift.push(date);
   for (const number of en.numbers) {
@@ -216,6 +311,7 @@ export async function translateSummary(
   client: Pick<Anthropic, 'messages'>,
   model: string,
   request: TranslationRequest,
+  language: TranslationLanguage = 'en',
 ): Promise<TranslationResult> {
   const response = await client.messages.parse({
     model,
@@ -225,7 +321,7 @@ export async function translateSummary(
       effort: 'medium',
       format: zodOutputFormat(translationOutputSchema),
     },
-    system: cachedSystem(buildTranslationSystemPrompt()),
+    system: cachedSystem(buildTranslationSystemPrompt(language)),
     messages: [{ role: 'user', content: buildTranslationUserPrompt(request) }],
   });
 
@@ -235,7 +331,7 @@ export async function translateSummary(
   const parsed = response.parsed_output as TranslationOutput | null;
   if (!parsed) return { ok: false, reason: 'unparseable', detail: 'response did not match the translation schema', usage };
 
-  const drift = translationDrift(`${request.subjectTr}\n${request.bodyTr}`, `${parsed.subjectEn}\n${parsed.bodyEn}`);
+  const drift = translationDrift(`${request.subjectTr}\n${request.bodyTr}`, `${parsed.subject}\n${parsed.body}`, language);
   if (drift.length > 0) {
     return { ok: false, reason: 'drift', detail: `Türkçe metinde olmayan tarih/sayı: ${drift.join(', ')}`, usage };
   }

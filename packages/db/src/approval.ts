@@ -1,8 +1,20 @@
 import { sql } from 'drizzle-orm';
-import { ApprovalRefusedError, RecipientListChangedError, recipientListDigest } from '@mr/core';
+import {
+  ApprovalRefusedError,
+  RecipientListChangedError,
+  TRANSLATION_LANGUAGES,
+  recipientListDigest,
+  type TranslationLanguage,
+} from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
-import { englishIsStale } from './drafts.js';
+import { TRANSLATION_COLUMNS, translationIsStale } from './drafts.js';
+
+/** How the refusals name each language. */
+const LANGUAGE_TR: Record<TranslationLanguage, { readers: string; text: string; textAcc: string }> = {
+  en: { readers: 'İngilizce okuyan', text: 'İngilizce metin', textAcc: 'İngilizce metni' },
+  de: { readers: 'Almanca okuyan', text: 'Almanca metin', textAcc: 'Almanca metni' },
+};
 
 /**
  * Approving a draft.
@@ -113,59 +125,69 @@ export async function approveDraft(
       );
     }
 
-    // English readers on the list: the approval has to cover an English text, and
-    // that text is copied onto the draft now, so nothing produced later - a new
-    // translation, a better prompt - can change what they receive.
-    const english = await tx.execute<{
-      readers: number;
-      body_tr: string | null;
-      body_tr_edited_at: string | null;
-      body_en: string | null;
-      subject_en: string | null;
-      body_en_edited_at: string | null;
-      machine_subject: string | null;
-      machine_body: string | null;
-    }>(sql`
-      select
-        (select count(*)::int from recipients r
-          where r.org_id = ${orgId}::uuid and r.language = 'en'
-            and r.id = any(${sql.param(current)}::uuid[])) as readers,
-        d.body_tr, d.body_tr_edited_at, d.body_en, d.subject_en, d.body_en_edited_at,
-        t.subject as machine_subject, t.body as machine_body
-      from drafts d
-      left join lateral (
-        select subject, body from summary_translations
-         where summary_id = d.summary_id and language = 'en' and status = 'ready'
-         order by created_at desc limit 1
-      ) t on true
-      where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
-    `);
-    const en = english[0];
-    const englishReaders = Number(en?.readers ?? 0);
-    let approvedEnglish: { subject: string; body: string } | null = null;
+    // Readers of English or German on the list: the approval has to cover a text
+    // in their language, and that text is copied onto the draft now, so nothing
+    // produced later - a new translation, a better prompt - can change what they
+    // receive. Each language is checked the same way, and either one refuses.
+    const readersOf: Record<TranslationLanguage, number> = { en: 0, de: 0 };
+    const pinned: Partial<Record<TranslationLanguage, { subject: string; body: string }>> = {};
 
-    if (en && englishReaders > 0) {
-      const stale = englishIsStale({
-        bodyTrEdited: en.body_tr !== null,
-        bodyTrEditedAt: en.body_tr_edited_at ? new Date(en.body_tr_edited_at) : null,
-        bodyEnEdited: en.body_en !== null,
-        bodyEnEditedAt: en.body_en_edited_at ? new Date(en.body_en_edited_at) : null,
+    for (const language of TRANSLATION_LANGUAGES) {
+      const column = TRANSLATION_COLUMNS[language];
+      const rows = await tx.execute<{
+        readers: number;
+        body_tr: string | null;
+        body_tr_edited_at: string | null;
+        own_body: string | null;
+        own_subject: string | null;
+        own_edited_at: string | null;
+        machine_subject: string | null;
+        machine_body: string | null;
+      }>(sql`
+        select
+          (select count(*)::int from recipients r
+            where r.org_id = ${orgId}::uuid and r.language = ${language}
+              and r.id = any(${sql.param(current)}::uuid[])) as readers,
+          d.body_tr, d.body_tr_edited_at,
+          d.${sql.raw(column.body)} as own_body,
+          d.${sql.raw(column.subject)} as own_subject,
+          d.${sql.raw(column.editedAt)} as own_edited_at,
+          t.subject as machine_subject, t.body as machine_body
+        from drafts d
+        left join lateral (
+          select subject, body from summary_translations
+           where summary_id = d.summary_id and language = ${language} and status = 'ready'
+           order by created_at desc limit 1
+        ) t on true
+        where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
+      `);
+      const row = rows[0];
+      const readers = Number(row?.readers ?? 0);
+      readersOf[language] = readers;
+      if (!row || readers === 0) continue;
+
+      const words = LANGUAGE_TR[language];
+      const stale = translationIsStale({
+        trEdited: row.body_tr !== null,
+        trEditedAt: row.body_tr_edited_at ? new Date(row.body_tr_edited_at) : null,
+        translationEdited: row.own_body !== null,
+        translationEditedAt: row.own_edited_at ? new Date(row.own_edited_at) : null,
       });
       if (stale) {
         throw new ApprovalRefusedError(
-          `Türkçe metni düzenlediniz; listede İngilizce okuyan ${englishReaders} müvekkil var. ` +
-            'İngilizce metni de gözden geçirip kaydedin, sonra onaylayın.',
+          `Türkçe metni düzenlediniz; listede ${words.readers} ${readers} müvekkil var. ` +
+            `${words.textAcc} de gözden geçirip kaydedin, sonra onaylayın.`,
         );
       }
-      const body = en.body_en ?? en.machine_body;
-      const subject = en.subject_en ?? en.machine_subject;
+      const body = row.own_body ?? row.machine_body;
+      const subject = row.own_subject ?? row.machine_subject;
       if (!body || !subject) {
         throw new ApprovalRefusedError(
-          `Listede İngilizce okuyan ${englishReaders} müvekkil var ve İngilizce metin henüz hazır değil. ` +
-            'Çeviri tamamlanınca ya da İngilizce metni kendiniz yazınca onaylayabilirsiniz.',
+          `Listede ${words.readers} ${readers} müvekkil var ve ${words.text} henüz hazır değil. ` +
+            `Çeviri tamamlanınca ya da ${words.textAcc} kendiniz yazınca onaylayabilirsiniz.`,
         );
       }
-      approvedEnglish = { subject, body };
+      pinned[language] = { subject, body };
     }
 
     await tx.execute(sql`
@@ -175,9 +197,12 @@ export async function approveDraft(
         approved_at = now(),
         approved_recipient_digest = ${currentDigest},
         approved_recipient_count = ${current.length},
-        approved_en = ${approvedEnglish !== null},
-        body_en = coalesce(${approvedEnglish?.body ?? null}, body_en),
-        subject_en = coalesce(${approvedEnglish?.subject ?? null}, subject_en)
+        approved_en = ${pinned.en !== undefined},
+        body_en = coalesce(${pinned.en?.body ?? null}, body_en),
+        subject_en = coalesce(${pinned.en?.subject ?? null}, subject_en),
+        approved_de = ${pinned.de !== undefined},
+        body_de = coalesce(${pinned.de?.body ?? null}, body_de),
+        subject_de = coalesce(${pinned.de?.subject ?? null}, subject_de)
       where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
     `);
 
@@ -230,7 +255,8 @@ export async function approveDraft(
         ${JSON.stringify({
           recipientCount: current.length,
           recipientDigest: currentDigest,
-          englishReaders,
+          englishReaders: readersOf.en,
+          germanReaders: readersOf.de,
           queuedItems,
           clientDeliveryEnabled,
           isCritical,

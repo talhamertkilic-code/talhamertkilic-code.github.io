@@ -18,11 +18,12 @@ export interface DigestEntry {
   /** The approved summary - the lawyer's edit if there is one, otherwise the model's. */
   bodyTr: string;
   /**
-   * The approved English, when this entry was approved with one. An English
-   * digest shows it; an entry without one is shown in Turkish and says so.
+   * The approved text in the client's language (English or German), when this
+   * entry was approved with one. The client's digest shows it; an entry without
+   * one is shown in Turkish and says so.
    */
-  subjectEn?: string | null;
-  bodyEn?: string | null;
+  translatedSubject?: string | null;
+  translatedBody?: string | null;
   sourceNameTr: string;
   /** Citable URL at the institution, so the client can check it themselves. */
   sourceUrl: string;
@@ -31,11 +32,14 @@ export interface DigestEntry {
   isCritical?: boolean;
 }
 
+/** The languages a client's letter is written in. */
+export type DigestLanguage = 'tr' | 'en' | 'de';
+
 export interface DigestInput {
   entries: readonly DigestEntry[];
   unsubscribeUrl: string;
-  /** The client's language. English readers get English around every entry. */
-  language?: 'tr' | 'en';
+  /** The client's language. English and German readers get their language around every entry. */
+  language?: DigestLanguage;
   /**
    * The firm's colour: a thin rule above the letter and the colour of its links.
    * The whole of the letterhead we hold - no name, address or signature is
@@ -123,10 +127,10 @@ function formatDate(date: Date): string {
 export function digestSubject(
   entries: readonly DigestEntry[],
   now: Date = new Date(),
-  language: 'tr' | 'en' = 'tr',
+  language: DigestLanguage = 'tr',
   cadence: 'daily' | 'weekly' = 'daily',
 ): string {
-  if (language === 'en') return englishSubject(entries, now, cadence);
+  if (language !== 'tr') return foreignSubject(FOREIGN[language], entries, now, cadence);
   const first = entries[0];
   if (cadence === 'weekly') {
     const head = `Bu haftanın mevzuat değişiklikleri — ${formatDate(now)}`;
@@ -151,7 +155,7 @@ export function brandColorOrNull(value: string | null | undefined): string | nul
 
 export function renderDigest(input: DigestInput): RenderedDigest {
   const now = input.now ?? new Date();
-  if (input.language === 'en') return renderEnglish(input, now);
+  if (input.language === 'en' || input.language === 'de') return renderForeign(FOREIGN[input.language], input, now);
   // No name is held for a client, so the greeting is the same for everyone.
   // A firm that wants a personal opening writes one into the summary, where
   // it is their words rather than a field we made them fill in.
@@ -275,74 +279,151 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
 }
 
 /* -------------------------------------------------------------------------- */
-/* English                                                                    */
+/* English and German                                                         */
 /* -------------------------------------------------------------------------- */
 
-function formatDateEn(date: Date): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+/**
+ * Everything a letter in English or German says around the lawyer's text. One
+ * table per language, one renderer: the German letter is the English letter
+ * with its words changed, not a second implementation that could drift from it.
+ */
+interface ForeignWords {
+  lang: 'en' | 'de';
+  locale: string;
+  greeting: string;
+  intro: (count: number, weekly: boolean) => string;
+  weeklySubject: (date: string) => string;
+  countSubject: (count: number, date: string) => string;
+  urgentPrefix: string;
+  urgentTag: string;
+  officialTitle: string;
+  notPrepared: string;
+  source: string;
+  number: string;
+  published: string;
+  viewOfficial: string;
+  unsubscribeText: (url: string) => string;
+  unsubscribeHtml: (link: string) => string;
+  privacyText: (url: string) => string;
+  privacyHtml: (link: string) => string;
+}
+
+const FOREIGN: Record<'en' | 'de', ForeignWords> = {
+  en: {
+    lang: 'en',
+    locale: 'en-GB',
+    greeting: 'Hello,',
+    intro: (count, weekly) =>
+      count === 1
+        ? `We would like to bring to your attention a regulatory change${weekly ? ' this week' : ''} we believe is relevant to you:`
+        : `We would like to bring to your attention ${count} regulatory changes${weekly ? ' this week' : ''} we believe are relevant to you:`,
+    weeklySubject: (date) => `This week's regulatory updates — ${date}`,
+    countSubject: (count, date) => `${count} regulatory updates — ${date}`,
+    urgentPrefix: 'Urgent: ',
+    urgentTag: 'URGENT',
+    officialTitle: 'Official title (Turkish)',
+    notPrepared: 'An English version of this update was not prepared. The Turkish text follows.',
+    source: 'Source',
+    number: 'No.',
+    published: 'Published',
+    viewOfficial: 'View the official text',
+    unsubscribeText: (url) => `To stop receiving these updates, use this one-click link: ${url}`,
+    unsubscribeHtml: (link) => `To stop receiving these updates, <a href="${link}">unsubscribe with one click</a>.`,
+    privacyText: (url) => `How your personal data is processed: ${url}`,
+    privacyHtml: (link) => ` For how your personal data is processed, see the <a href="${link}">privacy notice</a>.`,
+  },
+  de: {
+    lang: 'de',
+    locale: 'de-DE',
+    greeting: 'Guten Tag,',
+    intro: (count, weekly) =>
+      count === 1
+        ? `wir möchten Sie auf eine Rechtsänderung${weekly ? ' aus dieser Woche' : ''} aufmerksam machen, die Sie nach unserer Einschätzung betrifft:`
+        : `wir möchten Sie auf ${count} Rechtsänderungen${weekly ? ' aus dieser Woche' : ''} aufmerksam machen, die Sie nach unserer Einschätzung betreffen:`,
+    weeklySubject: (date) => `Rechtsänderungen dieser Woche — ${date}`,
+    countSubject: (count, date) => `${count} Rechtsänderungen — ${date}`,
+    urgentPrefix: 'Dringend: ',
+    urgentTag: 'DRINGEND',
+    officialTitle: 'Amtlicher Titel (Türkisch)',
+    notPrepared: 'Eine deutsche Fassung dieser Mitteilung wurde nicht erstellt. Es folgt der türkische Text.',
+    source: 'Quelle',
+    number: 'Nr.',
+    published: 'Veröffentlicht',
+    viewOfficial: 'Amtlichen Text ansehen',
+    unsubscribeText: (url) => `Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie mit einem Klick abbestellen: ${url}`,
+    unsubscribeHtml: (link) =>
+      `Wenn Sie diese Mitteilungen nicht mehr erhalten möchten, können Sie sie <a href="${link}">mit einem Klick abbestellen</a>.`,
+    privacyText: (url) => `Zur Verarbeitung Ihrer personenbezogenen Daten: ${url}`,
+    privacyHtml: (link) => ` Wie Ihre personenbezogenen Daten verarbeitet werden, lesen Sie in der <a href="${link}">Datenschutzerklärung</a>.`,
+  },
+};
+
+function formatDateIn(words: ForeignWords, date: Date): string {
+  return new Intl.DateTimeFormat(words.locale, { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
 }
 
 /**
- * The English subject: one entry names itself by its English subject, several
- * are counted. The Turkish title never leads an English subject line - an
- * English reader deciding whether to open it cannot read it.
+ * The subject: one entry names itself by its translated subject, several are
+ * counted. The Turkish title never leads the subject line - a reader deciding
+ * whether to open it cannot read it.
  */
-function englishSubject(entries: readonly DigestEntry[], now: Date, cadence: 'daily' | 'weekly' = 'daily'): string {
+function foreignSubject(
+  words: ForeignWords,
+  entries: readonly DigestEntry[],
+  now: Date,
+  cadence: 'daily' | 'weekly' = 'daily',
+): string {
   const first = entries[0];
+  const urgent = entries.some((e) => e.isCritical);
   if (cadence === 'weekly') {
-    const head = `This week's regulatory updates — ${formatDateEn(now)}`;
-    return entries.some((e) => e.isCritical) ? `Urgent: ${head}` : head;
+    const head = words.weeklySubject(formatDateIn(words, now));
+    return urgent ? `${words.urgentPrefix}${head}` : head;
   }
   if (entries.length === 1 && first) {
-    const head = first.subjectEn ?? first.title;
-    return first.isCritical ? `Urgent: ${head}` : head;
+    const head = first.translatedSubject ?? first.title;
+    return first.isCritical ? `${words.urgentPrefix}${head}` : head;
   }
-  const critical = entries.some((e) => e.isCritical);
-  const head = `${entries.length} regulatory updates — ${formatDateEn(now)}`;
-  return critical ? `Urgent: ${head}` : head;
+  const head = words.countSubject(entries.length, formatDateIn(words, now));
+  return urgent ? `${words.urgentPrefix}${head}` : head;
 }
 
 /**
- * The digest for a client who reads English.
+ * The digest for a client who reads English or German.
  *
- * Every entry shows the English the lawyer approved. One approved before the
- * client read English has none, and is shown in Turkish under a sentence that
- * says so - sending a translation nobody approved is the thing approval exists
- * to prevent. The official title stays Turkish and is labelled as the official
- * title, because it is the name the client will be asked about.
+ * Every entry shows the text the lawyer approved in that language. One approved
+ * before the client read it has none, and is shown in Turkish under a sentence
+ * that says so - sending a translation nobody approved is the thing approval
+ * exists to prevent. The official title stays Turkish and is labelled as the
+ * official title, because it is the name the client will be asked about.
  */
-function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
+function renderForeign(words: ForeignWords, input: DigestInput, now: Date): RenderedDigest {
   const brand = brandStyles(input);
-  const week = input.cadence === 'weekly' ? ' this week' : '';
-  const intro =
-    input.entries.length === 1
-      ? `We would like to bring to your attention a regulatory change${week} we believe is relevant to you:`
-      : `We would like to bring to your attention ${input.entries.length} regulatory changes${week} we believe are relevant to you:`;
+  const intro = words.intro(input.entries.length, input.cadence === 'weekly');
 
-  const text: string[] = ['Hello,', '', intro, ''];
+  const text: string[] = [words.greeting, '', intro, ''];
   for (const [index, entry] of input.entries.entries()) {
-    text.push(`${index + 1}. ${entry.subjectEn ?? entry.title}`);
-    if (entry.isCritical) text.push('   [URGENT]');
-    text.push(`   Official title (Turkish): ${entry.title}`, '');
-    if (entry.bodyEn) {
-      text.push(entry.bodyEn.trim());
+    text.push(`${index + 1}. ${entry.translatedSubject ?? entry.title}`);
+    if (entry.isCritical) text.push(`   [${words.urgentTag}]`);
+    text.push(`   ${words.officialTitle}: ${entry.title}`, '');
+    if (entry.translatedBody) {
+      text.push(entry.translatedBody.trim());
     } else {
-      text.push('(An English version of this update was not prepared. The Turkish text follows.)', '', entry.bodyTr.trim());
+      text.push(`(${words.notPrepared})`, '', entry.bodyTr.trim());
     }
     text.push('');
-    text.push(`   Source: ${entry.sourceNameTr}${entry.officialRef ? ` — No. ${entry.officialRef}` : ''}`);
-    if (entry.publishedAt) text.push(`   Published: ${formatDateEn(entry.publishedAt)}`);
+    text.push(`   ${words.source}: ${entry.sourceNameTr}${entry.officialRef ? ` — ${words.number} ${entry.officialRef}` : ''}`);
+    if (entry.publishedAt) text.push(`   ${words.published}: ${formatDateIn(words, entry.publishedAt)}`);
     text.push(`   ${entry.sourceUrl}`, '', '---', '');
   }
-  text.push(`To stop receiving these updates, use this one-click link: ${input.unsubscribeUrl}`);
-  if (input.privacyNoticeUrl) text.push('', `How your personal data is processed: ${input.privacyNoticeUrl}`);
+  text.push(words.unsubscribeText(input.unsubscribeUrl));
+  if (input.privacyNoticeUrl) text.push('', words.privacyText(input.privacyNoticeUrl));
 
   const items = input.entries
     .map((entry) => {
       const meta = [
         escapeHtml(entry.sourceNameTr),
-        entry.officialRef ? `No. ${escapeHtml(entry.officialRef)}` : null,
-        entry.publishedAt ? escapeHtml(formatDateEn(entry.publishedAt)) : null,
+        entry.officialRef ? `${words.number} ${escapeHtml(entry.officialRef)}` : null,
+        entry.publishedAt ? escapeHtml(formatDateIn(words, entry.publishedAt)) : null,
       ]
         .filter((v): v is string => v !== null)
         .join(' &middot; ');
@@ -352,38 +433,40 @@ function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
           .split(/\n{2,}/)
           .map((p) => `<p style="margin:0 0 12px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
           .join('');
-      const body = entry.bodyEn
-        ? paragraphs(entry.bodyEn)
-        : '<p style="margin:0 0 12px;color:#8a6d1d">An English version of this update was not prepared. The Turkish text follows.</p>' +
+      const body = entry.translatedBody
+        ? paragraphs(entry.translatedBody)
+        : `<p style="margin:0 0 12px;color:#8a6d1d">${escapeHtml(words.notPrepared)}</p>` +
           `<div lang="tr">${paragraphs(entry.bodyTr)}</div>`;
       return [
         '<li style="margin:0 0 28px">',
-        entry.isCritical ? '<div style="font-weight:600;color:#9b1c1c;margin-bottom:6px">URGENT</div>' : '',
-        `<h2 style="font-size:16px;margin:0 0 4px">${escapeHtml(entry.subjectEn ?? entry.title)}</h2>`,
-        `<p style="margin:0 0 10px;font-size:13px;color:#555">Official title (Turkish): <span lang="tr">${escapeHtml(entry.title)}</span></p>`,
+        entry.isCritical ? `<div style="font-weight:600;color:#9b1c1c;margin-bottom:6px">${words.urgentTag}</div>` : '',
+        `<h2 style="font-size:16px;margin:0 0 4px">${escapeHtml(entry.translatedSubject ?? entry.title)}</h2>`,
+        `<p style="margin:0 0 10px;font-size:13px;color:#555">${escapeHtml(words.officialTitle)}: <span lang="tr">${escapeHtml(entry.title)}</span></p>`,
         body,
         `<p style="margin:0;font-size:13px;color:#555">${meta} &middot; `,
-        `<a href="${safeHref(entry.sourceUrl)}"${brand.link}>View the official text</a></p>`,
+        `<a href="${safeHref(entry.sourceUrl)}"${brand.link}>${escapeHtml(words.viewOfficial)}</a></p>`,
         '</li>',
       ].join('');
     })
     .join('');
 
   const html = [
-    '<div lang="en" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;',
+    `<div lang="${words.lang}" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;`,
     `font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px;${brand.rule}">`,
-    '<p>Hello,</p>',
+    `<p>${escapeHtml(words.greeting)}</p>`,
     `<p>${escapeHtml(intro)}</p>`,
     `<ol style="padding-left:18px;margin:24px 0">${items}</ol>`,
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
-    `To stop receiving these updates, <a href="${safeHref(input.unsubscribeUrl)}">unsubscribe with one click</a>.`,
-    input.privacyNoticeUrl
-      ? ` For how your personal data is processed, see the <a href="${safeHref(input.privacyNoticeUrl)}">privacy notice</a>.`
-      : '',
+    words.unsubscribeHtml(safeHref(input.unsubscribeUrl)),
+    input.privacyNoticeUrl ? words.privacyHtml(safeHref(input.privacyNoticeUrl)) : '',
     '</p>',
     '</div>',
   ].join('');
 
-  return { subjectTr: englishSubject(input.entries, now, input.cadence ?? 'daily'), textBody: text.join('\n'), htmlBody: html };
+  return {
+    subjectTr: foreignSubject(words, input.entries, now, input.cadence ?? 'daily'),
+    textBody: text.join('\n'),
+    htmlBody: html,
+  };
 }

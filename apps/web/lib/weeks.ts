@@ -37,14 +37,17 @@ export function mondayOf(day: string): string {
 
 const MONTHS_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 /** "7–13 Eylül 2026", "28 Eylül – 4 Ekim 2026", "29 Aralık 2025 – 4 Ocak 2026". */
-export function weekLabel(monday: string, language: 'tr' | 'en' = 'tr'): string {
-  const months = language === 'tr' ? MONTHS_TR : MONTHS_EN;
+export function weekLabel(monday: string, language: 'tr' | 'en' | 'de' = 'tr'): string {
+  const months = language === 'tr' ? MONTHS_TR : language === 'de' ? MONTHS_DE : MONTHS_EN;
+  // German days are ordinals: "7.–13. September 2026".
+  const dot = language === 'de' ? '.' : '';
   const sunday = addDays(monday, 6);
   const [y1, m1, d1] = monday.split('-').map(Number) as [number, number, number];
   const [y2, m2, d2] = sunday.split('-').map(Number) as [number, number, number];
-  if (y1 !== y2) return `${d1} ${months[m1 - 1]} ${y1} – ${d2} ${months[m2 - 1]} ${y2}`;
-  if (m1 !== m2) return `${d1} ${months[m1 - 1]} – ${d2} ${months[m2 - 1]} ${y2}`;
-  return `${d1}–${d2} ${months[m2 - 1]} ${y2}`;
+  if (y1 !== y2) return `${d1}${dot} ${months[m1 - 1]} ${y1} – ${d2}${dot} ${months[m2 - 1]} ${y2}`;
+  if (m1 !== m2) return `${d1}${dot} ${months[m1 - 1]} – ${d2}${dot} ${months[m2 - 1]} ${y2}`;
+  return `${d1}${dot}–${d2}${dot} ${months[m2 - 1]} ${y2}`;
 }

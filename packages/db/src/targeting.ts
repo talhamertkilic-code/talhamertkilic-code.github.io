@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  TRANSLATION_LANGUAGES,
   selectRecipients,
   type DeliverableAudience,
   type License,
@@ -89,10 +90,14 @@ export async function runFanout(
     const matched = decisions.filter((d) => d.matched);
     await writeSuggestions(tx, orgId, draftId, matched);
 
-    // A client who reads English is on the list: have the English ready by the
-    // time a lawyer opens the draft, rather than when they press approve.
-    const englishReaders = matched.filter((d) => inputs.languages.get(d.recipientId) === 'en').length;
-    if (englishReaders > 0) await requestTranslation(tx, draft.summary_id);
+    // A client who reads English or German is on the list: have their language
+    // ready by the time a lawyer opens the draft, rather than when they press
+    // approve.
+    for (const language of TRANSLATION_LANGUAGES) {
+      if (matched.some((d) => inputs.languages.get(d.recipientId) === language)) {
+        await requestTranslation(tx, draft.summary_id, { language });
+      }
+    }
 
     return {
       outcome: 'suggested',

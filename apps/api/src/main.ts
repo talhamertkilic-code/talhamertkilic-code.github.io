@@ -31,7 +31,8 @@ import {
   postApproveDraft,
   postDiscardDraft,
   postDraftRecipient,
-  patchDraftEnglish,
+  patchDraftTranslation,
+  TRANSLATION_PATHS,
   postDraftTranslation,
   type DraftDeps,
 } from './draft-routes.js';
@@ -624,7 +625,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const refused = limited(req, RATE_LIMITS.authenticated, 'urun');
       if (refused) { send(res, refused); return; }
 
-      const draftPath = /^\/taslaklar(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?(?:\/(onayla|reddet|alicilar|ingilizce))?$/
+      const draftPath = /^\/taslaklar(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?(?:\/(onayla|reddet|alicilar|ingilizce|almanca))?$/
         .exec(url.pathname);
       if (draftPath) {
         const [, draftId, action] = draftPath;
@@ -643,12 +644,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             return;
           }
         }
-        if (draftId && action === 'ingilizce' && method === 'PATCH') {
-          send(res, await patchDraftEnglish(product, req.headers.authorization, draftId, await readJsonBody(req)));
+        const translation = action ? TRANSLATION_PATHS[action] : undefined;
+        if (draftId && translation && method === 'PATCH') {
+          send(res, await patchDraftTranslation(product, req.headers.authorization, draftId, translation, await readJsonBody(req)));
           return;
         }
-        if (draftId && action === 'ingilizce' && method === 'POST') {
-          send(res, await postDraftTranslation(product, req.headers.authorization, draftId, await readJsonBody(req)));
+        if (draftId && translation && method === 'POST') {
+          send(res, await postDraftTranslation(product, req.headers.authorization, draftId, translation, await readJsonBody(req)));
           return;
         }
         if (draftId && action && method === 'POST') {

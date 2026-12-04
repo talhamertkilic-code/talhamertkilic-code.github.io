@@ -6,6 +6,7 @@ import {
   requireRole,
   type AuthProvider,
   type AuthenticatedUser,
+  type TranslationLanguage,
 } from '@mr/core';
 import {
   approveDraft,
@@ -13,7 +14,7 @@ import {
   discardDraft,
   draftRecipients,
   editDraft,
-  editDraftEnglish,
+  editDraftTranslation,
   explainNotSuggested,
   requestDraftTranslation,
   getDraftView,
@@ -38,13 +39,26 @@ const editSchema = z.object({
   subjectTr: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
 });
 
-const editEnglishSchema = z.object({
-  bodyEn: z
-    .string({ error: '`bodyEn` boş olamaz.' })
-    .max(50_000, 'Metin 50.000 karakteri aşamaz.')
-    .refine((text) => text.trim().length > 0, '`bodyEn` boş olamaz.'),
-  subjectEn: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
-});
+/** The firm's own text in a language: `bodyEn`/`subjectEn`, or `bodyDe`/`subjectDe`. */
+function editTranslationSchema(language: TranslationLanguage) {
+  const body = language === 'en' ? 'bodyEn' : 'bodyDe';
+  const subject = language === 'en' ? 'subjectEn' : 'subjectDe';
+  return z.object({
+    [body]: z
+      .string({ error: `\`${body}\` boş olamaz.` })
+      .max(50_000, 'Metin 50.000 karakteri aşamaz.')
+      .refine((text) => text.trim().length > 0, `\`${body}\` boş olamaz.`),
+    [subject]: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
+  });
+}
+
+/** The address segment each language is reached at: /taslaklar/:id/ingilizce, /almanca. */
+export const TRANSLATION_PATHS: Record<string, TranslationLanguage> = { ingilizce: 'en', almanca: 'de' };
+
+const LANGUAGE_NAME_TR: Record<TranslationLanguage, { name: string; possessive: string }> = {
+  en: { name: 'İngilizce', possessive: 'İngilizcesi' },
+  de: { name: 'Almanca', possessive: 'Almancası' },
+};
 
 const translationRequestSchema = z.object({
   tekrar: z.boolean().optional(),
@@ -256,30 +270,34 @@ export async function patchDraft(
 }
 
 /**
- * PATCH /taslaklar/:id/ingilizce - the firm's English, for clients who read English.
+ * PATCH /taslaklar/:id/ingilizce and /almanca - the firm's own English or
+ * German, for clients who read it.
  *
  * Open to an assistant, like the Turkish: preparing text is the work, and it is
- * reversible. Saving the English after editing the Turkish is what lets the
- * draft be approved for English readers.
+ * reversible. Saving a language after editing the Turkish is what lets the
+ * draft be approved for that language's readers.
  */
-export async function patchDraftEnglish(
+export async function patchDraftTranslation(
   deps: DraftDeps,
   authorization: string | undefined,
   draftId: string,
+  language: TranslationLanguage,
   body: unknown,
 ): Promise<HttpResponse> {
   const user = await authenticate(deps, authorization);
-  const parsed = parseBody(editEnglishSchema, body ?? {});
+  const parsed = parseBody(editTranslationSchema(language), body ?? {});
   if (!parsed.ok) return parsed.response;
+  const fields = parsed.data as Record<string, string | undefined>;
 
   try {
-    const { revisionNo } = await editDraftEnglish(deps.db, user.orgId, {
+    const { revisionNo } = await editDraftTranslation(deps.db, user.orgId, {
       draftId,
       userId: user.userId,
-      bodyEn: parsed.data.bodyEn,
-      subjectEn: parsed.data.subjectEn,
+      language,
+      body: String(fields[language === 'en' ? 'bodyEn' : 'bodyDe']),
+      subject: fields[language === 'en' ? 'subjectEn' : 'subjectDe'],
     });
-    deps.log?.({ event: 'draft_edited', orgId: user.orgId, draftId, revisionNo, language: 'en' });
+    deps.log?.({ event: 'draft_edited', orgId: user.orgId, draftId, revisionNo, language });
     return json(200, { revizyon: revisionNo });
   } catch (error) {
     if (error instanceof ApprovalRefusedError) return json(409, { error: error.message });
@@ -291,28 +309,34 @@ export async function patchDraftEnglish(
 }
 
 /**
- * POST /taslaklar/:id/ingilizce - ask for the English, or ask again after a
- * translation was refused (`tekrar: true`). Answered when the translation is
- * ready; the draft view says so.
+ * POST /taslaklar/:id/ingilizce and /almanca - ask for the English or German,
+ * or ask again after a translation was refused (`tekrar: true`). Answered when
+ * the translation is ready; the draft view says so. Any plan: reading a summary
+ * in another language is not client delivery.
  */
 export async function postDraftTranslation(
   deps: DraftDeps,
   authorization: string | undefined,
   draftId: string,
+  language: TranslationLanguage,
   body: unknown,
 ): Promise<HttpResponse> {
   const user = await authenticate(deps, authorization);
   const parsed = parseBody(translationRequestSchema, body ?? {});
   if (!parsed.ok) return parsed.response;
 
-  const result = await requestDraftTranslation(deps.db, user.orgId, draftId, { retry: parsed.data.tekrar === true });
+  const result = await requestDraftTranslation(deps.db, user.orgId, draftId, {
+    retry: parsed.data.tekrar === true,
+    language,
+  });
   if (!result) return json(404, { error: 'Taslak bulunamadı.' });
-  deps.log?.({ event: 'translation_requested', orgId: user.orgId, draftId, requested: result.requested });
+  deps.log?.({ event: 'translation_requested', orgId: user.orgId, draftId, language, requested: result.requested });
+  const words = LANGUAGE_NAME_TR[language];
   return json(202, {
     istendi: result.requested,
     notTr: result.requested
-      ? 'İngilizce metin hazırlanıyor; genellikle bir dakika içinde taslakta görünür.'
-      : 'Bu özetin İngilizcesi zaten hazır.',
+      ? `${words.name} metin hazırlanıyor; genellikle bir dakika içinde taslakta görünür.`
+      : `Bu özetin ${words.possessive} zaten hazır.`,
   });
 }
 

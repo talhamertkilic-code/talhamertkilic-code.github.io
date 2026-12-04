@@ -88,7 +88,7 @@ export const LICENSES = [
 ] as const;
 export type License = (typeof LICENSES)[number];
 
-export const LANGUAGES = ['tr', 'en'] as const;
+export const LANGUAGES = ['tr', 'en', 'de'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 export const TOPIC_LABELS_TR: Record<Topic, string> = {
@@ -188,6 +188,7 @@ export const LICENSE_REGULATOR_TR: Record<License, string> = {
 export const LANGUAGE_LABELS_TR: Record<Language, string> = {
   tr: 'Türkçe',
   en: 'İngilizce',
+  de: 'Almanca',
 };
 
 /**

@@ -1,4 +1,4 @@
-import type { Block } from './article';
+import type { Block, ExportLanguage } from './article';
 
 /**
  * HTML for a website editor: semantic, and without a single style.
@@ -78,7 +78,7 @@ export function toHtml(blocks: readonly Block[], options: HtmlOptions): string {
 }
 
 /** A complete page, for the downloaded file: opens in any browser, prints to PDF. */
-export function toHtmlDocument(blocks: readonly Block[], language: 'tr' | 'en'): string {
+export function toHtmlDocument(blocks: readonly Block[], language: ExportLanguage): string {
   const title = blocks.find((b) => b.kind === 'title');
   return [
     '<!doctype html>',

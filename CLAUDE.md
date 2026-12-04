@@ -87,16 +87,18 @@ ikinci bir yol açıldığı gün baypas edilir.
   düzenlediğinde copy-on-write ile `drafts` kaydı oluşur. AI maliyeti O(belge)
   olmalı, O(belge × kiracı) değil.
 - **Onaylanmış taslağın metni değişmez.** Onay metni de kapsar (kırmızı çizgi
-  #2): `pending_review`/`edited` dışındaki bir taslağın Türkçe ya da İngilizce
-  metnini değiştiren her UPDATE veritabanında reddedilir
+  #2): `pending_review`/`edited` dışındaki bir taslağın Türkçe, İngilizce ya da
+  Almanca metnini değiştiren her UPDATE veritabanında reddedilir
   (`drafts_text_frozen_after_approval`); tek istisna saklama süresi dolan
   arşivin gövdeyi boşaltmasıdır.
 - **Çeviri de küresel önbelleklenir ve yalnızca makine özetinden yapılır.**
-  `summary_translations` (özet × dil × prompt sürümü) tüm kiracılar için ortaktır.
-  Hukukçunun kendi düzenlemesi modele **gönderilmez** — içine ne yazdığını
-  bilmiyoruz (kırmızı çizgi #1); Türkçeyi düzenleyen büro İngilizceyi de gözden
-  geçirip kaydetmeden İngilizce okuyan müvekkil için onay veremez. Onay anında
-  İngilizce metin taslağa kopyalanır.
+  `summary_translations` (özet × dil × prompt sürümü; dil `en` ya da `de`) tüm
+  kiracılar için ortaktır ve her pakette okunur. Hukukçunun kendi düzenlemesi
+  modele **gönderilmez** — içine ne yazdığını bilmiyoruz (kırmızı çizgi #1);
+  Türkçeyi düzenleyen büro, o dili okuyan müvekkil için çeviriyi de gözden
+  geçirip kaydetmeden onay veremez. Onay anında o dilin metni taslağa kopyalanır.
+  Yeni bir dil `TRANSLATION_COLUMNS` (`packages/db/src/drafts.ts`), dondurma
+  tetikleyicisi ve `app.enqueue_from_app` birlikte değiştirilerek eklenir.
 - **`packages/fetcher` hiçbir iş mantığı bilmez.** Sadece "bu URL'i nazikçe getir".
   Kaynak, kiracı, özet kavramlarından haberi yoktur.
 - **`packages/ai` hiçbir kiracı bilmez.** Sadece "bu metni bu stilde özetle".

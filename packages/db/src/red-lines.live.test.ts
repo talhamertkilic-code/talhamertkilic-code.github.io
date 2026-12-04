@@ -867,7 +867,8 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       inRolledBackTx(async (tx) => {
         const org = await firm(tx, 'probe-a', 'buro');
         const id = await recipient(tx, org, 'profil@probe.test');
-        await tx`update recipients set language = 'de' where id = ${id}::uuid`;
+        // German has been on the list since 20260915110000; French never was.
+        await tx`update recipients set language = 'fr' where id = ${id}::uuid`;
       }),
     ).rejects.toThrow(/recipients_language_valid/);
   });

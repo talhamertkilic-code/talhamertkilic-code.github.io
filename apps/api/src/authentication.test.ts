@@ -13,7 +13,7 @@ import {
   postApproveDraft,
   postDiscardDraft,
   postDraftRecipient,
-  patchDraftEnglish,
+  patchDraftTranslation,
   postDraftTranslation,
 } from './draft-routes.js';
 import {
@@ -107,8 +107,10 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'POST /taslaklar/:id/onayla': () => postApproveDraft(deps, NOTHING, ID, {}),
   'POST /taslaklar/:id/reddet': () => postDiscardDraft(deps, NOTHING, ID, {}),
   'POST /taslaklar/:id/alicilar': () => postDraftRecipient(deps, NOTHING, ID, {}),
-  'PATCH /taslaklar/:id/ingilizce': () => patchDraftEnglish(deps, NOTHING, ID, {}),
-  'POST /taslaklar/:id/ingilizce': () => postDraftTranslation(deps, NOTHING, ID, {}),
+  'PATCH /taslaklar/:id/ingilizce': () => patchDraftTranslation(deps, NOTHING, ID, 'en', {}),
+  'POST /taslaklar/:id/ingilizce': () => postDraftTranslation(deps, NOTHING, ID, 'en', {}),
+  'PATCH /taslaklar/:id/almanca': () => patchDraftTranslation(deps, NOTHING, ID, 'de', {}),
+  'POST /taslaklar/:id/almanca': () => postDraftTranslation(deps, NOTHING, ID, 'de', {}),
 
   'GET /uyeler': () => getMembers(deps, NOTHING),
   'POST /uyeler/davet': () => postInvite(deps, NOTHING, {}),

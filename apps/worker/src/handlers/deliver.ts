@@ -29,6 +29,7 @@ import {
   refreshMicrosoftToken,
   renderDigest,
   type DigestEntry,
+  type DigestLanguage,
   type EmailProvider,
   type EmailSender,
 } from '@mr/delivery';
@@ -100,14 +101,19 @@ function istanbulDate(now: Date): string {
   }).format(now);
 }
 
+/** The language a client's letter is written in: Turkish unless they read English or German. */
+function letterLanguage(language: string | undefined): DigestLanguage {
+  return language === 'en' || language === 'de' ? language : 'tr';
+}
+
 function toEntry(item: PendingItem): DigestEntry {
   return {
     title: item.title,
     bodyTr: item.body_tr,
-    // Present only for an English reader of a draft approved with English; the
+    // Present only for a reader of a draft approved with their language; the
     // query decides, so an unapproved translation cannot reach a client here.
-    subjectEn: item.subject_en,
-    bodyEn: item.body_en,
+    translatedSubject: item.subject_translated,
+    translatedBody: item.body_translated,
     sourceNameTr: item.source_name_tr,
     sourceUrl: item.source_url,
     officialRef: item.official_ref,
@@ -157,7 +163,7 @@ async function bundle(
     const result = await createDelivery(deps.db, orgId, {
       recipientId,
       emailAccountId: accountId,
-      subjectTr: digestSubject(group.map(toEntry), new Date(), first.recipient_language === 'en' ? 'en' : 'tr', cadence),
+      subjectTr: digestSubject(group.map(toEntry), new Date(), letterLanguage(first.recipient_language), cadence),
       digestDate,
       isImmediate: immediateOnly,
       itemIds: group.map((i) => i.item_id),
@@ -266,7 +272,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
 
   const rendered = renderDigest({
     entries: entries.map(toEntry),
-    language: entries[0]?.recipient_language === 'en' ? 'en' : 'tr',
+    language: letterLanguage(entries[0]?.recipient_language),
     unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
     privacyNoticeUrl: delivery.privacy_notice_url,
     brandColor: delivery.brand_color,

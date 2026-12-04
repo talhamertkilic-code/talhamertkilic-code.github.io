@@ -76,9 +76,17 @@ export const licenseSchema = z.enum([
 ]);
 export type License = z.infer<typeof licenseSchema>;
 
-/** The language a client reads its alerts in. */
-export const languageSchema = z.enum(['tr', 'en']);
+/** The language a client reads its alerts in. German since 20260915110000. */
+export const languageSchema = z.enum(['tr', 'en', 'de']);
 export type Language = z.infer<typeof languageSchema>;
+
+/**
+ * The languages a summary is translated into. Turkish is the original, never a
+ * translation: every translation is made from the machine's Turkish summary.
+ */
+export const translationLanguageSchema = z.enum(['en', 'de']);
+export type TranslationLanguage = z.infer<typeof translationLanguageSchema>;
+export const TRANSLATION_LANGUAGES: readonly TranslationLanguage[] = translationLanguageSchema.options;
 
 export const SECTORS: readonly Sector[] = sectorSchema.options;
 export const LICENSES: readonly License[] = licenseSchema.options;
@@ -181,6 +189,7 @@ export const LICENSE_REGULATOR_TR: Record<License, string> = {
 export const LANGUAGE_LABELS_TR: Record<Language, string> = {
   tr: 'Türkçe',
   en: 'İngilizce',
+  de: 'Almanca',
 };
 
 /** English labels, used where an English-reading client sees a tag. */

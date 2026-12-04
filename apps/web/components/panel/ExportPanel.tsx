@@ -136,7 +136,7 @@ export function ExportPanel({
                   language === l ? 'bg-white text-text-on-paper shadow-sm' : 'text-text-on-paper-muted hover:text-text-on-paper'
                 }`}
               >
-                {l === 'tr' ? 'Türkçe' : 'English'}
+                {l === 'tr' ? 'Türkçe' : l === 'en' ? 'English' : 'Deutsch'}
               </button>
             ))}
           </div>

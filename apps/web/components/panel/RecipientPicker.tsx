@@ -157,9 +157,12 @@ export function RecipientPicker({
                   {client.email}
                 </span>
               </span>
-              {client.dil === 'en' && (
-                <span title="İngilizce okuyor" className="cite shrink-0 rounded-full border border-black/12 px-1.5 py-0.5 text-text-on-paper">
-                  EN
+              {client.dil !== 'tr' && (
+                <span
+                  title={client.dil === 'en' ? 'İngilizce okuyor' : 'Almanca okuyor'}
+                  className="cite shrink-0 rounded-full border border-black/12 px-1.5 py-0.5 text-text-on-paper"
+                >
+                  {client.dil.toUpperCase()}
                 </span>
               )}
               <span

@@ -7,12 +7,12 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { approveDraft } from './approval.js';
 import { createDatabase, type Database } from './client.js';
 import { loadPendingItems } from './delivery.js';
-import { editDraft, editDraftEnglish, getDraftView } from './drafts.js';
-import { storeTranslation } from './translations.js';
+import { editDraft, editDraftTranslation, getDraftView } from './drafts.js';
+import { requestDraftTranslation, storeTranslation } from './translations.js';
 
 /**
- * English for English readers, and a text that cannot change once approved -
- * through the code that approves and the code that sends.
+ * English and German for their readers, and a text that cannot change once
+ * approved - through the code that approves and the code that sends.
  */
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -64,22 +64,29 @@ async function refusal(tx: Database, body: (sp: Database) => Promise<unknown>): 
   throw new Error('it was allowed');
 }
 
+type Reader = 'tr' | 'en' | 'de';
+
 interface Setup {
   orgId: string;
   lawyerId: string;
   draftId: string;
   summaryId: string;
-  english: string;
-  turkish: string;
+  /** One recipient per language asked for, by language. */
+  readers: Partial<Record<Reader, string>>;
 }
 
-async function firmWithDraft(tx: Database, slug: string): Promise<Setup> {
+async function firmWithDraft(
+  tx: Database,
+  slug: string,
+  options: { plan?: string; readers?: readonly Reader[] } = {},
+): Promise<Setup> {
   const org = await tx.execute<{ id: string }>(sql`
     insert into organizations (slug, dpa_accepted_at) values (${slug}, now()) returning id
   `);
   const orgId = String(org[0]?.id);
   await tx.execute(sql`
-    insert into subscriptions (org_id, plan_id, status) select ${orgId}::uuid, id, 'active' from plans where key = 'buro'
+    insert into subscriptions (org_id, plan_id, status)
+    select ${orgId}::uuid, id, 'active' from plans where key = ${options.plan ?? 'buro'}
   `);
   const user = await tx.execute<{ id: string }>(sql`
     insert into users (id, auth_subject, email)
@@ -112,7 +119,9 @@ async function firmWithDraft(tx: Database, slug: string): Promise<Setup> {
   `);
   const draftId = String(draft[0]?.id);
 
-  const add = async (email: string, language: 'tr' | 'en') => {
+  const readers: Partial<Record<Reader, string>> = {};
+  for (const language of options.readers ?? ['tr', 'en']) {
+    const email = `${language}-${slug}@probe.test`;
     const r = await tx.execute<{ id: string }>(sql`
       insert into recipients (org_id, email, segments, language, consent_source, unsubscribe_token)
       values (${orgId}::uuid, ${email}, array['investor'], ${language}, 'existing_client', ${`tok-${email}`})
@@ -123,11 +132,9 @@ async function firmWithDraft(tx: Database, slug: string): Promise<Setup> {
       insert into draft_recipients (org_id, draft_id, recipient_id, selection, match_reason)
       values (${orgId}::uuid, ${draftId}::uuid, ${id}::uuid, 'suggested', '{}'::jsonb)
     `);
-    return id;
-  };
-  const turkish = await add(`tr-${slug}@probe.test`, 'tr');
-  const english = await add(`en-${slug}@probe.test`, 'en');
-  return { orgId, lawyerId, draftId, summaryId, english, turkish };
+    readers[language] = id;
+  }
+  return { orgId, lawyerId, draftId, summaryId, readers };
 }
 
 async function recipientsOf(tx: Database, draftId: string): Promise<string[]> {
@@ -135,6 +142,16 @@ async function recipientsOf(tx: Database, draftId: string): Promise<string[]> {
     select recipient_id from draft_recipients where draft_id = ${draftId}::uuid
   `);
   return rows.map((r) => r.recipient_id);
+}
+
+const ENGLISH = { subject: 'Liveness verification mandatory', body: 'In force from 1 January 2027.' };
+const GERMAN = { subject: 'Lebenderkennung verpflichtend', body: 'In Kraft ab 1. Januar 2027.' };
+
+async function translated(tx: Database, summaryId: string, language: 'en' | 'de', promptVersion = 't1'): Promise<void> {
+  const text = language === 'en' ? ENGLISH : GERMAN;
+  await storeTranslation(tx, {
+    summaryId, language, promptVersion, model: 'test', status: 'ready', ...text, inputTokens: 0, outputTokens: 0,
+  });
 }
 
 describe.skipIf(!handles)('an approved text does not change', () => {
@@ -153,9 +170,16 @@ describe.skipIf(!handles)('an approved text does not change', () => {
       `));
       expect(message).toMatch(/red line #2/);
 
+      // German is frozen with the rest (20260915110000).
+      expect(await refusal(tx, (sp) => sp.execute(sql`
+        update drafts set body_de = 'Nach der Freigabe geschrieben.' where id = ${s.draftId}::uuid
+      `))).toMatch(/red line #2/);
+
       // The retention sweep emptying an archived body is not an edit.
       await tx.execute(sql`update drafts set status = 'sent' where id = ${s.draftId}::uuid`);
-      await tx.execute(sql`update drafts set body_tr = null, body_en = null, lifecycle = 'archived' where id = ${s.draftId}::uuid`);
+      await tx.execute(sql`
+        update drafts set body_tr = null, body_en = null, body_de = null, lifecycle = 'archived' where id = ${s.draftId}::uuid
+      `);
     });
   });
 });
@@ -176,7 +200,13 @@ describe.skipIf(!handles)('the application’s one door to the queues', () => {
       await tx.execute(sql`
         select app.enqueue_from_app('summarise', jsonb_build_object('job', 'translate', 'summaryId', ${mine.summaryId}::text))
       `);
+      await tx.execute(sql`
+        select app.enqueue_from_app('summarise', jsonb_build_object('job', 'translate', 'summaryId', ${mine.summaryId}::text, 'language', 'de'))
+      `);
 
+      expect(await refusal(tx, (sp) => sp.execute(sql`
+        select app.enqueue_from_app('summarise', jsonb_build_object('job', 'translate', 'summaryId', ${mine.summaryId}::text, 'language', 'fr'))
+      `))).toMatch(/No translation into "fr"/);
       expect(await refusal(tx, (sp) => sp.execute(sql`
         select app.enqueue_from_app('deliver', jsonb_build_object('bundleForOrgId', ${theirs.orgId}::text))
       `))).toMatch(/only start its own delivery run/);
@@ -206,13 +236,10 @@ describe.skipIf(!handles)('English for English readers', () => {
   it('pins the English at approval, and sends it to the English reader only', async () => {
     await inRolledBackTx(async (tx) => {
       const s = await firmWithDraft(tx, 'probe-en-pin');
-      await storeTranslation(tx, {
-        summaryId: s.summaryId, promptVersion: 't1', model: 'test', status: 'ready',
-        subject: 'Liveness verification mandatory', body: 'In force from 1 January 2027.', inputTokens: 0, outputTokens: 0,
-      });
+      await translated(tx, s.summaryId, 'en');
 
       const view = await getDraftView(tx, s.orgId, s.draftId);
-      expect(view?.english.effective?.body).toBe('In force from 1 January 2027.');
+      expect(view?.translations.en.effective?.body).toBe('In force from 1 January 2027.');
 
       await approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: await recipientsOf(tx, s.draftId) });
 
@@ -224,10 +251,10 @@ describe.skipIf(!handles)('English for English readers', () => {
 
       const items = await loadPendingItems(tx, s.orgId, { immediateOnly: false });
       const byRecipient = new Map(items.map((i) => [i.recipient_id, i]));
-      expect(byRecipient.get(s.english)?.body_en).toBe('In force from 1 January 2027.');
-      expect(byRecipient.get(s.english)?.subject_en).toBe('Liveness verification mandatory');
-      expect(byRecipient.get(s.turkish)?.body_en).toBeNull();
-      expect(byRecipient.get(s.turkish)?.body_tr).toBe('Yürürlük 01.01.2027.');
+      expect(byRecipient.get(s.readers.en!)?.body_translated).toBe('In force from 1 January 2027.');
+      expect(byRecipient.get(s.readers.en!)?.subject_translated).toBe('Liveness verification mandatory');
+      expect(byRecipient.get(s.readers.tr!)?.body_translated).toBeNull();
+      expect(byRecipient.get(s.readers.tr!)?.body_tr).toBe('Yürürlük 01.01.2027.');
     });
   });
 
@@ -235,28 +262,117 @@ describe.skipIf(!handles)('English for English readers', () => {
   it('asks for the English to be reviewed after the Turkish is edited', async () => {
     await inRolledBackTx(async (tx) => {
       const s = await firmWithDraft(tx, 'probe-en-stale');
-      await storeTranslation(tx, {
-        summaryId: s.summaryId, promptVersion: 't1', model: 'test', status: 'ready',
-        subject: 'Liveness verification mandatory', body: 'In force from 1 January 2027.', inputTokens: 0, outputTokens: 0,
-      });
+      await translated(tx, s.summaryId, 'en');
       await editDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, bodyTr: 'Yürürlük 01.01.2027; mevcut müşteriler kapsam dışı.' });
       const expected = await recipientsOf(tx, s.draftId);
 
-      expect((await getDraftView(tx, s.orgId, s.draftId))?.english.stale).toBe(true);
+      expect((await getDraftView(tx, s.orgId, s.draftId))?.translations.en.stale).toBe(true);
       await expect(
         approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: expected }),
       ).rejects.toThrow(/İngilizce metni de gözden geçirip kaydedin/);
 
-      await editDraftEnglish(tx, s.orgId, {
-        draftId: s.draftId, userId: s.lawyerId, bodyEn: 'In force from 1 January 2027; existing customers are out of scope.',
+      await editDraftTranslation(tx, s.orgId, {
+        draftId: s.draftId, userId: s.lawyerId, language: 'en',
+        body: 'In force from 1 January 2027; existing customers are out of scope.',
       });
-      expect((await getDraftView(tx, s.orgId, s.draftId))?.english.stale).toBe(false);
+      expect((await getDraftView(tx, s.orgId, s.draftId))?.translations.en.stale).toBe(false);
       await approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: expected });
 
       const pinned = await tx.execute<{ body_en: string; approved_en: boolean }>(sql`
         select body_en, approved_en from drafts where id = ${s.draftId}::uuid
       `);
       expect(pinned[0]).toEqual({ body_en: 'In force from 1 January 2027; existing customers are out of scope.', approved_en: true });
+    });
+  });
+});
+
+describe.skipIf(!handles)('German for German readers', () => {
+  it('waits for a German text when a German reader is on the list', async () => {
+    await inRolledBackTx(async (tx) => {
+      const s = await firmWithDraft(tx, 'probe-de-wait', { readers: ['tr', 'de'] });
+      // An English translation does not stand in for the German.
+      await translated(tx, s.summaryId, 'en');
+      await expect(
+        approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: await recipientsOf(tx, s.draftId) }),
+      ).rejects.toThrow(/Almanca metin henüz hazır değil/);
+    });
+  });
+
+  it('pins the German at approval, and sends it to the German reader only', async () => {
+    await inRolledBackTx(async (tx) => {
+      const s = await firmWithDraft(tx, 'probe-de-pin', { readers: ['tr', 'de'] });
+      await translated(tx, s.summaryId, 'de');
+      expect((await getDraftView(tx, s.orgId, s.draftId))?.translations.de.effective?.body).toBe('In Kraft ab 1. Januar 2027.');
+
+      await approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: await recipientsOf(tx, s.draftId) });
+      await translated(tx, s.summaryId, 'de', 't2');
+
+      const items = await loadPendingItems(tx, s.orgId, { immediateOnly: false });
+      const byRecipient = new Map(items.map((i) => [i.recipient_id, i]));
+      expect(byRecipient.get(s.readers.de!)?.body_translated).toBe('In Kraft ab 1. Januar 2027.');
+      expect(byRecipient.get(s.readers.de!)?.subject_translated).toBe('Lebenderkennung verpflichtend');
+      expect(byRecipient.get(s.readers.tr!)?.body_translated).toBeNull();
+
+      const pinned = await tx.execute<{ approved_de: boolean; approved_en: boolean }>(sql`
+        select approved_de, approved_en from drafts where id = ${s.draftId}::uuid
+      `);
+      expect(pinned[0]).toEqual({ approved_de: true, approved_en: false });
+    });
+  });
+
+  it('asks for the German to be reviewed after the Turkish is edited', async () => {
+    await inRolledBackTx(async (tx) => {
+      const s = await firmWithDraft(tx, 'probe-de-stale', { readers: ['de'] });
+      await translated(tx, s.summaryId, 'de');
+      await editDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, bodyTr: 'Yürürlük 01.01.2027; mevcut müşteriler kapsam dışı.' });
+      const expected = await recipientsOf(tx, s.draftId);
+
+      expect((await getDraftView(tx, s.orgId, s.draftId))?.translations.de.stale).toBe(true);
+      await expect(
+        approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: expected }),
+      ).rejects.toThrow(/Almanca metni de gözden geçirip kaydedin/);
+
+      await editDraftTranslation(tx, s.orgId, {
+        draftId: s.draftId, userId: s.lawyerId, language: 'de',
+        body: 'In Kraft ab 1. Januar 2027; Bestandskunden sind ausgenommen.',
+      });
+      expect((await getDraftView(tx, s.orgId, s.draftId))?.translations.de.stale).toBe(false);
+      await approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: expected });
+
+      const revision = await tx.execute<{ language: string }>(sql`
+        select language from draft_revisions where draft_id = ${s.draftId}::uuid order by revision_no desc limit 1
+      `);
+      expect(revision[0]?.language).toBe('de');
+    });
+  });
+
+  it('writes to each reader in their own language', async () => {
+    await inRolledBackTx(async (tx) => {
+      const s = await firmWithDraft(tx, 'probe-three', { readers: ['tr', 'en', 'de'] });
+      await translated(tx, s.summaryId, 'en');
+      await translated(tx, s.summaryId, 'de');
+      await approveDraft(tx, s.orgId, { draftId: s.draftId, userId: s.lawyerId, expectedRecipientIds: await recipientsOf(tx, s.draftId) });
+
+      const items = await loadPendingItems(tx, s.orgId, { immediateOnly: false });
+      const byRecipient = new Map(items.map((i) => [i.recipient_id, i]));
+      expect(byRecipient.get(s.readers.tr!)?.body_translated).toBeNull();
+      expect(byRecipient.get(s.readers.en!)?.body_translated).toBe(ENGLISH.body);
+      expect(byRecipient.get(s.readers.de!)?.body_translated).toBe(GERMAN.body);
+    });
+  });
+});
+
+/** Reading a summary in another language is not client delivery: Solo may ask. */
+describe.skipIf(!handles)('a translation to read', () => {
+  it('can be asked for by a Solo firm, in either language', async () => {
+    await inRolledBackTx(async (tx) => {
+      const s = await firmWithDraft(tx, 'probe-solo-read', { plan: 'solo', readers: [] });
+      expect(await requestDraftTranslation(tx, s.orgId, s.draftId, { language: 'de' })).toEqual({ requested: true });
+      expect(await requestDraftTranslation(tx, s.orgId, s.draftId, { language: 'en' })).toEqual({ requested: true });
+
+      // Once there is one, asking again queues nothing.
+      await translated(tx, s.summaryId, 'de');
+      expect(await requestDraftTranslation(tx, s.orgId, s.draftId, { language: 'de' })).toEqual({ requested: false });
     });
   });
 });

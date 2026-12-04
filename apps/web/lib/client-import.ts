@@ -375,6 +375,7 @@ const SEGMENT_TERMS = new Map<string, ('entrepreneur' | 'investor')[]>([
 const LANGUAGE_TERMS = new Map<string, Language>([
   ['tr', 'tr'], ['turkce', 'tr'], ['turkish', 'tr'],
   ['en', 'en'], ['ingilizce', 'en'], ['english', 'en'], ['eng', 'en'],
+  ['de', 'de'], ['almanca', 'de'], ['german', 'de'], ['deutsch', 'de'], ['ger', 'de'],
 ]);
 
 /** A cell holding several values: "Ödeme kuruluşu, Banka" or "fintech; bank". */

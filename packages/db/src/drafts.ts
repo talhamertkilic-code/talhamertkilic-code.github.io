@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { ApprovalRefusedError } from '@mr/core';
+import { ApprovalRefusedError, type TranslationLanguage } from '@mr/core';
 import { latestTranslation } from './translations.js';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
@@ -78,29 +78,40 @@ export interface DraftView {
   isEdited: boolean;
 
   /**
-   * The English text, for clients who read English.
+   * The English and the German text: to read in, and for clients who read them.
    *
    * `machine` is the shared translation of the machine's Turkish summary;
-   * `edited` is the firm's own English. `stale` is true when the Turkish was
-   * edited after the English was last saved - the English then says something
-   * the approved Turkish no longer does, and approval for English readers waits
-   * for the lawyer to review it.
+   * `edited` is the firm's own text in that language. `stale` is true when the
+   * Turkish was edited after that language was last saved - it then says
+   * something the approved Turkish no longer does, and approval for its readers
+   * waits for the lawyer to review it.
    */
-  english: {
-    machine: { subject: string; body: string } | null;
-    /** A translation was attempted and refused: a date or a number did not carry over. */
-    machineFailed: boolean;
-    edited: { subject: string | null; body: string; editedAt: Date | null } | null;
-    stale: boolean;
-    /** What an English reader would receive if approved now; null when there is nothing to send. */
-    effective: { subject: string; body: string } | null;
-    /** Approved with English text pinned on the draft. */
-    approved: boolean;
-  };
+  translations: Record<TranslationLanguage, TranslatedText>;
   /** What actually goes out: the edit if there is one, otherwise the original. */
   effectiveBodyTr: string;
   effectiveSubjectTr: string;
 }
+
+export interface TranslatedText {
+  machine: { subject: string; body: string } | null;
+  /** A translation was attempted and refused: a date or a number did not carry over. */
+  machineFailed: boolean;
+  edited: { subject: string | null; body: string; editedAt: Date | null } | null;
+  stale: boolean;
+  /** What a reader of this language would receive if approved now; null when there is nothing to send. */
+  effective: { subject: string; body: string } | null;
+  /** Approved with this language's text pinned on the draft. */
+  approved: boolean;
+}
+
+/**
+ * Where each language's text lives on a draft. A closed map rather than column
+ * names built from input: `sql.raw` is only ever handed one of these strings.
+ */
+export const TRANSLATION_COLUMNS = {
+  en: { body: 'body_en', subject: 'subject_en', editedAt: 'body_en_edited_at', approved: 'approved_en' },
+  de: { body: 'body_de', subject: 'subject_de', editedAt: 'body_de_edited_at', approved: 'approved_de' },
+} as const satisfies Record<TranslationLanguage, { body: string; subject: string; editedAt: string; approved: string }>;
 
 /**
  * Raw query results, as postgres.js actually returns them.
@@ -117,9 +128,13 @@ interface DraftRow extends Record<string, unknown> {
   edited_subject: string | null;
   edited_body_en: string | null;
   edited_subject_en: string | null;
+  edited_body_de: string | null;
+  edited_subject_de: string | null;
   body_tr_edited_at: string | null;
   body_en_edited_at: string | null;
+  body_de_edited_at: string | null;
   approved_en: boolean;
+  approved_de: boolean;
   approved_by: string | null;
   approved_at: string | null;
   draft_created_at: string;
@@ -174,7 +189,8 @@ export async function getDraftView(
         d.id as draft_id, d.status::text as status,
         d.body_tr as edited_body, d.subject_tr as edited_subject,
         d.body_en as edited_body_en, d.subject_en as edited_subject_en,
-        d.body_tr_edited_at, d.body_en_edited_at, d.approved_en,
+        d.body_de as edited_body_de, d.subject_de as edited_subject_de,
+        d.body_tr_edited_at, d.body_en_edited_at, d.body_de_edited_at, d.approved_en, d.approved_de,
         d.approved_by_user_id as approved_by, d.approved_at, d.created_at as draft_created_at,
         s.id as summary_id, s.subject_tr as summary_subject, s.body_tr as summary_body,
         s.style, s.audience as summary_audience, s.model, s.prompt_version,
@@ -213,23 +229,41 @@ export async function getDraftView(
     const originalBody = r.summary_body ?? '';
     const originalSubject = r.summary_subject ?? '';
 
-    const translation = await latestTranslation(tx, r.summary_id);
-    const machineEnglish =
-      translation?.status === 'ready' && translation.subject && translation.body
-        ? { subject: translation.subject, body: translation.body }
-        : null;
-    const editedEnglish = r.edited_body_en
-      ? { subject: r.edited_subject_en, body: r.edited_body_en, editedAt: toDate(r.body_en_edited_at) }
-      : null;
-    const stale = englishIsStale({
-      bodyTrEdited: r.edited_body !== null,
-      bodyTrEditedAt: toDate(r.body_tr_edited_at),
-      bodyEnEdited: r.edited_body_en !== null,
-      bodyEnEditedAt: toDate(r.body_en_edited_at),
-    });
-    const effectiveEnglish = editedEnglish
-      ? { subject: editedEnglish.subject ?? machineEnglish?.subject ?? originalSubject, body: editedEnglish.body }
-      : machineEnglish;
+    // One language at a time, the same rule for each.
+    const translated = async (
+      language: TranslationLanguage,
+      own: { body: string | null; subject: string | null; editedAt: string | null; approved: boolean },
+    ): Promise<TranslatedText> => {
+      const translation = await latestTranslation(tx, r.summary_id, language);
+      const machine =
+        translation?.status === 'ready' && translation.subject && translation.body
+          ? { subject: translation.subject, body: translation.body }
+          : null;
+      const edited = own.body ? { subject: own.subject, body: own.body, editedAt: toDate(own.editedAt) } : null;
+      return {
+        machine,
+        machineFailed: translation?.status === 'failed',
+        edited,
+        stale: translationIsStale({
+          trEdited: r.edited_body !== null,
+          trEditedAt: toDate(r.body_tr_edited_at),
+          translationEdited: own.body !== null,
+          translationEditedAt: toDate(own.editedAt),
+        }),
+        effective: edited
+          ? { subject: edited.subject ?? machine?.subject ?? originalSubject, body: edited.body }
+          : machine,
+        approved: own.approved,
+      };
+    };
+    const translations: Record<TranslationLanguage, TranslatedText> = {
+      en: await translated('en', {
+        body: r.edited_body_en, subject: r.edited_subject_en, editedAt: r.body_en_edited_at, approved: r.approved_en === true,
+      }),
+      de: await translated('de', {
+        body: r.edited_body_de, subject: r.edited_subject_de, editedAt: r.body_de_edited_at, approved: r.approved_de === true,
+      }),
+    };
 
     return {
       draft: {
@@ -285,14 +319,7 @@ export async function getDraftView(
       isEdited: r.edited_body !== null,
       effectiveBodyTr: r.edited_body ?? originalBody,
       effectiveSubjectTr: r.edited_subject ?? originalSubject,
-      english: {
-        machine: machineEnglish,
-        machineFailed: translation?.status === 'failed',
-        edited: editedEnglish,
-        stale,
-        effective: effectiveEnglish,
-        approved: r.approved_en === true,
-      },
+      translations,
     };
   });
 }
@@ -372,23 +399,23 @@ export async function createDraftAndQueueTargeting(
 }
 
 /**
- * Whether the English says something the Turkish no longer does.
+ * Whether a translation says something the Turkish no longer does.
  *
- * The machine's English translates the machine's Turkish. Once the firm edits
- * the Turkish, that English is out of date until the firm saves an English text
- * of its own after the edit. Exported so approval and the screen answer the
- * question the same way.
+ * The machine's English and German translate the machine's Turkish. Once the
+ * firm edits the Turkish, each is out of date until the firm saves a text of
+ * its own in that language after the edit. Exported so approval and the screen
+ * answer the question the same way.
  */
-export function englishIsStale(input: {
-  bodyTrEdited: boolean;
-  bodyTrEditedAt: Date | null;
-  bodyEnEdited: boolean;
-  bodyEnEditedAt: Date | null;
+export function translationIsStale(input: {
+  trEdited: boolean;
+  trEditedAt: Date | null;
+  translationEdited: boolean;
+  translationEditedAt: Date | null;
 }): boolean {
-  if (!input.bodyTrEdited) return false;
-  if (!input.bodyEnEdited) return true;
-  if (!input.bodyTrEditedAt || !input.bodyEnEditedAt) return !input.bodyEnEditedAt;
-  return input.bodyEnEditedAt.getTime() < input.bodyTrEditedAt.getTime();
+  if (!input.trEdited) return false;
+  if (!input.translationEdited) return true;
+  if (!input.trEditedAt || !input.translationEditedAt) return !input.translationEditedAt;
+  return input.translationEditedAt.getTime() < input.trEditedAt.getTime();
 }
 
 const EDITABLE_STATUSES = ['pending_review', 'edited'];
@@ -466,22 +493,29 @@ export async function editDraft(
 }
 
 /**
- * Record the firm's English text.
+ * Record the firm's own English or German text.
  *
  * The firm's own words, like a Turkish edit: kept on the draft, never sent to a
- * model, and saved as a revision. Saving the English after editing the Turkish is
- * what clears `stale`.
+ * model, and saved as a revision. Saving a language after editing the Turkish
+ * is what clears its `stale`.
  */
-export async function editDraftEnglish(
+export async function editDraftTranslation(
   db: Database,
   orgId: string,
-  input: { draftId: string; userId: string; bodyEn: string; subjectEn?: string | undefined },
+  input: {
+    draftId: string;
+    userId: string;
+    language: TranslationLanguage;
+    body: string;
+    subject?: string | undefined;
+  },
 ): Promise<{ revisionNo: number }> {
+  const column = TRANSLATION_COLUMNS[input.language];
   return withTenant(db, orgId, async (tx) => {
     await assertEditable(tx, orgId, input.draftId);
 
     const current = await tx.execute<{ body_before: string | null; next_no: number; summary_id: string }>(sql`
-      select d.body_en as body_before, d.summary_id,
+      select d.${sql.raw(column.body)} as body_before, d.summary_id,
              coalesce((select max(revision_no) from draft_revisions where draft_id = d.id), 0) + 1 as next_no
         from drafts d
        where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
@@ -491,9 +525,9 @@ export async function editDraftEnglish(
 
     await tx.execute(sql`
       update drafts
-         set body_en = ${input.bodyEn},
-             subject_en = coalesce(${input.subjectEn ?? null}, subject_en),
-             body_en_edited_at = clock_timestamp(),
+         set ${sql.raw(column.body)} = ${input.body},
+             ${sql.raw(column.subject)} = coalesce(${input.subject ?? null}, ${sql.raw(column.subject)}),
+             ${sql.raw(column.editedAt)} = clock_timestamp(),
              status = case when status = 'pending_review' then 'edited'::draft_status else status end
        where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
     `);
@@ -502,7 +536,7 @@ export async function editDraftEnglish(
       insert into draft_revisions (org_id, draft_id, edited_by_user_id, body_before, body_after, revision_no, language)
       values (
         ${orgId}::uuid, ${input.draftId}::uuid, ${input.userId}::uuid,
-        ${row.body_before}, ${input.bodyEn}, ${row.next_no}, 'en'
+        ${row.body_before}, ${input.body}, ${row.next_no}, ${input.language}
       )
     `);
 
@@ -510,7 +544,7 @@ export async function editDraftEnglish(
       insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
       values (
         ${orgId}::uuid, ${input.userId}::uuid, 'draft.edited', 'drafts',
-        ${input.draftId}::uuid, ${JSON.stringify({ revisionNo: row.next_no, language: 'en' })}::jsonb
+        ${input.draftId}::uuid, ${JSON.stringify({ revisionNo: row.next_no, language: input.language })}::jsonb
       )
     `);
 

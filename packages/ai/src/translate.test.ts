@@ -37,6 +37,35 @@ describe('what a translation may not change', () => {
   });
 });
 
+describe('German', () => {
+  it('reads German dates and German number format, which is the Turkish one', () => {
+    const german =
+      'Die Lebenderkennung ist für das Fernonboarding nun verpflichtend. In Kraft ab 1. Januar 2027. ' +
+      'Übergangsfrist: sechs Monate; Verwaltungsbußgeld bis zu 256.357 TRY. Die Meldung ist innerhalb von 30 Tagen erforderlich.';
+    expect(translationDrift(`${TR.subjectTr}\n${TR.bodyTr}`, german, 'de')).toEqual([]);
+  });
+
+  it('refuses a moved date and a changed amount in German too', () => {
+    expect(translationDrift(TR.bodyTr, 'In Kraft ab 1. Juli 2027. Bußgeld bis zu 265.357 TRY.', 'de')).toEqual([
+      '2027-07-01',
+      '265357',
+    ]);
+    // Numeric dates are read the same way on both sides.
+    expect(translationDrift(TR.bodyTr, 'In Kraft ab 01.02.2027.', 'de')).toEqual(['2027-02-01']);
+  });
+
+  it('asks for German, formally, with its own glossary', () => {
+    const system = buildTranslationSystemPrompt('de');
+    expect(system).toContain('into German');
+    expect(system).toContain('BDDK → Bankenregulierungs- und Aufsichtsbehörde (BDDK)');
+    expect(system).toContain('"1. Januar 2027"');
+    expect(system).toContain('Add no explanation');
+    // The English prompt is untouched: its translations stay valid under t1.
+    expect(buildTranslationSystemPrompt('en')).toBe(buildTranslationSystemPrompt());
+    expect(buildTranslationSystemPrompt()).not.toContain('German');
+  });
+});
+
 describe('the prompt', () => {
   it('names the institutions one way, and forbids additions', () => {
     const system = buildTranslationSystemPrompt();
@@ -60,13 +89,30 @@ describe('the call', () => {
   }) as never;
 
   it('returns a faithful translation', async () => {
-    const result = await translateSummary(fake({ subjectEn: 'Liveness verification now mandatory', bodyEn: 'Mandatory from 1 January 2027, fines up to TRY 256,357.' }), 'claude-opus-5', TR);
+    const result = await translateSummary(fake({ subject: 'Liveness verification now mandatory', body: 'Mandatory from 1 January 2027, fines up to TRY 256,357.' }), 'claude-opus-5', TR);
     expect(result.ok).toBe(true);
   });
 
   it('refuses one that moved a date, and says which', async () => {
-    const result = await translateSummary(fake({ subjectEn: 'Liveness verification now mandatory', bodyEn: 'Mandatory from 1 February 2027.' }), 'claude-opus-5', TR);
+    const result = await translateSummary(fake({ subject: 'Liveness verification now mandatory', body: 'Mandatory from 1 February 2027.' }), 'claude-opus-5', TR);
     expect(result).toMatchObject({ ok: false, reason: 'drift', detail: expect.stringContaining('2027-02-01') });
+  });
+
+  it('checks a German answer by German rules', async () => {
+    const faithful = await translateSummary(
+      fake({ subject: 'Lebenderkennung jetzt verpflichtend', body: 'Verpflichtend ab 1. Januar 2027, Bußgeld bis zu 256.357 TRY.' }),
+      'claude-opus-5',
+      TR,
+      'de',
+    );
+    expect(faithful.ok).toBe(true);
+    const moved = await translateSummary(
+      fake({ subject: 'Lebenderkennung jetzt verpflichtend', body: 'Verpflichtend ab 1. März 2027.' }),
+      'claude-opus-5',
+      TR,
+      'de',
+    );
+    expect(moved).toMatchObject({ ok: false, reason: 'drift', detail: expect.stringContaining('2027-03-01') });
   });
 
   it('reports a refusal as a refusal', async () => {

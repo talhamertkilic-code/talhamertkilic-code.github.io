@@ -279,7 +279,7 @@ const SWEEPS: Record<string, Sweep> = {
       select count(*)::int as n from drafts
       where status = 'sent' and body_tr is not null and approved_at < now() - ${ageInterval(days)}`),
     apply: async (db, days, cap) => affected(db, sql`
-      update drafts set body_tr = null, body_en = null, lifecycle = 'archived'
+      update drafts set body_tr = null, body_en = null, body_de = null, lifecycle = 'archived'
       where id in (
         select id from drafts
         where status = 'sent' and body_tr is not null and approved_at < now() - ${ageInterval(days)}

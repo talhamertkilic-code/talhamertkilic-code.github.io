@@ -185,8 +185,8 @@ describe('the KVKK privacy notice', () => {
 describe('the digest in English', () => {
   const english: DigestEntry = {
     ...entry,
-    subjectEn: 'Liveness verification now mandatory for remote onboarding',
-    bodyEn: 'Remote onboarding now requires liveness verification.\n\nIn force from 1 January 2027.',
+    translatedSubject: 'Liveness verification now mandatory for remote onboarding',
+    translatedBody: 'Remote onboarding now requires liveness verification.\n\nIn force from 1 January 2027.',
   };
 
   it('leads with the English subject and keeps the official Turkish title, labelled', () => {
@@ -215,7 +215,54 @@ describe('the digest in English', () => {
   });
 
   it('escapes English text like any other model output', () => {
-    const { htmlBody } = render({ language: 'en', entries: [{ ...english, bodyEn: '<img src=x onerror=alert(1)>' }] });
+    const { htmlBody } = render({ language: 'en', entries: [{ ...english, translatedBody: '<img src=x onerror=alert(1)>' }] });
+    expect(htmlBody).not.toContain('<img');
+  });
+});
+
+/** German is the same letter in German: the approved German, or Turkish that says so. */
+describe('the digest in German', () => {
+  const german: DigestEntry = {
+    ...entry,
+    translatedSubject: 'Lebenderkennung beim Fernonboarding jetzt verpflichtend',
+    translatedBody: 'Das Fernonboarding erfordert nun eine Lebenderkennung.\n\nIn Kraft ab 1. Januar 2027.',
+  };
+
+  it('leads with the German subject and keeps the official Turkish title, labelled', () => {
+    const { subjectTr, textBody, htmlBody } = render({ language: 'de', entries: [german] });
+    expect(subjectTr).toBe('Lebenderkennung beim Fernonboarding jetzt verpflichtend');
+    expect(textBody.startsWith('Guten Tag,')).toBe(true);
+    expect(textBody).toContain(`Amtlicher Titel (Türkisch): ${entry.title}`);
+    expect(textBody).toContain('In Kraft ab 1. Januar 2027.');
+    expect(htmlBody).toContain('lang="de"');
+    expect(htmlBody).toContain('Amtlichen Text ansehen');
+  });
+
+  it('shows an entry approved without German in Turkish, and says so', () => {
+    const { textBody } = render({ language: 'de', entries: [german, { ...entry, title: 'Başka bir yönetmelik' }] });
+    expect(textBody).toContain('Eine deutsche Fassung dieser Mitteilung wurde nicht erstellt.');
+    expect(textBody).toContain(entry.bodyTr.trim());
+  });
+
+  it('counts, dates and marks urgency in German, and keeps the opt-out', () => {
+    const { subjectTr, textBody, htmlBody } = render({
+      language: 'de',
+      entries: [german, { ...german, isCritical: true }],
+      now: new Date('2026-09-14T09:00:00Z'),
+    });
+    expect(subjectTr).toBe('Dringend: 2 Rechtsänderungen — 14. September 2026');
+    expect(textBody).toContain('mit einem Klick abbestellen');
+    expect(htmlBody).toContain('DRINGEND');
+  });
+
+  it('says "this week" in German for a weekly compilation', () => {
+    const out = render({ language: 'de', cadence: 'weekly', now: new Date('2026-09-08T09:00:00Z') });
+    expect(out.subjectTr).toBe('Rechtsänderungen dieser Woche — 8. September 2026');
+    expect(out.textBody).toContain('eine Rechtsänderung aus dieser Woche');
+  });
+
+  it('escapes German text like any other model output', () => {
+    const { htmlBody } = render({ language: 'de', entries: [{ ...german, translatedBody: '<img src=x onerror=alert(1)>' }] });
     expect(htmlBody).not.toContain('<img');
   });
 });

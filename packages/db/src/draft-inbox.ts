@@ -302,8 +302,8 @@ export async function changeDraftRecipient(
     const selection = input.change === 'add' ? 'added_by_lawyer' : 'removed_by_lawyer';
 
     const summaryId = draftRows[0]?.summary_id;
-    if (input.change === 'add' && client.language === 'en' && summaryId) {
-      await requestTranslation(tx, summaryId);
+    if (input.change === 'add' && (client.language === 'en' || client.language === 'de') && summaryId) {
+      await requestTranslation(tx, summaryId, { language: client.language });
     }
 
     await tx.execute(sql`

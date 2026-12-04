@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { compilationBlocks, type ArticleOptions, type ArticleSource, type ExportLanguage } from '@/lib/export/article';
-import { articleFrom, englishArticleFrom } from '@/lib/export/from-panel';
+import { articleFrom, translatedArticleFrom } from '@/lib/export/from-panel';
 import { CHANGES, STAND_IN_NOW, formatDateTr, type PublishedChange } from '@/lib/panel-data';
 import { istanbulDay, mondayOf, addDays, weekLabel } from '@/lib/weeks';
 import { ExportPanel } from './ExportPanel';
@@ -107,19 +107,32 @@ function WeekEditor({ monday, items }: { monday: string; items: Item[] }) {
 
   const byId = new Map(items.map((i) => [i.change.id, i]));
   const chosen = order.flatMap((id) => (left.has(id) ? [] : byId.get(id) ?? []));
-  const english = chosen.map((i) => englishArticleFrom(i.change, i.approval.style));
-  const allEnglish = chosen.length > 0 && english.every((e) => e !== null);
+  // A week goes out in a language only if every one of its texts has it:
+  // half an English compilation is a Turkish one with English in it.
+  const translatedWeek = (language: 'en' | 'de'): ArticleSource[] | null => {
+    const texts = chosen.map((i) => translatedArticleFrom(i.change, i.approval.style, language));
+    return chosen.length > 0 && texts.every((t) => t !== null) ? (texts as ArticleSource[]) : null;
+  };
+  const sources = { en: translatedWeek('en'), de: translatedWeek('de') };
+  const languages: ExportLanguage[] = ['tr', ...(['en', 'de'] as const).filter((l) => sources[l] !== null)];
 
   const sourcesTr = chosen.map((i) => articleFrom(i.change, { subject: i.approval.subject, body: i.approval.body }));
-  const sourcesEn = english.filter((e): e is ArticleSource => e !== null);
 
   // Rebuilt on every render: a week is a handful of short texts.
   const titleFor = (language: ExportLanguage) =>
-    language === 'en' ? `Weekly Regulatory Update · ${weekLabel(monday, 'en')}` : title;
+    language === 'en'
+      ? `Weekly Regulatory Update · ${weekLabel(monday, 'en')}`
+      : language === 'de'
+        ? `Wöchentlicher Rechtsbrief · ${weekLabel(monday, 'de')}`
+        : title;
+  const INTRO = {
+    en: 'This week’s regulatory changes selected by our firm.',
+    de: 'Die von unserer Kanzlei ausgewählten Rechtsänderungen dieser Woche.',
+  } as const;
   const build = (options: ArticleOptions) =>
-    options.language === 'en'
-      ? compilationBlocks(titleFor('en'), 'This week’s regulatory changes selected by our firm.', sourcesEn, options)
-      : compilationBlocks(title, intro, sourcesTr, options);
+    options.language === 'tr'
+      ? compilationBlocks(title, intro, sourcesTr, options)
+      : compilationBlocks(titleFor(options.language), INTRO[options.language], sources[options.language] ?? [], options);
 
   function move(id: string, by: -1 | 1) {
     setOrder((prev) => {
@@ -212,7 +225,7 @@ function WeekEditor({ monday, items }: { monday: string; items: Item[] }) {
         {chosen.length === 0 ? (
           <p className="text-[13.5px] text-text-on-paper-muted">Derlemeye en az bir yazı katın.</p>
         ) : (
-          <ExportPanel build={build} titleFor={titleFor} languages={allEnglish ? ['tr', 'en'] : ['tr']} accent={panel.delivery.brandColor} />
+          <ExportPanel build={build} titleFor={titleFor} languages={languages} accent={panel.delivery.brandColor} />
         )}
       </section>
     </div>

@@ -12,7 +12,7 @@ import { addClient, listClients, removeClient, updateClient } from './clients.js
 import { createDatabase, type Database } from './client.js';
 import { getDeliverySettings, setDeliverySettings } from './delivery-settings.js';
 import { discardDraft, draftRecipients, listDrafts } from './draft-inbox.js';
-import { editDraft, getDraftView } from './drafts.js';
+import { editDraft, editDraftTranslation, getDraftView } from './drafts.js';
 import { exportSubjectData, recordDsrRequest } from './dsr.js';
 import { inviteMember, listMembers } from './invitations.js';
 import { legislationUpdatesBetween } from './legislation.js';
@@ -201,6 +201,12 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       await explainNotSuggested(tx, firm.orgId, draftId);
       await editDraft(tx, firm.orgId, { draftId, userId: firm.userId, bodyTr: 'Yürürlük 01.01.2027. Uyum planı hazırlanmalı.' });
       await requestDraftTranslation(tx, firm.orgId, draftId);
+      // German, through the same door, and the firm's own German on the draft.
+      await requestDraftTranslation(tx, firm.orgId, draftId, { language: 'de' });
+      await editDraftTranslation(tx, firm.orgId, {
+        draftId, userId: firm.userId, language: 'de', body: 'In Kraft ab 1. Januar 2027. Ein Compliance-Plan ist vorzubereiten.',
+      });
+      expect((await getDraftView(tx, firm.orgId, draftId))?.translations.de.edited?.body).toContain('Compliance-Plan');
 
       // Critical, so the approval queues an immediate delivery - through the one
       // queue door the API's role has.
