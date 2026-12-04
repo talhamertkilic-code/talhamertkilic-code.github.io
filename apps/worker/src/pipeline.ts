@@ -529,6 +529,37 @@ export async function runResmiGazete(
   }
 
   const fihrist = indexResult.value;
+
+  /**
+   * An index that read its own heading and listed nothing.
+   *
+   * `looksLikeFihrist` accepts this on purpose: the heading proves we reached
+   * the right page, and calling it a parse failure would trip the circuit
+   * breaker and stop the source for a day over a quiet afternoon. But it is also
+   * exactly what a redesign looks like from here - the recorded regression
+   * fixture `fihrist-yeniden-tasarim.html` is the real index with the item class
+   * renamed, and it lands in this branch - and the Gazette does not publish
+   * nothing on a weekday.
+   *
+   * So the crawl succeeds and somebody is told. Without this the only detector
+   * is the silence check, which waits three times the source's typical gap: for
+   * a daily gazette, three days of publishing nothing to anyone.
+   */
+  if (fihrist.items.length === 0) {
+    await deps.db.execute(sql`
+      select app.raise_alert(
+        ${'resmi-gazete:empty-index'},
+        ${'p2'}::alert_severity,
+        ${`Resmî Gazete fihristi okundu (sayı ${fihrist.issueNumber ?? '?'}) ama içinde hiç kalem yok. ` +
+          'Sayfanın yapısı değişmiş olabilir — ayrıştırıcı sessizce boş dönüyor. ' +
+          'Tatil günü ise normaldir; iş gününde değildir.'},
+        ${sourceId}::uuid,
+        NULL
+      )
+    `);
+    deps.log({ event: 'fihrist_empty', date, issueNumber: fihrist.issueNumber });
+  }
+
   const candidates = relevantItems(fihrist).slice(0, options.maxItems ?? 3);
 
   const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });

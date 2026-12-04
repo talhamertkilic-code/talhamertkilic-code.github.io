@@ -9,10 +9,9 @@ import { looksLikeFihrist, normalise, parseFihrist, relevantItems } from './pars
  * (CLAUDE.md, test rules). Re-record the fixture deliberately when the markup
  * changes; that diff is the early warning that a parser is about to break.
  */
-const fixture = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../fixtures/resmi-gazete/fihrist-2026-09-04.html'),
-  'utf8',
-);
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../../fixtures/resmi-gazete');
+
+const fixture = readFileSync(join(FIXTURES, 'fihrist-2026-09-04.html'), 'utf8');
 
 const fihrist = parseFihrist(fixture, '2026-09-04');
 
@@ -136,5 +135,44 @@ describe('looksLikeFihrist', () => {
     );
     expect(quiet.items).toHaveLength(0);
     expect(looksLikeFihrist(quiet)).toBe(true);
+  });
+});
+
+/**
+ * The regression fixture the test rules ask for: the same page after a redesign.
+ *
+ * `fihrist-yeniden-tasarim.html` is the real index with the item class renamed,
+ * which is what a CSS refactor at the institution looks like from out here. The
+ * heading is untouched on purpose - that is what makes this break quiet rather
+ * than loud, and quiet is the failure mode this project exists to refuse.
+ */
+describe('the day the site changes', () => {
+  const redesigned = parseFihrist(
+    readFileSync(join(FIXTURES, 'fihrist-yeniden-tasarim.html'), 'utf8'),
+    '2026-09-04',
+  );
+
+  /**
+   * The honest bad news, pinned so it cannot be forgotten. The heading still
+   * reads, so `looksLikeFihrist` says yes and the crawl records a successful
+   * pass over a gazette with nothing in it - which is also what a genuinely
+   * quiet day looks like, and that ambiguity is deliberate: treating it as a
+   * parse failure would trip the circuit breaker and stop the source for a day
+   * over nothing.
+   *
+   * What closes the gap is not this guard but the caller. An index that reads
+   * its own heading and finds zero items on a weekday has almost certainly
+   * broken, and `runResmiGazete` is where that is worth saying out loud.
+   */
+  it('still recognises the page, and finds nothing in it', () => {
+    expect(redesigned.issueNumber).not.toBeNull();
+    expect(redesigned.items).toHaveLength(0);
+    expect(looksLikeFihrist(redesigned)).toBe(true);
+  });
+
+  /** Nothing plausible-but-wrong: an empty answer is safer than a confident one. */
+  it('invents nothing to fill the gap', () => {
+    expect(redesigned.items).toEqual([]);
+    expect(relevantItems(redesigned)).toEqual([]);
   });
 });

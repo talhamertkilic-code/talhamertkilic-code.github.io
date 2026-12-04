@@ -759,6 +759,68 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     });
   });
 
+  /**
+   * A broken parser does not throw. It returns nothing, the pipeline runs
+   * happily, and the first person to notice is a client asking why they were not
+   * told about a regulation their competitor knew about. app.silent_sources is
+   * the only guard against that - and it read `documents` only, while the
+   * mevzuat.gov.tr pass writes `legislation_updates`, so one of the two working
+   * sources could never appear in it at all.
+   */
+  it('notices a source that has gone quiet, whichever table its output lands in', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [source] = await tx`select id from sources where key = 'mevzuat-bilgi-sistemi'`;
+      const id = String(source?.['id']);
+      await tx`delete from legislation_updates where source_id = ${id}::uuid`;
+
+      // Twelve daily observations, then nine days of nothing.
+      for (let i = 0; i < 12; i += 1) {
+        await tx`
+          insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip,
+                                           title, url, updated_on, observed_at)
+          values (${id}::uuid, ${900000 + i}, 1, 5, 'Deneme',
+                  ${`https://probe.test/${i}`}, current_date,
+                  now() - make_interval(days => ${20 - i}))
+        `;
+      }
+
+      const silent = await tx`select source_key from app.silent_sources()`;
+      expect(silent.map((r) => r['source_key'])).toContain('mevzuat-bilgi-sistemi');
+    });
+  });
+
+  /**
+   * And the other half, or the detector is just an alarm that never stops: a
+   * source that started producing again has to fall out of the list, because an
+   * operator who arrives to a board of stale alerts stops reading the board.
+   */
+  it('drops a source from the list once it speaks again', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [source] = await tx`select id from sources where key = 'mevzuat-bilgi-sistemi'`;
+      const id = String(source?.['id']);
+      await tx`delete from legislation_updates where source_id = ${id}::uuid`;
+
+      for (let i = 0; i < 12; i += 1) {
+        await tx`
+          insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip,
+                                           title, url, updated_on, observed_at)
+          values (${id}::uuid, ${900000 + i}, 1, 5, 'Deneme',
+                  ${`https://probe.test/${i}`}, current_date,
+                  now() - make_interval(days => ${20 - i}))
+        `;
+      }
+      await tx`
+        insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip,
+                                         title, url, updated_on, observed_at)
+        values (${id}::uuid, 999999, 1, 5, 'Bugün', 'https://probe.test/today',
+                current_date, now())
+      `;
+
+      const silent = await tx`select source_key from app.silent_sources()`;
+      expect(silent.map((r) => r['source_key'])).not.toContain('mevzuat-bilgi-sistemi');
+    });
+  });
+
   /** The audit log is evidence. Evidence the application can rewrite is not. */
   it('does not let the application rewrite or delete the audit log', async () => {
     await inRolledBackTx(async (tx) => {

@@ -145,3 +145,47 @@ describe('did we get the page we asked for', () => {
     expect(parseGuncellenenler(quiet)).toEqual([]);
   });
 });
+
+/**
+ * The regression fixture the test rules ask for: the same page after a redesign.
+ *
+ * `anasayfa-yeniden-tasarim.html` is the real home page with its tables, rows
+ * and cells turned into divs and spans - the move from a table to a card layout,
+ * which is the commonest redesign there is. The tab keeps its id, so the guard
+ * still calls the page genuine. That is what makes the break quiet.
+ *
+ * Getting here took two attempts, and the first one is worth recording: removing
+ * only the `<tbody>` tags changed nothing, because an HTML parser puts them back.
+ * A regression fixture has to break the structure the selector actually depends
+ * on, not the structure the markup appears to have.
+ */
+describe('the day the site changes', () => {
+  const redesigned = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '../../fixtures/mevzuat/anasayfa-yeniden-tasarim.html'),
+    'utf8',
+  );
+
+  /**
+   * Pinned as it actually behaves, not as we would like. An empty result here is
+   * indistinguishable from a genuinely quiet day, and deliberately so: some days
+   * nothing is updated, and calling that a parse failure would trip the circuit
+   * breaker against a site that answered correctly.
+   *
+   * What closes the gap is not this parser but app.silent_sources, which now
+   * counts this source's output as well - it could not see it at all until
+   * migration 20260910210000, because this pass writes legislation_updates and
+   * the detector only read documents. A break here used to be undetectable by
+   * anything, forever.
+   */
+  it('still recognises the page, and finds nothing in it', () => {
+    expect(looksLikeGuncellenenler(redesigned)).toBe(true);
+    expect(parseGuncellenenler(redesigned)).toEqual([]);
+  });
+
+  /** Nothing plausible-but-wrong: an empty answer beats a confident one. */
+  it('invents no rows to fill the gap', () => {
+    for (const update of parseGuncellenenler(redesigned)) {
+      expect(update).toBeUndefined();
+    }
+  });
+});
