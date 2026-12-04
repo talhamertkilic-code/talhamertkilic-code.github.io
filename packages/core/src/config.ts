@@ -23,6 +23,23 @@ const envSchema = z.object({
   API_HOST: z.string().default('0.0.0.0'),
   PUBLIC_BASE_URL: z.url(),
 
+  /**
+   * Believe X-Forwarded-For when deciding who is being rate limited.
+   *
+   * Only true behind a real proxy: a header anyone can set is a rate-limit key
+   * anyone can rotate, so trusting it without a proxy in front is the same as
+   * having no limiter while appearing to have one.
+   *
+   * It was read straight off process.env until now, which put a security
+   * decision outside the one place this project validates the outside world.
+   * `.strict()` here means a typo fails at boot instead of quietly resolving to
+   * the wrong side of that decision.
+   */
+  TRUST_PROXY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+
   DATABASE_URL: z.string().min(1),
   DATABASE_URL_APP: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
@@ -49,7 +66,8 @@ const envSchema = z.object({
   SUPABASE_JWT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   // The queue is pgmq inside the same Postgres, so there is no separate broker
-  // URL. See docs/specs/kuyruk-mimarisi.md.
+  // URL: enqueueing is transactional with the write that caused it, and there is
+  // no second copy of personal data to secure, declare and expire.
   WORKER_ID: z.string().min(1).default('local-dev'),
   QUEUE_POLL_INTERVAL_MS: z.coerce.number().int().min(250).default(2000),
   QUEUE_VISIBILITY_TIMEOUT_S: z.coerce.number().int().min(30).default(120),
@@ -134,6 +152,17 @@ const envSchema = z.object({
 });
 
 export type Config = z.infer<typeof envSchema>;
+
+/**
+ * Every variable this schema knows about.
+ *
+ * Exported so a test can hold `.env.example` against it. The template is the
+ * only instruction a fresh deployment gets, and a variable missing from it is
+ * not a compile error or a crash - it is an API that starts, answers health
+ * checks, and refuses every request. SUPABASE_PROJECT_REF sat outside the
+ * template for two days in exactly that state.
+ */
+export const CONFIG_KEYS: readonly string[] = Object.keys(envSchema.shape);
 
 let cached: Config | undefined;
 

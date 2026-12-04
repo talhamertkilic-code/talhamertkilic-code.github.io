@@ -171,7 +171,14 @@ function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIM
   );
 }
 
-for (const queue of ['crawl', 'extract', 'classify', 'summarise', 'fanout', 'notify', 'retention']) {
+// Not every queue pgmq holds is one this worker drains. `extract`, `classify`
+// and `summarise` were created for a pipeline split across queues; the pipeline
+// runs inline inside one crawl pass instead, so nothing has ever written to
+// them. Consuming them anyway cost nothing visible and one thing that matters:
+// each consumer writes a `worker_heartbeats` row, so the table an external
+// monitor reads to detect our death showed eight healthy roles where five exist.
+// A liveness signal that reports work nobody does is worse than none.
+for (const queue of ['crawl', 'fanout', 'notify', 'retention']) {
   consume(queue);
 }
 // Sending is the slowest step and the one that must never be handed to a second

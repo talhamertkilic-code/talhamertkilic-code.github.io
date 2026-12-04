@@ -3,7 +3,13 @@
 Türkiye mevzuat takibi + AI özetleme + hedefli müvekkil e-postası SaaS'ı.
 Hukuk büroları için çok kiracılı (multi-tenant) backend.
 
-Tasarım dokümanı: `docs/specs/2026-09-07-mevzuat-radar-design.md`
+Tasarım dokümanları:
+
+- `docs/specs/2026-09-08-hedefleme-onay-gonderim-zamanlayici.md` — hedefleme,
+  onay, gönderim, zamanlayıcı; paket kararı ve uygulama durumu
+- `docs/specs/veri-alim-dayanikliligi.md` — yedek plan zinciri, yoklama ritmi,
+  ölü adam düğmesi
+- `docs/canliya-cikis-kontrol-listesi.md` — üretimde sessizce bozulacak şeyler
 
 ---
 

@@ -176,7 +176,7 @@ rateLimitSweep.unref();
  * A header anyone can set is a rate-limit key anyone can rotate; trusting it
  * without a proxy is the same as having no limiter while appearing to have one.
  */
-const TRUST_PROXY = process.env['TRUST_PROXY'] === 'true';
+const TRUST_PROXY = config.TRUST_PROXY;
 
 function limited(
   req: IncomingMessage,
