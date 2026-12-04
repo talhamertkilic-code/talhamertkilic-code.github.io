@@ -26,7 +26,7 @@ const envSchema = z.object({
 
   ANTHROPIC_API_KEY: z.string().min(1),
   ANTHROPIC_MODEL_SUMMARY: z.string().default('claude-opus-5'),
-  ANTHROPIC_MODEL_CLASSIFY: z.string().default('claude-haiku-4-5-20251001'),
+  ANTHROPIC_MODEL_CLASSIFY: z.string().default('claude-haiku-4-5'),
 
   CRAWLER_CONTACT_EMAIL: z.email(),
   CRAWLER_INFO_URL: z.url(),
