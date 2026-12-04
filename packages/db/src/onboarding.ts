@@ -261,3 +261,35 @@ export async function chooseTrialPlan(
     };
   });
 }
+
+/** What closing did: the firm went, or one person left it. */
+export interface AccountClosure {
+  outcome: 'closed' | 'left';
+  erasedRecipients: number;
+}
+
+/**
+ * Close the account.
+ *
+ * Everything the decision needs is in `app.close_account`: who may do it, what
+ * is erased, what has to survive as evidence and why. This carries the answer
+ * back, because the difference between "the firm is gone" and "you left it" is
+ * a different sentence on the screen.
+ */
+export async function closeAccount(
+  db: Database,
+  orgId: string,
+  userId: string,
+): Promise<AccountClosure> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ outcome: string; erased_recipients: number }>(sql`
+      select * from app.close_account(${userId}::uuid)
+    `);
+    const row = rows[0];
+    if (!row) throw new Error('close_account returned nothing');
+    return {
+      outcome: row.outcome === 'closed' ? 'closed' : 'left',
+      erasedRecipients: Number(row.erased_recipients ?? 0),
+    };
+  });
+}

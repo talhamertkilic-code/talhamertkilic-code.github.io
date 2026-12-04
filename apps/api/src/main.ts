@@ -67,6 +67,7 @@ import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.j
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import { patchPlan } from './plan-routes.js';
+import { deleteAccount } from './account-routes.js';
 import {
   deleteInvitation,
   deleteMember,
@@ -612,6 +613,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     url.pathname.startsWith('/uyeler') ||
     url.pathname.startsWith('/takvim') ||
     url.pathname === '/paket' ||
+    url.pathname === '/hesap' ||
     url.pathname.startsWith('/ayarlar/')
   ) {
     if (!product) {
@@ -671,6 +673,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       }
 
       // When and in which colour the firm's client emails go out.
+      // Closing the account. Reachable by a firm whose subscription has
+      // lapsed - that is the firm most likely to want it, and an erasure
+      // request that depends on paying is not an erasure request (KVKK m.7).
+      if (url.pathname === '/hesap' && method === 'DELETE') {
+        send(res, await deleteAccount(product, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+
       // Switching the running trial between Solo and Büro. Refused outside a
       // live trial by app.choose_trial_plan, which is also where the clock is
       // protected from being restarted.

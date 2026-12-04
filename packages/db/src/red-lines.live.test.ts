@@ -711,6 +711,10 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       // a timestamp about the firm, not about a person.
       'backfilled_at',
       'client_delivery_frozen_at',
+      // When the firm closed (20260918110000): a timestamp about the firm. The
+      // row survives because deleting it would take audit_log and deliveries
+      // with it, and those are the two that have to stay.
+      'closed_at',
       'created_at',
       'dpa_accepted_at',
       'dpa_accepted_by_user_id',
@@ -1309,6 +1313,139 @@ describe('a revoked mailbox', () => {
                 array['https://www.googleapis.com/auth/gmail.send'], null, 1)
       `);
       expect(message).toMatch(/email_accounts_live_row_has_a_key/i);
+    });
+  });
+});
+
+/**
+ * Closing the account, tried against the database.
+ *
+ * "Delete everything" and "keep what the law requires" are the same sentence
+ * read from two ends, and the only way to know which end a function is at is to
+ * close a firm and look at what is left. These do that: a firm with a client,
+ * a sent draft, a delivery record and a connected mailbox is closed, and each
+ * thing is checked for individually rather than counted.
+ */
+describe('closing the account', () => {
+  it('erases the firm and leaves what has to survive', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-close', 'buro');
+      const [user] = await tx`
+        insert into users (auth_subject, email)
+        values ('probe-close-subject', 'sahip@probe.test') returning id
+      `;
+      const userId = String(user?.['id']);
+      await tx`
+        insert into memberships (org_id, user_id, role) values (${org}::uuid, ${userId}::uuid, 'owner')
+      `;
+      const clientId = await recipient(tx, org, 'client@probe.test');
+      await tx`
+        insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                    refresh_token_ciphertext, token_key_version)
+        values (${org}::uuid, 'gmail', 'buro@probe.test',
+                array['https://www.googleapis.com/auth/gmail.send'], 'v1.sealed', 1)
+      `;
+      await tx`
+        insert into watched_laws (org_id, law_number) values (${org}::uuid, '6698')
+      `;
+      await tx`
+        insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
+        values (${org}::uuid, ${userId}::uuid, 'recipient.created', 'recipients', ${clientId}::uuid, '{}'::jsonb)
+      `;
+
+      await tx`select set_config('app.current_org_id', ${org}, true)`;
+      const [result] = await tx`select * from app.close_account(${userId}::uuid)`;
+      expect(result?.['outcome']).toBe('closed');
+      expect(Number(result?.['erased_recipients'])).toBe(1);
+
+      // Gone: the person, the key, the settings, the identity.
+      const [client] = await tx`select email from recipients where id = ${clientId}::uuid`;
+      expect(String(client?.['email'])).toMatch(/@erased\.invalid$/);
+
+      const [mailbox] = await tx`
+        select refresh_token_ciphertext as key, revoked_at from email_accounts where org_id = ${org}::uuid
+      `;
+      expect(mailbox?.['key']).toBeNull();
+      expect(mailbox?.['revoked_at']).not.toBeNull();
+
+      const [watched] = await tx`select count(*)::int as n from watched_laws where org_id = ${org}::uuid`;
+      expect(Number(watched?.['n'])).toBe(0);
+
+      const [who] = await tx`select email, auth_subject from users where id = ${userId}::uuid`;
+      expect(String(who?.['email'])).toMatch(/@erased\.invalid$/);
+      expect(String(who?.['auth_subject'])).not.toBe('probe-close-subject');
+
+      // Kept: the accountability record, and the firm's own row to hang it on.
+      const [audit] = await tx`
+        select count(*)::int as n from audit_log where org_id = ${org}::uuid
+      `;
+      expect(Number(audit?.['n'])).toBeGreaterThanOrEqual(2);
+      const [closing] = await tx`
+        select count(*)::int as n from audit_log
+         where org_id = ${org}::uuid and action = 'account.closed'
+      `;
+      expect(Number(closing?.['n'])).toBe(1);
+
+      const [closed] = await tx`select closed_at from organizations where id = ${org}::uuid`;
+      expect(closed?.['closed_at']).not.toBeNull();
+
+      const [sub] = await tx`select status from subscriptions where org_id = ${org}::uuid`;
+      expect(String(sub?.['status'])).toBe('cancelled');
+    });
+  });
+
+  it('is not a firm anybody can sign in to afterwards', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-close-signin', 'probe-signin@example.test',
+                                  'probe-signin@example.test', 'solo')
+      `;
+      const org = String(row?.['org_id']);
+      const userId = String(row?.['user_id']);
+
+      const before = await tx`select * from app.resolve_membership('probe-close-signin')`;
+      expect(before.length).toBe(1);
+
+      await tx`select set_config('app.current_org_id', ${org}, true)`;
+      await tx`select * from app.close_account(${userId}::uuid)`;
+
+      // Two locks: the identity no longer matches, and a closed firm resolves
+      // to nothing even if one did.
+      const after = await tx`select * from app.resolve_membership('probe-close-signin')`;
+      expect(after.length).toBe(0);
+    });
+  });
+
+  it('lets somebody who is not the owner leave without closing the firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-leave-owner', 'probe-leave-owner@example.test',
+                                  'probe-leave-owner@example.test', 'buro')
+      `;
+      const org = String(row?.['org_id']);
+
+      const [other] = await tx`
+        insert into users (auth_subject, email)
+        values ('probe-leave-assistant', 'asistan@probe.test') returning id
+      `;
+      const otherId = String(other?.['id']);
+      await tx`
+        insert into memberships (org_id, user_id, role)
+        values (${org}::uuid, ${otherId}::uuid, 'assistant')
+      `;
+
+      await tx`select set_config('app.current_org_id', ${org}, true)`;
+      const [result] = await tx`select * from app.close_account(${otherId}::uuid)`;
+      expect(result?.['outcome']).toBe('left');
+
+      const [still] = await tx`select closed_at from organizations where id = ${org}::uuid`;
+      expect(still?.['closed_at']).toBeNull();
+
+      const [gone] = await tx`
+        select count(*)::int as n from memberships
+         where org_id = ${org}::uuid and user_id = ${otherId}::uuid
+      `;
+      expect(Number(gone?.['n'])).toBe(0);
     });
   });
 });

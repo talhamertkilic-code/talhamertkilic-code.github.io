@@ -228,8 +228,30 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 | **Davet e-postası** | Aynı sebep. Davet **bağlantı** olarak üretiliyor, büro sahibi kendi kanalıyla iletiyor | SMTP kararıyla birlikte |
 | **Microsoft Graph gönderici** | `EmailSender` arayüzü hazır, Gmail çalışıyor | Talep gelince |
 | **Playwright kaynakları** | Yukarıdaki karar | Sen karar verince |
-| **Hesap kapatma (KVKK m.7)** | Panelin Hesabım sayfası "hesabınızı kapatabilirsiniz" diyor, arkasında bir uç yok. Silinecek şeyin ne olduğu — hangi kayıt kanıt olarak kalır, hangisi gider — ayrı bir tasarım | Ödemeden hemen sonra; en geç ilk gerçek müşteriden önce |
 | **Panel ↔ API** | Panel bugün `panel-data.ts` içindeki temsili veriyle çalışıyor; hiçbir ekran API'ye bağlı değil | Ödeme kararıyla birlikte |
+
+---
+
+## 6D. Hesap kapatma — yazıldı, panele bağlanmadı
+
+`DELETE /hesap` çalışıyor (2026-09-18). Sahibi değilseniz yalnızca bürodan
+ayrılırsınız; sahipseniz büro kapanır. Geri alma ve bekleme süresi yok, bu
+yüzden onay yazılarak verilir (`{"onay": "HESABIMI KAPAT"}`). Aboneliği bitmiş
+büro da çağırabilir — silme talebi ödemeye bağlanamaz (KVKK m.7).
+
+**Silinen:** müvekkil kayıtları (yerinde anonimleştirilir), onaylanmamış
+taslaklar, gönderilmiş taslakların metni, takip listesi, takvim adresleri,
+kaynak seçimleri, bildirim ve gönderim ayarları, davetler, posta kutusu
+bağlantısı ve şifreli anahtarı, ve başka bürosu olmayan herkesin kimliği
+(adres + `auth_subject`) — yani kimse o hesaba bir daha giremez.
+
+**Kalan ve nedeni:** denetim kaydı (KVKK hesap verebilirlik, 3 yıl), gönderim
+kanıtı (ETK ispat yükü büroda, 3 yıl), abonelik geçmişi (kişisel veri yok),
+deneme hakkı özeti (tuzlanmış hash; deneme her posta kutusu için bir kez ve bu
+hesabın silinmesinden uzun yaşamak zorunda). Büro satırı silinmez: silinmesi
+`audit_log` ve `deliveries` kayıtlarını cascade ile götürür — ölçüldü.
+
+Kalan tek iş: panelin Hesabım sayfasını bu uca bağlamak (panel ↔ API ile birlikte).
 
 ---
 

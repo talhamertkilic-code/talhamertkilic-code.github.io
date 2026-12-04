@@ -5,6 +5,7 @@ import type { Database } from '@mr/db';
 import { getWatchList } from './watch-routes.js';
 import { exportSubject, type DsrDeps } from './dsr-routes.js';
 import { getPartnerInquiries, type MemberDeps } from './member-routes.js';
+import { deleteAccount, type AccountDeps } from './account-routes.js';
 import { authErrorResponse, disconnectMailbox, startGoogleFlow, type OAuthDeps } from './oauth-routes.js';
 
 /**
@@ -31,6 +32,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     listWatchedLaws: vi.fn(async () => []),
     exportSubjectData: vi.fn(async () => ({ recipient: null })),
     partnerInquiries: vi.fn(async () => []),
+    closeAccount: vi.fn(async () => ({ outcome: 'closed', erasedRecipients: 3 })),
     revokeMailbox: vi.fn(async () => ({ revoked: true })),
     beginOAuthFlow: vi.fn(async () => undefined),
     withTenant: vi.fn(async (_db: unknown, _org: string, fn: (tx: unknown) => Promise<unknown>) =>
@@ -61,7 +63,7 @@ function member(live: boolean, status = live ? 'active' : 'expired') {
   };
 }
 
-function deps(): OAuthDeps & DsrDeps & MemberDeps {
+function deps(): OAuthDeps & DsrDeps & MemberDeps & AccountDeps {
   return {
     db: {} as Database,
     auth: createSupabaseAuthProvider({ jwtSecret: secret }),
@@ -71,7 +73,7 @@ function deps(): OAuthDeps & DsrDeps & MemberDeps {
     appUrl: 'https://mevzudar.com',
     encryptionKey: Buffer.alloc(32, 7),
     contact: { email: 'info@mevzudar.example' },
-  } as unknown as OAuthDeps & DsrDeps & MemberDeps;
+  } as unknown as OAuthDeps & DsrDeps & MemberDeps & AccountDeps;
 }
 
 async function bearer(): Promise<string> {
@@ -173,5 +175,47 @@ describe('a live subscription', () => {
     const response = await getWatchList(deps(), await bearer());
 
     expect(response.status).toBe(200);
+  });
+});
+
+/**
+ * Closing the account.
+ *
+ * Reachable by a lapsed firm on purpose - that is the firm most likely to want
+ * it, and an erasure request that depends on paying is not an erasure request
+ * (KVKK m.7). What the route adds to `app.close_account` is the certainty that
+ * somebody meant it: there is no grace period and no undo, so the confirmation
+ * is typed rather than a checkbox.
+ */
+describe('closing the account', () => {
+  it('refuses without the typed confirmation', async () => {
+    (await stubs()).resolveMembership.mockResolvedValue(member(true));
+
+    const response = await deleteAccount(deps(), await bearer(), {});
+
+    expect(response.status).toBe(400);
+    expect(JSON.parse(response.body).error).toContain('HESABIMI KAPAT');
+  });
+
+  it('refuses a confirmation that is nearly right', async () => {
+    (await stubs()).resolveMembership.mockResolvedValue(member(true));
+
+    const response = await deleteAccount(deps(), await bearer(), { onay: 'hesabimi kapat' });
+
+    expect(response.status).toBe(400);
+  });
+
+  it('closes a lapsed firm, and says what could not be erased', async () => {
+    (await stubs()).resolveMembership.mockResolvedValue(member(false));
+
+    const response = await deleteAccount(deps(), await bearer(), { onay: 'HESABIMI KAPAT' });
+    const body = JSON.parse(response.body);
+
+    expect(response.status).toBe(200);
+    expect(body.sonuc).toBe('buro_kapatildi');
+    // "Everything was deleted" would not be true, and the person asking is
+    // entitled to know exactly what is not.
+    expect(body.kalanlarTr.join(' ')).toContain('ETK');
+    expect(body.kalanlarTr.join(' ')).toContain('KVKK');
   });
 });

@@ -26,6 +26,17 @@ export const organizations = pgTable('organizations', {
    * account does not keep other people's clients on file indefinitely.
    */
   clientDeliveryFrozenAt: timestamp('client_delivery_frozen_at', { withTimezone: true }),
+
+  /**
+   * When the firm closed its account.
+   *
+   * The row stays. Deleting it cascades into `audit_log` and `deliveries` -
+   * measured, not assumed - and those are precisely the two that have to
+   * survive: KVKK accountability for three years, and the firm's own ETK proof
+   * that a commercial message was consented to. What closing removes is
+   * everything else, plus the identities that could sign back in.
+   */
+  closedAt: timestamp('closed_at', { withTimezone: true }),
   ...timestamps,
 });
 
