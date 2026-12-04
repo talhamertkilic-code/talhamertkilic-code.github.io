@@ -1,0 +1,168 @@
+import { sql } from 'drizzle-orm';
+import type { Database } from '@mr/db';
+import { contentHash } from '@mr/core';
+
+/**
+ * Writing a processed document to the database.
+ *
+ * Everything a lawyer needs in order to trust a summary is stored alongside it:
+ * the source text it was made from, the citable URL, the official issue number,
+ * the publication date, and the quotes that were verified against the text. A
+ * summary without that is an assertion; with it, the lawyer can check the claim
+ * in seconds before putting their name to it.
+ */
+
+export interface PersistDocumentInput {
+  sourceId: string;
+  sourceUrl: string;
+  fetchedFromUrl: string;
+  title: string;
+  officialRef: string | null;
+  publishedAt: Date | null;
+  retrievedVia: string;
+  bodyText: string;
+}
+
+/**
+ * Insert a document, or return the existing one.
+ *
+ * The content hash is the identity: the same instrument reached by a different
+ * URL is the same document, and re-running a day must not create duplicates or
+ * pay to summarise it twice.
+ */
+export async function upsertDocument(
+  db: Database,
+  input: PersistDocumentInput,
+): Promise<{ id: string; alreadyKnown: boolean }> {
+  const hash = contentHash(input.bodyText);
+
+  const existing = await db.execute<{ id: string }>(
+    sql`select id from documents where content_hash = ${hash}`,
+  );
+  if (existing[0]) return { id: existing[0].id, alreadyKnown: true };
+
+  const inserted = await db.execute<{ id: string }>(sql`
+    insert into documents
+      (source_id, source_url, fetched_from_url, title, official_ref,
+       published_at, observed_at, retrieved_via, body_text, content_hash)
+    values (
+      ${input.sourceId}::uuid, ${input.sourceUrl}, ${input.fetchedFromUrl},
+      ${input.title}, ${input.officialRef}, ${input.publishedAt}, now(),
+      ${input.retrievedVia}, ${input.bodyText}, ${hash}
+    )
+    returning id
+  `);
+
+  const id = inserted[0]?.id;
+  if (!id) throw new Error('document insert returned no id');
+  return { id, alreadyKnown: false };
+}
+
+export interface PersistTagsInput {
+  documentId: string;
+  audience: string;
+  topics: string[];
+  urgency: string;
+  effectiveFrom: Date | null;
+  confidence: number;
+  classifierVersion: string;
+}
+
+export async function upsertTags(db: Database, input: PersistTagsInput): Promise<void> {
+  await db.execute(sql`
+    insert into document_tags
+      (document_id, audience, topics, urgency, effective_from, confidence, classifier_version)
+    values (
+      ${input.documentId}::uuid, ${input.audience}, ${input.topics}::text[],
+      ${input.urgency}, ${input.effectiveFrom}, ${input.confidence}, ${input.classifierVersion}
+    )
+    on conflict (document_id) do update set
+      audience = excluded.audience,
+      topics = excluded.topics,
+      urgency = excluded.urgency,
+      effective_from = excluded.effective_from,
+      confidence = excluded.confidence,
+      classifier_version = excluded.classifier_version
+  `);
+}
+
+export interface PersistSummaryInput {
+  documentId: string;
+  style: string;
+  audience: string;
+  subjectTr: string;
+  bodyTr: string;
+  promptVersion: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  /** Verified quotes, with the offsets that let the UI highlight them. */
+  citations: { quote: string; startOffset: number | null; endOffset: number | null }[];
+}
+
+/**
+ * Store a summary and its citations together, in one transaction.
+ *
+ * A summary that lands without its citations would look verified while carrying
+ * no evidence, which is the exact state the verification step exists to prevent.
+ */
+export async function persistSummary(db: Database, input: PersistSummaryInput): Promise<string> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
+      insert into summaries
+        (document_id, style, audience, body_tr, subject_tr, prompt_version, model,
+         input_tokens, output_tokens)
+      values (
+        ${input.documentId}::uuid, ${input.style}, ${input.audience}, ${input.bodyTr},
+        ${input.subjectTr}, ${input.promptVersion}, ${input.model},
+        ${input.inputTokens}, ${input.outputTokens}
+      )
+      on conflict (document_id, style, audience, prompt_version) do update
+        set body_tr = excluded.body_tr, subject_tr = excluded.subject_tr
+      returning id
+    `);
+
+    const summaryId = rows[0]?.id;
+    if (!summaryId) throw new Error('summary insert returned no id');
+
+    await tx.execute(sql`delete from summary_citations where summary_id = ${summaryId}::uuid`);
+
+    for (const c of input.citations) {
+      await tx.execute(sql`
+        insert into summary_citations (summary_id, quote, start_offset, end_offset, verified)
+        values (${summaryId}::uuid, ${c.quote}, ${c.startOffset}, ${c.endOffset}, 'verified')
+      `);
+    }
+
+    return summaryId;
+  });
+}
+
+/**
+ * Create the firm's draft for a summary.
+ *
+ * `bodyTr` starts null, meaning "identical to the shared summary". It only gains
+ * a value when the lawyer edits, which is what keeps the machine's original
+ * recoverable no matter how many times the text is rewritten.
+ */
+export async function createDraft(
+  db: Database,
+  input: { orgId: string; documentId: string; summaryId: string },
+): Promise<{ id: string; created: boolean }> {
+  const rows = await db.execute<{ id: string; created: boolean }>(sql`
+    insert into drafts (org_id, document_id, summary_id)
+    values (${input.orgId}::uuid, ${input.documentId}::uuid, ${input.summaryId}::uuid)
+    on conflict (org_id, summary_id) do nothing
+    returning id, true as created
+  `);
+
+  if (rows[0]) return { id: rows[0].id, created: true };
+
+  const existing = await db.execute<{ id: string }>(sql`
+    select id from drafts
+    where org_id = ${input.orgId}::uuid and summary_id = ${input.summaryId}::uuid
+  `);
+  const id = existing[0]?.id;
+  if (!id) throw new Error('draft neither created nor found');
+  return { id, created: false };
+}

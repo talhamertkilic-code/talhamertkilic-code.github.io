@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '@mr/db';
 import { contentHash } from '@mr/core';
+import { createDraft, persistSummary, upsertDocument, upsertTags } from './persist.js';
 import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
 import {
   extractItem,
@@ -32,6 +33,13 @@ import {
 
 const RG_BASE = 'https://www.resmigazete.gov.tr';
 
+/**
+ * Bumped whenever the summarisation prompt changes in a way that would produce
+ * different output. Part of the summary cache key, so a prompt change produces
+ * new summaries instead of silently mixing two generations of wording.
+ */
+const PROMPT_VERSION = 'v1';
+
 export interface PipelineDeps {
   db: Database;
   identity: CrawlerIdentity;
@@ -43,6 +51,12 @@ export interface PipelineDeps {
   dailyBudget: number;
   workerId: string;
   log: (event: Record<string, unknown>) => void;
+  /**
+   * When set, everything produced is stored and a draft is created for this
+   * firm. Left unset the run is a dry read - useful for trying a prompt change
+   * against a real day without filling the database with throwaway rows.
+   */
+  persistForOrgId?: string | undefined;
 }
 
 /**
@@ -132,6 +146,8 @@ export interface ProcessedItem {
   summaries: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[];
   citations: string[];
   costUsd: number;
+  /** Set when the run persisted and created a draft for a firm. */
+  draftIds: string[];
   note?: string;
 }
 
@@ -185,7 +201,7 @@ export async function runResmiGazete(
     if (item.isPdf) {
       processed.push({
         item, classification: null, dropped: false, needsTriage: false,
-        summaries: [], citations: [], costUsd: 0, note: 'PDF — ayrı çıkarıcı gerekiyor',
+        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'PDF — ayrı çıkarıcı gerekiyor',
       });
       continue;
     }
@@ -194,7 +210,7 @@ export async function runResmiGazete(
     if (!itemBytes) {
       processed.push({
         item, classification: null, dropped: false, needsTriage: false,
-        summaries: [], citations: [], costUsd: 0, note: 'Çekilemedi',
+        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'Çekilemedi',
       });
       continue;
     }
@@ -204,7 +220,7 @@ export async function runResmiGazete(
       // HTTP said 200 but nothing came out - the quiet failure.
       processed.push({
         item, classification: null, dropped: false, needsTriage: true,
-        summaries: [], citations: [], costUsd: 0, note: 'Boş ayrıştırma (empty_parse)',
+        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'Boş ayrıştırma (empty_parse)',
       });
       continue;
     }
@@ -227,7 +243,7 @@ export async function runResmiGazete(
       deps.log({ event: 'classify_failed', url: item.url, error: String(error) });
       processed.push({
         item, classification: null, dropped: false, needsTriage: true,
-        summaries: [], citations: [], costUsd: 0,
+        summaries: [], citations: [], costUsd: 0, draftIds: [],
         note: 'Sınıflandırma başarısız — insan kontrolü gerekiyor',
       });
       continue;
@@ -238,7 +254,7 @@ export async function runResmiGazete(
     if (shouldDrop(classification)) {
       processed.push({
         item, classification, dropped: true, needsTriage: false,
-        summaries: [], citations: [], costUsd: classifyCost,
+        summaries: [], citations: [], costUsd: classifyCost, draftIds: [],
         note: 'Kimseyi ilgilendirmiyor — özetlenmedi',
       });
       continue;
@@ -252,6 +268,7 @@ export async function runResmiGazete(
 
     const summaries: ProcessedItem['summaries'] = [];
     const citations: string[] = [];
+    const verifiedForPersist: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
     let itemCost = classifyCost;
 
     for (const audience of audiences) {
@@ -277,13 +294,69 @@ export async function runResmiGazete(
         summaries.push({ style: s.style, audience, subjectTr: s.subjectTr, bodyTr: s.bodyTr });
       }
       citations.push(...result.verifiedCitations.map((c) => c.quote));
+      for (const c of result.verifiedCitations) {
+        verifiedForPersist.push({
+          quote: c.quote,
+          startOffset: c.startOffset ?? null,
+          endOffset: c.endOffset ?? null,
+        });
+      }
     }
 
     totalCost += itemCost - classifyCost;
+
+    // Persist only what survived verification. A summary that failed its
+    // citation check must not reach the database, because anything in `drafts`
+    // is something a lawyer may approve without looking further.
+    const draftIds: string[] = [];
+    if (deps.persistForOrgId && sourceId && summaries.length > 0) {
+      const doc = await upsertDocument(deps.db, {
+        sourceId,
+        sourceUrl: item.url,
+        fetchedFromUrl: item.url,
+        title: extracted.title ?? item.title,
+        officialRef: extracted.issueNumber ? String(extracted.issueNumber) : null,
+        publishedAt: fihrist.date ? new Date(`${fihrist.date}T00:00:00+03:00`) : null,
+        retrievedVia: 'structured/a',
+        bodyText: extracted.bodyText,
+      });
+
+      await upsertTags(deps.db, {
+        documentId: doc.id,
+        audience: classification.audience,
+        topics: classification.topics,
+        urgency: classification.urgency,
+        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
+        confidence: classification.confidence,
+        classifierVersion: deps.classifyModel,
+      });
+
+      for (const s of summaries) {
+        const summaryId = await persistSummary(deps.db, {
+          documentId: doc.id,
+          style: s.style,
+          audience: s.audience,
+          subjectTr: s.subjectTr,
+          bodyTr: s.bodyTr,
+          promptVersion: PROMPT_VERSION,
+          model: deps.summaryModel,
+          inputTokens: 0,
+          outputTokens: 0,
+          citations: verifiedForPersist,
+        });
+        const draft = await createDraft(deps.db, {
+          orgId: deps.persistForOrgId,
+          documentId: doc.id,
+          summaryId,
+        });
+        draftIds.push(draft.id);
+      }
+    }
+
     processed.push({
       item, classification, dropped: false,
       needsTriage: needsHumanTriage(classification),
-      summaries, citations, costUsd: itemCost,
+      summaries, citations, costUsd: itemCost, draftIds,
     });
   }
 
