@@ -124,6 +124,7 @@ Aktif olmayan dört kaynak ve nedeni:
 | 3.4 | Worker konteyneri: SSH kapalı, değişmez imaj | KVKK programı §1.1 |
 | 3.5 | Yedekten geri dönüş **test edilmiş** olmalı | Test edilmemiş yedek yedek değildir |
 | 3.6 | Worker ve API'yi **uyumayan** bir sunucuya taşı | Ölçüldü, aşağıda |
+| 3.7 | **`PAID_WORK_PAUSED` kaldırılacak** | Lansmana kadar `true` (model çağrısı yok). Canlıda `true` kalırsa hiçbir kaynak taranmaz ve ürün sessizce çalışmaz |
 
 ### Bu PC neden sunucu değil — ölçüm (2026-09-21)
 

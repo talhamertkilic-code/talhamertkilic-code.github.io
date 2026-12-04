@@ -123,6 +123,13 @@ if (!notifySender) {
   logger.warn('lawyer notifications are disabled: SMTP_URL and NOTIFY_FROM_ADDRESS are required');
 }
 
+if (config.PAID_WORK_PAUSED) {
+  logger.warn(
+    'PAID_WORK_PAUSED: no crawling and no translation - nothing that calls a model will run. ' +
+      'Queues, retention and the watchdog still run. Unset it to resume.',
+  );
+}
+
 const handlers: Record<string, Handler> = {
   fanout: createFanoutHandler(db.owner, (event) => logger.info(event)),
   deliver: createDeliverHandler({
@@ -172,6 +179,7 @@ const handlers: Record<string, Handler> = {
           browser: browserPool,
         },
         log: (event) => logger.info(event),
+        paidWorkPaused: config.PAID_WORK_PAUSED,
       },
       notImplemented('crawl'),
     ),
@@ -251,8 +259,10 @@ consume('crawl', 900, 1);
 // Sending is the slowest step and the one that must never be handed to a second
 // worker mid-flight, so it gets a longer lease.
 consume('deliver', 300);
-// A translation is one model call: a minute at most, well inside five.
-consume('summarise', 300);
+// A translation is one model call: a minute at most, well inside five. While
+// paid work is paused the queue is left unread, so a lawyer's request waits
+// instead of being answered with a failure nobody meant.
+if (!config.PAID_WORK_PAUSED) consume('summarise', 300);
 
 // Reading button presses, which is the half of alerting that has no queue.
 // Telegram spins the button until the press is answered, so this holds its own

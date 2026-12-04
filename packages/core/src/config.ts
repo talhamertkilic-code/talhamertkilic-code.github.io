@@ -116,6 +116,32 @@ const envSchema = z.object({
   CONTACT_EMAIL: z.email(),
   /** Optional: absent simply means the panel offers one channel instead of two. */
   CONTACT_INSTAGRAM_URL: z.url().optional(),
+  /**
+   * Stop doing anything that costs money.
+   *
+   * Every lira this system spends before it has a customer is spent on the two
+   * model calls a pass makes - the classifier on each item, the summariser on
+   * the ones that concern somebody - and on the translator. Measured over four
+   * days of running it like a live system: $3.71, most of it summarising the
+   * same gazette a paying firm would have wanted anyway. That is cheap to run
+   * and pointless to pay for while nobody is reading the output.
+   *
+   * Set, the worker still boots, still drains its queues, still runs retention
+   * and the watchdog - all of which are free - and refuses the two jobs that
+   * are not. Nothing is marked failed and no retry budget is spent: a pass that
+   * never ran leaves the index untouched, so the day it is turned off again,
+   * everything unread is still unread and gets read.
+   *
+   * Default false, because the live system must crawl. If this is ever true in
+   * production the sources go quiet and the silence detector says so - it counts
+   * the days we *looked*, so a deliberate pause is not mistaken for an
+   * institution that stopped publishing.
+   */
+  PAID_WORK_PAUSED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(5000),
   CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
 

@@ -105,6 +105,49 @@ const emptyRun = {
 beforeEach(() => vi.clearAllMocks());
 
 /**
+ * Spending, switched off.
+ *
+ * Every lira this system spends before it has a customer goes on the two model
+ * calls a pass makes. The pause has to stop the pass *before* it fetches - not
+ * fail somewhere inside it - or the run leaves half-read indexes and spent
+ * retry budget behind, and turning it off again would not give back what was
+ * skipped.
+ */
+describe('while paid work is paused', () => {
+  it('runs no pass, asks the database nothing, and does not fail the message', async () => {
+    const pipeline = await pipelineStub();
+    const { db, statements } = fakeDb({ key: 'resmi-gazete' });
+    const lines: Record<string, unknown>[] = [];
+
+    const handler = createCrawlHandler(
+      deps(db, { paidWorkPaused: true, log: (event) => lines.push(event) }),
+      fallback,
+    );
+    const result = await handler(message({ sourceId: SOURCE_ID, tier: 'in_window' }));
+
+    // Success, so the tick is archived rather than retried: the next tick asks
+    // again, and nothing piles up while we are paused.
+    expect(result.ok).toBe(true);
+    expect(pipeline.runResmiGazete).not.toHaveBeenCalled();
+    // Not even the source lookup: a paused worker touches nothing.
+    expect(statements).toHaveLength(0);
+    expect(lines[0]).toMatchObject({ event: 'crawl_skipped', reason: 'paid work is paused' });
+  });
+
+  it('crawls again the moment it is unset', async () => {
+    const pipeline = await pipelineStub();
+    pipeline.runResmiGazete.mockResolvedValue(emptyRun);
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+
+    const handler = createCrawlHandler(deps(db, { paidWorkPaused: false }), fallback);
+    const result = await handler(message({ sourceId: SOURCE_ID, tier: 'in_window' }));
+
+    expect(result.ok).toBe(true);
+    expect(pipeline.runResmiGazete).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
  * A queued crawl carries a decision, not just an instruction.
  *
  * app.due_sources evaluates the whole politeness contract at the moment it

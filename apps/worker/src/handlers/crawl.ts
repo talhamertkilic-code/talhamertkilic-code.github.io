@@ -32,6 +32,15 @@ export interface CrawlDeps {
    * draft for every firm subscribed to the source, which is the whole point.
    */
   dryRun?: boolean | undefined;
+  /**
+   * While true, a pass is refused before anything is fetched.
+   *
+   * Refused *here*, not deeper: a pass classifies and summarises what it finds,
+   * so there is no useful half of it to run. Returning success leaves the index
+   * fingerprint untouched and burns none of an item's retry budget, which is
+   * what makes this reversible - the unread stay unread until it is off again.
+   */
+  paidWorkPaused?: boolean | undefined;
   /** Injected in tests. */
   today?: () => string;
   /** Injected in tests; the clock the staleness check reads. */
@@ -182,6 +191,13 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
     if (!parsed.success) return fallback(message);
 
     const { sourceId, tier } = parsed.data;
+
+    if (deps.paidWorkPaused) {
+      // A success, like the kill switch above: the job is done, and doing it
+      // means not fetching. The next tick will ask again.
+      deps.log({ event: 'crawl_skipped', sourceId, tier, reason: 'paid work is paused' });
+      return { ok: true };
+    }
 
     const rows = await deps.pipeline.db.execute<{
       key: string;
