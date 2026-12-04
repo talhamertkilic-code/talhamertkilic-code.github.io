@@ -88,8 +88,14 @@ function formatDate(date: Date): string {
   }).format(date);
 }
 
-/** Turkish subject line. One item names itself; several are counted. */
-function buildSubject(entries: readonly DigestEntry[], now: Date): string {
+/**
+ * Turkish subject line. One item names itself; several are counted.
+ *
+ * Exported because the bundler needs the subject before it needs the body: it
+ * stores one on the delivery row at grouping time, and the body is rendered
+ * again at send time from whatever the delivery actually ended up containing.
+ */
+export function digestSubject(entries: readonly DigestEntry[], now: Date = new Date()): string {
   const first = entries[0];
   if (entries.length === 1 && first) {
     return first.isCritical ? `Acil: ${first.title}` : first.title;
@@ -109,7 +115,7 @@ export function renderDigest(input: DigestInput): RenderedDigest {
       : `Sizi ilgilendirdiğini düşündüğümüz ${input.entries.length} mevzuat gelişmesi var:`;
 
   return {
-    subjectTr: buildSubject(input.entries, now),
+    subjectTr: digestSubject(input.entries, now),
     textBody: renderText(input, greeting, intro),
     htmlBody: renderHtml(input, greeting, intro),
   };

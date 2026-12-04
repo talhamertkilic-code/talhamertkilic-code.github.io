@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { decodeEncryptionKey, openToken, type Config } from '@mr/core';
 import {
@@ -17,6 +18,7 @@ import {
   EmailSendError,
   GMAIL_SEND_SCOPE,
   createGmailSender,
+  digestSubject,
   refreshAccessToken,
   renderDigest,
   type DigestEntry,
@@ -115,19 +117,13 @@ async function bundle(
     const first = group[0];
     if (!first) continue;
 
-    // Rendered here only for the subject line; the body is rendered again at
-    // send time from whatever the delivery actually ended up containing.
-    const rendered = renderDigest({
-      recipientName: first.recipient_name,
-      firmName: '',
-      entries: group.map(toEntry),
-      unsubscribeUrl: unsubscribeUrl(deps.config, first.unsubscribe_token),
-    });
-
+    // Only the subject is needed here. The body is rendered again at send time,
+    // from whatever the delivery actually ended up containing after the gates
+    // there have had their say.
     const result = await createDelivery(deps.db, orgId, {
       recipientId,
       emailAccountId: accountId,
-      subjectTr: rendered.subjectTr,
+      subjectTr: digestSubject(group.map(toEntry)),
       digestDate,
       isImmediate: immediateOnly,
       itemIds: group.map((i) => i.item_id),
@@ -147,7 +143,6 @@ async function bundle(
 }
 
 async function enqueueSend(deps: DeliverDeps, orgId: string, deliveryId: string): Promise<void> {
-  const { sql } = await import('drizzle-orm');
   await deps.db.execute(sql`
     select app.enqueue('deliver', jsonb_build_object(
       'orgId', ${orgId}::text, 'deliveryId', ${deliveryId}::text
