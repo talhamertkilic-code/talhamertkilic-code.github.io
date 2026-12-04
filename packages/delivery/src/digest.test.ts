@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { escapeHtml, renderDigest, safeHref, type DigestEntry, type DigestInput } from './digest.js';
+
+const entry: DigestEntry = {
+  title: 'Ödeme Hizmetleri Yönetmeliğinde Değişiklik',
+  bodyTr: 'Elektronik para kuruluşları için asgari sermaye tutarı artırıldı.',
+  sourceNameTr: 'Resmî Gazete',
+  sourceUrl: 'https://www.resmigazete.gov.tr/eskiler/2026/09/20260904-3.htm',
+  officialRef: '33360',
+  publishedAt: new Date('2026-09-04T06:00:00+03:00'),
+};
+
+function render(over: Partial<DigestInput> = {}) {
+  return renderDigest({
+    recipientName: 'Ayşe Yılmaz',
+    firmName: 'Buro Hukuk',
+    entries: [entry],
+    unsubscribeUrl: 'https://mevzuatradar.example/abonelik/tok',
+    now: new Date('2026-09-08T09:00:00+03:00'),
+    ...over,
+  });
+}
+
+describe('escaping', () => {
+  /**
+   * The summary is model output and the title came off a scraped page. Neither
+   * is trusted markup, and an unescaped angle bracket here is script running in
+   * a client's mail client, delivered by their own lawyer.
+   */
+  it('escapes markup in a summary rather than rendering it', () => {
+    const { htmlBody } = render({
+      entries: [{ ...entry, bodyTr: 'Risk: <script>alert(1)</script> ve "tırnak"' }],
+    });
+    expect(htmlBody).not.toContain('<script>');
+    expect(htmlBody).toContain('&lt;script&gt;');
+  });
+
+  it('escapes markup in a title', () => {
+    const { htmlBody } = render({ entries: [{ ...entry, title: '<img src=x onerror=alert(1)>' }] });
+    expect(htmlBody).not.toContain('<img');
+    expect(htmlBody).toContain('&lt;img');
+  });
+
+  it('escapes the recipient name and the firm name', () => {
+    const { htmlBody } = render({ recipientName: '<b>Ayşe</b>', firmName: '<i>Buro</i>' });
+    expect(htmlBody).not.toContain('<b>');
+    expect(htmlBody).not.toContain('<i>');
+  });
+
+  it('escapes a signature without letting it carry markup', () => {
+    const { htmlBody } = render({ signatureTr: 'Saygılarımızla<script>x</script>' });
+    expect(htmlBody).not.toContain('<script>');
+  });
+
+  it('handles the ampersand-first ordering, so escaping is not applied twice', () => {
+    expect(escapeHtml('a & <b>')).toBe('a &amp; &lt;b&gt;');
+  });
+});
+
+describe('links', () => {
+  /**
+   * A javascript: URL in an href is the same problem as unescaped markup
+   * arriving through a different door.
+   */
+  it('refuses a javascript: source URL', () => {
+    const { htmlBody } = render({
+      // eslint-disable-next-line no-script-url
+      entries: [{ ...entry, sourceUrl: 'javascript:alert(1)' }],
+    });
+    expect(htmlBody).not.toContain('javascript:');
+    expect(htmlBody).toContain('href="#"');
+  });
+
+  it('refuses a data: URL', () => {
+    expect(safeHref('data:text/html,<script>x</script>')).toBe('#');
+  });
+
+  it('keeps an ordinary https link', () => {
+    expect(safeHref('https://www.resmigazete.gov.tr/x')).toBe('https://www.resmigazete.gov.tr/x');
+  });
+
+  it('treats an unparseable string as not a URL', () => {
+    expect(safeHref('not a url')).toBe('#');
+  });
+});
+
+describe('the subject line', () => {
+  it('names the instrument when there is only one', () => {
+    expect(render().subjectTr).toBe('Ödeme Hizmetleri Yönetmeliğinde Değişiklik');
+  });
+
+  it('counts them when there are several, with the date in Turkish', () => {
+    const { subjectTr } = render({ entries: [entry, entry, entry] });
+    expect(subjectTr).toBe('3 mevzuat gelişmesi — 8 Eylül 2026');
+  });
+
+  it('marks a critical item so it reads as urgent in a full inbox', () => {
+    expect(render({ entries: [{ ...entry, isCritical: true }] }).subjectTr).toMatch(/^Acil: /);
+  });
+});
+
+describe('the body', () => {
+  it('greets by name when there is one, and neutrally when there is not', () => {
+    expect(render().textBody).toContain('Sayın Ayşe Yılmaz,');
+    expect(render({ recipientName: null }).textBody).toContain('Merhaba,');
+  });
+
+  /**
+   * A client who cannot check the source in one click stops trusting the
+   * summary, and a lawyer who is asked "where did you get this?" needs the
+   * answer to be in the email they sent.
+   */
+  it('carries the citable source, the issue number and the publication date', () => {
+    const { textBody, htmlBody } = render();
+    expect(textBody).toContain('https://www.resmigazete.gov.tr/eskiler/2026/09/20260904-3.htm');
+    expect(textBody).toContain('Sayı 33360');
+    expect(textBody).toContain('4 Eylül 2026');
+    expect(htmlBody).toContain('Resmî metni görüntüle');
+  });
+
+  /**
+   * The plain-text part is not a fallback: it is what a screen reader reads,
+   * what a watch shows, and what a spam filter scores.
+   */
+  it('writes a real plain-text part rather than stripped HTML', () => {
+    const { textBody } = render();
+    expect(textBody).not.toContain('<');
+    expect(textBody).toContain('Elektronik para kuruluşları için asgari sermaye tutarı artırıldı.');
+  });
+
+  it('numbers several items so the reader can see how many there are', () => {
+    const { textBody } = render({ entries: [entry, { ...entry, title: 'İkinci' }] });
+    expect(textBody).toContain('1. Ödeme Hizmetleri Yönetmeliğinde Değişiklik');
+    expect(textBody).toContain('2. İkinci');
+  });
+
+  it('keeps paragraph breaks in the summary', () => {
+    const { htmlBody } = render({ entries: [{ ...entry, bodyTr: 'Birinci.\n\nİkinci.' }] });
+    expect(htmlBody).toContain('<p style="margin:0 0 12px">Birinci.</p>');
+    expect(htmlBody).toContain('<p style="margin:0 0 12px">İkinci.</p>');
+  });
+
+  it('always offers the way out, in both parts', () => {
+    const { textBody, htmlBody } = render();
+    expect(textBody).toContain('https://mevzuatradar.example/abonelik/tok');
+    expect(htmlBody).toContain('href="https://mevzuatradar.example/abonelik/tok"');
+  });
+});

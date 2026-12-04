@@ -15,6 +15,7 @@
     "@mr/alerts": "0.1.0",
     "@mr/core": "0.1.0",
     "@mr/db": "0.1.0",
+    "@mr/delivery": "0.1.0",
     "@mr/fetcher": "0.1.0",
     "@mr/sources": "0.1.0",
     "drizzle-orm": "0.45.2",

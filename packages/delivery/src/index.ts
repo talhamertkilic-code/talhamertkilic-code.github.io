@@ -1,3 +1,4 @@
 export * from './message.js';
+export * from './digest.js';
 export * from './sender.js';
 export * from './gmail.js';

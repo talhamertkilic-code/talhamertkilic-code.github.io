@@ -3,6 +3,7 @@ import { createDatabase } from '@mr/db';
 import pino from 'pino';
 import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
 import { createFanoutHandler } from './handlers/fanout.js';
+import { createDeliverHandler } from './handlers/deliver.js';
 
 /**
  * Worker entry point.
@@ -29,6 +30,11 @@ const handles: ConsumerHandle[] = [];
  */
 const handlers: Record<string, Handler> = {
   fanout: createFanoutHandler(db.owner, (event) => logger.info(event)),
+  deliver: createDeliverHandler({
+    db: db.owner,
+    config,
+    log: (event) => logger.info(event),
+  }),
 };
 
 function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S): void {

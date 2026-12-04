@@ -48,6 +48,14 @@ const envSchema = z.object({
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(5000),
   CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
 
+  /**
+   * The OAuth client a firm connects its sending mailbox through. Optional so a
+   * deployment that only reads summaries - the whole Solo package - boots
+   * without them; the deliver handler refuses to send if they are missing.
+   */
+  GOOGLE_OAUTH_CLIENT_ID: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

@@ -8,6 +8,7 @@
     { "path": "../../packages/fetcher" },
     { "path": "../../packages/sources" },
     { "path": "../../packages/ai" },
+    { "path": "../../packages/delivery" },
     { "path": "../../packages/alerts" }
   ]
 }
