@@ -24,6 +24,7 @@
     "worker:dev": "npm run dev -w @mr/worker",
     "db:audit": "npm run db:audit -w @mr/db",
     "ops:status": "npm run ops:status -w @mr/db",
+    "ops:act": "npm run ops:act -w @mr/db --",
     "telegram:kur": "npm run telegram:kur -w @mr/worker --",
     "site:sources": "npm run site:sources -w @mr/db"
   },

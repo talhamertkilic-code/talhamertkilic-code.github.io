@@ -5,6 +5,7 @@ export * from './delivery.js';
 export * from './crawl.js';
 export * from './oauth.js';
 export * from './operations.js';
+export * from './ops-actions.js';
 export * from './retention.js';
 export * from './dsr.js';
 export * from './draft-inbox.js';

@@ -102,7 +102,7 @@ async function deadLetter(
       select app.raise_alert(
         ${`queue:${queue}:dead_letter`},
         ${deadLetterSeverity(queue)}::alert_severity,
-        ${`Kuyruk "${queue}": bir iş kalıcı olarak başarısız oldu. Sebep: ${reason}. Mesaj: ${JSON.stringify(payload).slice(0, 200)}`},
+        ${`Kuyruk "${queue}": bir iş kalıcı olarak başarısız oldu (${queue}:${msgId}). Sebep: ${reason}. Mesaj: ${JSON.stringify(payload).slice(0, 160)}. Sebep giderildiyse: npm run ops:act -- dead-letter-retry ${queue}:${msgId} --why "..."`},
         NULL,
         NULL
       )
