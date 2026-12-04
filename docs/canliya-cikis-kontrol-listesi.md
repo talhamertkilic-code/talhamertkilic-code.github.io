@@ -39,10 +39,15 @@ Kalan tek liste bu:
 | 1.4 | İlk büro bağlandıktan sonra bir deneme gönderimi yapıldı | Bağlantı kaydedilirken deneniyor, ama bir de gerçek bir ileti gönderip SPF/DKIM/DMARC üçünün de PASS olduğunu gör: `docs/bildirim-e-postasi-kurulumu.md` bunun nasıl okunacağını anlatıyor |
 
 > **Sağlayıcı tuzakları koda taşındı.** Google'ın uygulama şifresi, Microsoft
-> 365'in kiracı genelinde kapalı gelen SMTP AUTH'u, Yandex'in istemci erişimi
-> ayarı — hepsi `packages/delivery/src/providers.ts` içinde ve büro sağlayıcıyı
-> seçtiği anda panelde yazıyor. Burada tekrarlanmıyor: aynı cümlenin iki yerde
-> durması, birinin eskimesi demektir.
+> 365'in posta kutusu başına açılan SMTP AUTH'u, Yandex'in istemci erişimi
+> ayarı — hepsi `apps/web/lib/mailbox-guides.ts` içinde adım adım ve büro
+> adresini yazdığı anda panelde yazıyor. Burada tekrarlanmıyor: aynı cümlenin
+> iki yerde durması, birinin eskimesi demektir.
+
+| # | Yapılacak | Not |
+|---|---|---|
+| 1.5 | **Microsoft 365 takvimi izleniyor** | Şifreyle SMTP 2026 sonuna kadar çalışır, sonra varsayılan kapalı gelir; kesin kaldırma tarihi 2027'nin ikinci yarısında duyurulacak. O gün Microsoft 365 büroları için OAuth gerekir — kırmızı çizgi #7'nin "geri dönülmez" kararı yeniden konuşulmalı. Outlook.com/Hotmail kişisel hesaplar **bugün** bağlanamıyor; pencere bunu söylüyor |
+| 1.6 | Videolu anlatım güncel | `apps/web/public/videolar/posta-kutusu-baglama.mp4`, bağlama penceresinin ekranlarından çekildi. Pencerenin adımları değişirse video eskir: depo dışındaki `mevzudar-tanitim` projesinde `npm run rehber:audio && npm run rehber:render` |
 
 ---
 
@@ -202,6 +207,7 @@ durumunda devreye giren ikincisi.
 |---|---|
 | 6.1 | **Kendi alan adımız için SPF, DKIM ve DMARC** — koşulsuz. Aşağıya bakın. |
 | 6.1a | `NOTIFY_FROM_ADDRESS` kuruldu ve o kutudan gerçek bir test maili gönderildi |
+| 6.1b | **Şifre sıfırlama kodu da aynı yoldan gider** (`SMTP_URL` + `NOTIFY_FROM_ADDRESS`, işçi). İkisi boşsa kod isteyen üye hiçbir şey almaz ve tek uyarı operatör alarmıdır (`password-reset:not-configured`). Canlıda bir kez gerçek bir hesapla dene: "Şifremi unuttum" → kod gelir → şifre değişir → eski oturum düşer. Kod spam'e düşerse 6.1 eksiktir |
 | 6.2 | Ret (unsubscribe) linki uçtan uca test edilmiş |
 | 6.3 | Her iletide gönderen kimliği görünüyor |
 | 6.4 | Kiracı izolasyonu üretim verisiyle bir kez daha doğrulanmış — `npx vitest run packages/db/src/red-lines.live.test.ts` üretim `DATABASE_URL`'i ile |
@@ -238,7 +244,7 @@ ihtiyacı vardır.
 
 | | Kimden | Kime | Kayıt gereksinimi |
 |---|---|---|---|
-| **Hukukçu bildirimi** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
+| **Hukukçu bildirimi ve şifre sıfırlama kodu** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
 | **Müvekkil bülteni** | büronun kendi posta kutusu (SMTP) | müvekkile | **Büronun** kayıtları; sağlayıcıyı büro seçer ve çoğu zaten DKIM imzalar |
 
 `mevzudar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
@@ -345,7 +351,8 @@ Referrer-Policy, Permissions-Policy); üçüncü taraf betik, yazı tipi ya da
 analitik yok; XSS yüzeyi yok (tek `dangerouslySetInnerHTML` sabit bir
 `<noscript>` stili, URL parametreleri beyaz listeyle okunuyor). Paket
 rakamları veritabanıyla birebir (5 gün deneme Solo ve Büro'da, 1 / 6 kullanıcı,
-0 / 50 müvekkil, müvekkil e-postası yalnız Büro+), 8 özet stili, 26 kaynak / 22
+0 / 50 müvekkil, müvekkil e-postası yalnız Büro+ — **2026-10-05'ten beri 50 / 200
+müvekkil ve gönderim her pakette**, `20261005150000`), 8 özet stili, 26 kaynak / 22
 aktif, "veriler Frankfurt'ta" iddiası, saklama süreleri tablosu ve 180 günlük
 çerez. Girişsiz API: kimliksiz ürün uçları 401, sahte JWT reddediliyor, 2 MB
 gövde 413, hız sınırı 429 + `Retry-After`, hiçbir yanıt yığın izi ya da SQL
@@ -969,7 +976,10 @@ azını mı alıyor.
 **Zaten tutuluyordu:** Büro'da 50. müvekkil kabul, 51. ret; iptal eden (çıkan) ve
 silinen müvekkil yer tutmuyor (`recipients_in_use`, 20 Eylül); koltuk Solo 1 /
 Büro 6 / Partner sınırsız; müvekkile gönderim Solo'da kapalı (kısıtlayıcı RLS +
-gönderim tetikleyicileri); deneme 5 gün, yalnızca Solo/Büro, e-posta başına bir
+gönderim tetikleyicileri). *2026-10-05 güncellemesi (`20261005150000`): Solo 50,
+Büro 200 müvekkil; gönderim üç pakette de açık, kapıyı kapatan tek şey canlı
+olmayan abonelik; denemede küçük pakete geçiş ancak büro sığıyorsa — hepsi
+`package-promises.live.test.ts`'te;* deneme 5 gün, yalnızca Solo/Büro, e-posta başına bir
 kez, paket değiştirmek süre uzatmıyor; deneme bitince API varsayılan olarak
 kapalı — açık kalanlar yalnızca hesabı kapatmak, KVKK başvuruları, Partner
 görüşmesi istemek ve posta kutusunu ayırmak.

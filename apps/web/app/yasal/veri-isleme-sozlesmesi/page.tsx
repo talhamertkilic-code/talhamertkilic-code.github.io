@@ -5,7 +5,7 @@ import { parseLegalDocument, readLegalDocument } from '@/lib/legal-document';
 export const metadata: Metadata = {
   title: 'Veri İşleyen Sözleşmesi',
   description:
-    'Büro paketinde müvekkil verisi üzerinde büro veri sorumlusu, Mevzudar veri işleyendir. KVKK m.12/2 kapsamındaki sözleşme.',
+    'Müvekkil verisi üzerinde büro veri sorumlusu, Mevzudar veri işleyendir. KVKK m.12/2 kapsamındaki sözleşme.',
   alternates: { canonical: '/yasal/veri-isleme-sozlesmesi' },
 };
 

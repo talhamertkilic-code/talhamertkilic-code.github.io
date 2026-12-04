@@ -15,6 +15,7 @@ export const auditAction = pgEnum('audit_action', [
   'org.relevance_rule_changed',
   'legal.accepted',
   'auth.registered', 'auth.password_changed', 'auth.session_revoked',
+  'auth.password_reset_code_sent',
 ]);
 
 /**

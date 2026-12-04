@@ -54,7 +54,7 @@ function member(pending: string[] = []) {
     subscriptionStatus: 'active',
     periodEnd: null,
     subscriptionLive: true,
-    pendingLegal: pending,
+    pendingLegal: pending, passwordUpdatedAt: new Date(0),
   };
 }
 

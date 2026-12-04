@@ -63,8 +63,9 @@ export function createFanoutHandler(
     const { orgId, draftId } = parsed.data;
     const result = await runFanout(db, orgId, draftId);
 
-    // Every outcome below is a success as far as the queue is concerned. A Solo
-    // firm has no client list, and an already-approved draft has a pinned one;
+    // Every outcome below is a success as far as the queue is concerned. A firm
+    // without client delivery (a lapsed one) has no client list to match, and an
+    // already-approved draft has a pinned one;
     // neither is an error, and retrying either would only repeat the same answer.
     log({
       event: 'fanout',

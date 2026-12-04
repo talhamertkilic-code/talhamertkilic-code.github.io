@@ -7,8 +7,9 @@ import {
   bearerToken,
   type AuthProvider,
   type AuthenticatedUser,
+  type VerifiedToken,
 } from '@mr/core';
-import { resolveMembership, type Database } from '@mr/db';
+import { passwordChangedAt, resolveMembership, type Database } from '@mr/db';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -71,6 +72,9 @@ export async function authenticate(
   const verified = await deps.auth.verify(bearerToken(authorization));
   const membership = await resolveMembership(deps.db, verified.subject);
   if (!membership) throw new AuthError('no_membership');
+  if (issuedBeforePasswordChange(verified.issuedAt, membership.passwordUpdatedAt)) {
+    throw new AuthError('credentials_changed');
+  }
 
   const subscription = {
     planKey: membership.planKey,
@@ -85,8 +89,9 @@ export async function authenticate(
 
   // Only the two personal texts stand between signing in and using the panel.
   // The DPA is the firm's and is asked for where it bites - the first client -
-  // because a Solo firm never needs it and stopping them at the door over a
-  // contract about data they do not hold would be nonsense.
+  // because a firm that never adds one never needs it, on any package, and
+  // stopping it at the door over a contract about data it does not hold would
+  // be nonsense.
   const pending = membership.pendingLegal.filter((document) =>
     PANEL_LEGAL_DOCUMENTS.includes(document),
   );
@@ -102,6 +107,39 @@ export async function authenticate(
     subscription,
     pendingLegal: membership.pendingLegal,
   };
+}
+
+/**
+ * Seconds of tolerance between our clock and the database's, the same five the
+ * token verifier allows. `iat` is whole seconds and `password_updated_at` is
+ * microseconds from another machine's clock: without slack, signing in during
+ * the second after a reset could hand out a token that is refused at once.
+ */
+const PASSWORD_CHANGE_SKEW_MS = 5_000;
+
+/**
+ * A token issued before the password last changed belongs to a session the
+ * change was meant to end (`20261005130000`). The refresh tokens are revoked in
+ * the same transaction as the change; this is the access token's half.
+ */
+export function issuedBeforePasswordChange(issuedAt: Date, passwordUpdatedAt: Date): boolean {
+  return issuedAt.getTime() + PASSWORD_CHANGE_SKEW_MS < passwordUpdatedAt.getTime();
+}
+
+/**
+ * For the endpoints that verify a token without `authenticate()` - `GET /ben`
+ * and `POST /davet/kabul` - the same cutoff, from one small lookup. A user that
+ * no longer exists is refused too: the token names nobody.
+ */
+export async function assertTokenPredatesNoPasswordChange(
+  db: Database,
+  verified: VerifiedToken,
+): Promise<void> {
+  const changedAt = await passwordChangedAt(db, verified.subject);
+  if (!changedAt) throw new AuthError('no_membership');
+  if (issuedBeforePasswordChange(verified.issuedAt, changedAt)) {
+    throw new AuthError('credentials_changed');
+  }
 }
 
 function json(status: number, payload: Record<string, unknown>): HttpResponse {
@@ -148,8 +186,8 @@ export function authErrorResponse(error: unknown): HttpResponse | null {
       bekleyenMetinler: error.pending,
       eylem: 'yasal-kabul',
       notTr:
-        'Panele girmeden önce KVKK Aydınlatma Metni ve Kullanım Koşulları’nı onaylamanız gerekiyor. ' +
-        'Onay kaydı büronuz adına saklanır.',
+        'Panele girmeden önce KVKK Aydınlatma Metni’ni okuduğunuzu işaretlemeniz ve Kullanım ' +
+        'Koşulları’nı kabul etmeniz gerekiyor. Kayıt büronuz adına saklanır.',
     });
   }
   if (error instanceof ForbiddenError) {

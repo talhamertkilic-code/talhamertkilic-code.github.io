@@ -41,12 +41,20 @@ const patchSchema = z
     /**
      * Where to send it. The only address the product holds about a member, and
      * it is theirs to give: identity is a username and a password hash, so
-     * there is nothing to fall back on when this is empty.
+     * there is nothing to fall back on when this is empty. Since 2026-10-05 it
+     * is also where a password reset code goes (`20261005100000`).
      *
      * An empty string removes it, which is a different instruction from not
      * mentioning the field - the second means "leave my address alone".
+     *
+     * Trimmed before it is judged: an address pasted with a trailing space is
+     * the same address, and refusing it was a 400 nobody could see the reason for.
      */
-    bildirimAdresi: z.union([z.email({ error: 'Geçerli bir e-posta adresi yazın.' }).max(254), z.literal('')]).optional(),
+    bildirimAdresi: z
+      .string()
+      .trim()
+      .pipe(z.union([z.email({ error: 'Geçerli bir e-posta adresi yazın.' }).max(254), z.literal('')]))
+      .optional(),
   })
   .strict();
 
@@ -74,8 +82,8 @@ function view(preference: NotificationPreference): Record<string, unknown> {
     sonBildirim: preference.lastNotifiedAt?.toISOString() ?? null,
     aciklamaTr:
       preference.notifyEmail === null
-        ? 'Bildirim adresi verilmedi: bekleyen taslakları yalnızca panelde görürsünüz. ' +
-          'E-posta adresinizi tutmuyoruz; bildirim istiyorsanız buraya bir adres yazın.'
+        ? 'Bildirim adresi verilmedi: bekleyen taslakları yalnızca panelde görürsünüz ve şifrenizi ' +
+          'unutursanız e-postayla kod alamazsınız. E-posta adresinizi tutmuyoruz; isterseniz buraya bir adres yazın.'
         : CADENCE_TR[preference.cadence] +
           (preference.criticalImmediately && preference.cadence !== 'immediate'
             ? ' Süresi olan kritik bir düzenleme çıkarsa beklemeden haber verilir.'
@@ -137,7 +145,7 @@ export async function patchNotificationSettings(
 
   const input = parsed.data;
   if (Object.keys(input).length === 0) {
-    return json(400, { error: 'Değiştirilecek bir alan gönderin: siklik, gunlukSaat veya kritikHemen.' });
+    return json(400, { error: 'Değiştirilecek bir alan gönderin: siklik, gunlukSaat, kritikHemen veya bildirimAdresi.' });
   }
 
   const updated = await setNotificationPreference(deps.db, user.orgId, user.userId, {

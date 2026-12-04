@@ -218,6 +218,7 @@ export async function setNotificationPreference(
     notifyEmail?: string;
   },
 ): Promise<NotificationPreference | null> {
+  const notifyEmail = input.notifyEmail === undefined ? undefined : input.notifyEmail.trim();
   return withTenant(db, orgId, async (tx) => {
     await tx.execute(sql`
       insert into notification_preferences (user_id, org_id)
@@ -229,7 +230,16 @@ export async function setNotificationPreference(
       update notification_preferences set
         cadence = coalesce(${input.cadence ?? null}::notification_cadence, cadence),
         daily_hour_local = coalesce(${input.dailyHourLocal ?? null}, daily_hour_local),
-        critical_immediately = coalesce(${input.criticalImmediately ?? null}, critical_immediately)
+        critical_immediately = coalesce(${input.criticalImmediately ?? null}, critical_immediately),
+        -- Undefined leaves it, '' removes it, anything else replaces it. This
+        -- column was accepted by the signature and silently never written until
+        -- 2026-10-05: the API answered 200 and the address stayed empty, which
+        -- the live tests could not see because they set it with raw SQL.
+        notify_email = case
+          when ${notifyEmail ?? null}::text is null then notify_email
+          when ${notifyEmail ?? null}::text = '' then null
+          else ${notifyEmail ?? null}::text
+        end
       where user_id = ${userId}::uuid and org_id = ${orgId}::uuid
     `);
 

@@ -6,11 +6,12 @@ import { Dialog, DialogButton } from '@/components/ui/Dialog';
 /**
  * The data-processing agreement, asked for at the moment it becomes necessary.
  *
- * Not at signup: a Solo firm never holds a client's personal data and has no
- * reason to approve an agreement it will not use. It is asked the first time
- * the firm is about to put a client on a list - the moment it becomes a data
- * controller - and the database agrees: `app.assert_dpa_signed` refuses the
- * insert on `recipients` until `organizations.dpa_accepted_at` is set.
+ * Not at signup: a firm that never adds a client never holds a client's
+ * personal data, and has no reason to approve an agreement it will not use -
+ * on any package, since every package sends to clients (2026-10-05). It is asked
+ * the first time the firm is about to put a client on a list - the moment it
+ * becomes a data controller - and the database agrees: `app.assert_dpa_signed`
+ * refuses the insert on `recipients` until `organizations.dpa_accepted_at` is set.
  *
  * An approval, not a signature ceremony: the dialog says in plain words what
  * the firm is agreeing to and what happens either way. "Onaylıyorum" opens the
@@ -135,7 +136,7 @@ export function DpaDialog({
         >
           Veri İşleyen Sözleşmesi
         </a>
-        . Onay tarihi kayda geçer. Müvekkil özelliklerini bırakmak isterseniz Solo paketine geçmeniz yeterli.
+        . Onay tarihi kayda geçer. Onaylamazsanız müvekkil özellikleri kapalı kalır; ürünün geri kalanı olduğu gibi çalışır.
       </p>
 
       {!isOwner && (

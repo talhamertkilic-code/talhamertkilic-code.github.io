@@ -159,8 +159,8 @@ function RecoveryCodeStep({ code, startingPlan }: { code: string; startingPlan: 
         <p className="eyebrow text-verdict-600">Hesabınız oluşturuldu</p>
         <p className="mt-2 text-[13.5px] leading-[1.6] text-text-on-paper">
           Kurtarma kodunuz aşağıda. <strong className="font-semibold">Bir kez gösterilir.</strong>{' '}
-          Şifrenizi unutursanız hesabınıza dönmenin tek yolu budur: e-posta adresinizi tutmadığımız
-          için size sıfırlama bağlantısı gönderemeyiz.
+          Şifrenizi unutursanız panelde vereceğiniz bildirim adresine kod isteyebilirsiniz; adres
+          vermezseniz ya da e-postanıza ulaşamazsanız hesabınıza dönmenin yolu bu koddur.
         </p>
       </div>
 
@@ -207,12 +207,12 @@ function RecoveryCodeStep({ code, startingPlan }: { code: string; startingPlan: 
         Panele girdiğinizde{' '}
         <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-paper underline underline-offset-4">
           KVKK Aydınlatma Metni
-        </Link>{' '}
-        ve{' '}
+        </Link>
+        ’ni okuduğunuzu işaretlemeniz ve{' '}
         <Link href="/yasal/kullanim-kosullari" className="text-text-on-paper underline underline-offset-4">
           Kullanım Koşulları
-        </Link>{' '}
-        onayınız istenir. Müvekkil eklemeden önce ayrıca{' '}
+        </Link>
+        ’nı kabul etmeniz istenir. Müvekkil eklemeden önce ayrıca{' '}
         <Link href="/yasal/veri-isleme-sozlesmesi" className="text-text-on-paper underline underline-offset-4">
           Veri İşleyen Sözleşmesi
         </Link>{' '}
@@ -230,9 +230,10 @@ function RecoveryCodeStep({ code, startingPlan }: { code: string; startingPlan: 
  * runs five days on whichever is chosen here, and `PATCH /paket` moves it
  * between Solo and Büro for as long as it lasts.
  *
- * The difference is stated as an obligation rather than as a feature list. Büro
- * is not "Solo with more"; Solo carries the whole product and the line is where
- * the firm becomes a data controller for somebody else's personal data.
+ * Since 2026-10-05 both send to clients, so the difference is stated in the two
+ * figures that are actually different - people and clients - read from `PLANS`.
+ * The processing agreement is mentioned for both: it is asked for the moment the
+ * first client is added, on either package.
  */
 function PlanStep({ startingPlan }: { startingPlan: string }) {
   const router = useRouter();
@@ -300,8 +301,8 @@ function PlanStep({ startingPlan }: { startingPlan: string }) {
                 </span>
                 <span className="mt-1 block text-[12.5px] leading-[1.6] text-text-on-paper-muted">
                   {plan.key === 'solo'
-                    ? 'Ürünün tamamı: bütün kaynaklar, sekiz özet stili, ham metin, düzenleme, onay, arşiv. Müvekkile e-posta göndermek yok.'
-                    : 'Solo’daki her şey, artı müvekkil listesi ve müvekkile gönderim. Bu, büronuzu başkasının kişisel verisi üzerinde veri sorumlusu yapar; Veri İşleyen Sözleşmesi ilk müvekkili eklerken onaylanır.'}
+                    ? `Ürünün tamamı ve ${plan.clientLimit} müvekkile kadar gönderim; yalnızca siz. Veri İşleyen Sözleşmesi ilk müvekkili eklerken onaylanır.`
+                    : `Solo’daki her şey, artı ${plan.seats} kişiye kadar ekip ve ${plan.clientLimit} müvekkile kadar liste.`}
                 </span>
               </span>
             </button>

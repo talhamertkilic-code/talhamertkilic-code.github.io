@@ -1,8 +1,8 @@
 # Veri İşleyen Sözleşmesi
 
-Sürüm: 2026-09-28
+Sürüm: 2026-10-05
 
-Büro paketinde müvekkillerinizin kişisel verisini sizin adınıza işleriz. Bu
+Müvekkillerinizi kaydettiğinizde onların kişisel verisini sizin adınıza işleriz. Bu
 sözleşme, 6698 sayılı KVKK m.12/2 uyarınca bu işlemenin çerçevesini, iki
 tarafın yükümlülüklerini ve alınan güvenlik tedbirlerini yazılı hâle getirir.
 Müvekkil kaydetmeden önce kabul edilir; kabul edilmeden veritabanı ilk
@@ -10,7 +10,7 @@ müvekkil kaydını reddeder.
 
 ## 1. Taraflar ve kuruluş {#taraflar}
 
-- **Veri sorumlusu:** Mevzudar'da Büro paketini kullanan hukuk bürosu, avukatlık ortaklığı ya da avukat ("Büro").
+- **Veri sorumlusu:** Mevzudar'da müvekkil kaydeden hukuk bürosu, avukatlık ortaklığı ya da avukat ("Büro"), hangi paketi kullanırsa kullansın.
 - **Veri işleyen:** [doldurulacak: ticari unvan], [doldurulacak: adres] ("Mevzudar").
 
 Sözleşme, Büro yöneticisinin panelde sözleşmeyi Büro adına onaylamasıyla
@@ -26,7 +26,7 @@ gönderilmesi. Mevzudar müvekkil verisini yalnızca bu amaçla, Büro adına ve
 Büro'nun paneldeki talimatlarıyla işler. Büro'nun paneldeki işlemleri (kayıt,
 hedefleme, onay, silme) Büro'nun talimatıdır.
 
-**Süre:** Büro paketi kullanıldığı sürece. Sona ermesinden sonraki
+**Süre:** Büro'nun aboneliği sürdüğü sürece. Sona ermesinden sonraki
 yükümlülükler 12. maddededir.
 
 ## 3. İşlenen veriler ve ilgili kişiler {#veriler}
@@ -129,11 +129,10 @@ gerekir.
 
 ## 12. Sözleşme sona erdiğinde {#sona-erme}
 
-Büro paketi sona erdiğinde (Solo'ya geçiş, aboneliğin bitmesi ya da hesabın
-kapatılması):
+Abonelik sona erdiğinde (aboneliğin bitmesi ya da hesabın kapatılması):
 
 - gönderim durur, müvekkil listesi dondurulur ve kimse tarafından kullanılamaz;
-- müvekkil kişisel verisi **180 gün** sonra silinir — bu sürede Büro paketine dönülürse liste olduğu gibi geri gelir; hesabını kapatan Büro'nun müvekkil verisi kapatma anında silinir;
+- müvekkil kişisel verisi **180 gün** sonra silinir — bu sürede abonelik yenilenirse liste olduğu gibi geri gelir; hesabını kapatan Büro'nun müvekkil verisi kapatma anında silinir;
 - onay ve gönderim kayıtları **3 yıl** saklanır; kişiye ait iletişim verisi bu kayıtlardan ayrılır;
 - Büro, sona ermeden önce müvekkil listesinin bir kopyasını isteyebilir.
 

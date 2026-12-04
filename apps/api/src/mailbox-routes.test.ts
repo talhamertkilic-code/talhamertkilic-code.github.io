@@ -5,6 +5,7 @@ import { startSmtpSink } from '@mr/delivery';
 import {
   deleteMailbox,
   getMailbox,
+  postMailboxDetect,
   postMailboxTest,
   putMailbox,
   type MailboxDeps,
@@ -84,7 +85,7 @@ function member(role: 'owner' | 'lawyer' | 'assistant' = 'owner') {
     subscriptionStatus: 'active',
     periodEnd: null,
     subscriptionLive: true,
-    pendingLegal: [],
+    pendingLegal: [], passwordUpdatedAt: new Date(0),
   };
 }
 
@@ -118,6 +119,35 @@ describe('connecting a mailbox', () => {
       expect(response.status).toBe(200);
       expect(body(response)['baglandi']).toBe(true);
       expect(s['connectMailbox']).toHaveBeenCalled();
+    } finally {
+      await sink.close();
+    }
+  });
+
+  /**
+   * The package gate's refusal reaches the owner as a sentence, not a 500. It is
+   * matched by SQLSTATE on the cause chain: the regular expression this replaced
+   * read the query wrapper's message, which never carries the database's words.
+   */
+  it('says why when the database refuses the mailbox for the package', async () => {
+    const s = await stubs();
+    s['resolveMembership']?.mockResolvedValue(member());
+    const cause = Object.assign(new Error('Müvekkile gönderim şu an açık değil.'), { code: '42501' });
+    s['connectMailbox']?.mockRejectedValueOnce(new Error('Failed query: insert into email_accounts', { cause }));
+    const sink = await startSmtpSink({ credentials: { user: 'avukat@buro.av.tr', pass: PASSWORD } });
+
+    try {
+      const response = await putMailbox(deps(), await bearer(), {
+        adres: 'avukat@buro.av.tr',
+        sunucu: '127.0.0.1',
+        port: sink.port,
+        guvenlik: 'starttls',
+        kullaniciAdi: 'avukat@buro.av.tr',
+        sifre: PASSWORD,
+      });
+
+      expect(response.status).toBe(403);
+      expect(String(body(response)['error'])).toMatch(/Müvekkile gönderim şu an açık değil/);
     } finally {
       await sink.close();
     }
@@ -181,6 +211,8 @@ describe('connecting a mailbox', () => {
       expect(response.status).toBe(400);
       expect(body(response)['baglandi']).toBe(false);
       expect(String(body(response)['error'])).toMatch(/şifre|kullanıcı/i);
+      // The cause as a word, which is what the panel words per provider.
+      expect(body(response)['sorun']).toBe('auth');
       expect(s['connectMailbox']).not.toHaveBeenCalled();
     } finally {
       await sink.close();
@@ -481,5 +513,51 @@ describe('what production will not connect to', () => {
 
     expect(response.status).toBe(400);
     expect(s['connectMailbox']).not.toHaveBeenCalled();
+  });
+});
+
+describe('finding the provider from the address', () => {
+  it('answers with the candidates to try, in the words of the panel', async () => {
+    const s = await stubs();
+    s['resolveMembership']?.mockResolvedValue(member());
+    const detect = vi.fn(async () => ({
+      presetId: 'hosting',
+      via: 'mx' as const,
+      candidates: [{ host: 'mail.buro.av.tr', port: 465, security: 'tls' as const }],
+    }));
+
+    const response = await postMailboxDetect({ ...productionDeps(), detect }, await bearer(), {
+      adres: 'avukat@buro.av.tr',
+    });
+
+    expect(response.status).toBe(200);
+    expect(body(response)).toEqual({
+      saglayici: 'hosting',
+      kaynak: 'mx',
+      sifreyleGirisKapali: false,
+      adaylar: [{ sunucu: 'mail.buro.av.tr', port: 465, guvenlik: 'tls' }],
+    });
+    expect(detect).toHaveBeenCalledWith('avukat@buro.av.tr');
+  });
+
+  it('knows a public mail domain without any lookup', async () => {
+    const s = await stubs();
+    s['resolveMembership']?.mockResolvedValue(member());
+
+    const response = await postMailboxDetect(productionDeps(), await bearer(), { adres: 'buro@gmail.com' });
+
+    expect(body(response)['saglayici']).toBe('google');
+    expect(body(response)['adaylar']).toEqual([{ sunucu: 'smtp.gmail.com', port: 465, guvenlik: 'tls' }]);
+  });
+
+  it('is a question for the owner, like connecting is', async () => {
+    const s = await stubs();
+    s['resolveMembership']?.mockResolvedValue(member('lawyer'));
+    const detect = vi.fn();
+
+    await expect(
+      postMailboxDetect({ ...productionDeps(), detect }, await bearer(), { adres: 'a@b.com' }),
+    ).rejects.toThrow();
+    expect(detect).not.toHaveBeenCalled();
   });
 });

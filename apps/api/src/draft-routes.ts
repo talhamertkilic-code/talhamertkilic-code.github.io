@@ -379,8 +379,9 @@ export async function postApproveDraft(
       onaylandi: true,
       aliciSayisi: result.approvedRecipientCount,
       kuyrugaAlinan: result.queuedItems,
-      // Solo approves and sends nothing, which is the normal path rather than a
-      // failure - so it is stated instead of looking like a silent no-op.
+      // A firm without client delivery (since 2026-10-05: a lapsed one) approves
+      // and sends nothing, which is the normal path rather than a failure - so it
+      // is stated instead of looking like a silent no-op.
       gonderimAcik: result.clientDeliveryEnabled,
       acil: result.isCritical,
       notTr: result.clientDeliveryEnabled

@@ -62,7 +62,7 @@ function member(live: boolean, status = live ? 'active' : 'expired') {
     planKey: 'buro',
     subscriptionStatus: status,
     periodEnd: new Date('2026-09-16T00:00:00Z'),
-    subscriptionLive: live, pendingLegal: [],
+    subscriptionLive: live, pendingLegal: [], passwordUpdatedAt: new Date(0),
   };
 }
 

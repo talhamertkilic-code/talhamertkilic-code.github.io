@@ -10,7 +10,7 @@ import { RecoverForm } from '@/components/auth/RecoverForm';
  */
 export const metadata = {
   title: 'Şifre kurtarma',
-  description: 'Kurtarma kodunuzla Mevzudar şifrenizi sıfırlayın.',
+  description: 'E-postanıza gelen kodla ya da kurtarma kodunuzla Mevzudar şifrenizi sıfırlayın.',
   robots: { index: false, follow: true },
   alternates: { canonical: `${SITE_URL}/sifre-kurtarma` },
 };
@@ -19,7 +19,7 @@ export default function RecoverPage() {
   return (
     <AuthShell
       title="Şifrenizi sıfırlayın"
-      lede="Kayıt olurken bir kez gösterilen kurtarma kodunuzla."
+      lede="Bildirim adresinize gelen kodla ya da kayıtta verilen kurtarma kodunuzla."
       footer={
         <>
           Kodunuz elinizde mi?{' '}
@@ -41,21 +41,23 @@ function RecoverAside() {
       <div className="mb-6 flex items-center gap-3">
         <span className="rail-number text-seal-400">§00</span>
         <span aria-hidden className="h-px w-9 bg-seal-500/45" />
-        <span className="eyebrow text-text-on-ink-muted">Neden bir kod</span>
+        <span className="eyebrow text-text-on-ink-muted">İki yol</span>
       </div>
 
       <h2 className="display text-[30px] leading-[1.14] text-text-on-ink">
-        Tutmadığımız adrese <span className="seal-text">bağlantı gönderemeyiz</span>.
+        Kimliğiniz giriş adınız; <span className="seal-text">adresiniz yalnızca kodun gittiği yer</span>.
       </h2>
 
       <p className="mt-5 text-[14.5px] leading-[1.72] text-text-on-ink-muted">
-        Mevzudar sizden e-posta adresi istemez; giriş adınız ve şifrenizin geri çevrilemez özeti
-        dışında bir kimlik bilginiz bizde durmaz. Bunun bedeli, unutulan şifre için gönderilecek bir
-        bağlantının da olmamasıdır — yerine kayıt sırasında bir kez gösterilen kurtarma kodu vardır.
+        Panelde bir bildirim adresi verdiyseniz, giriş adınızı yazdığınızda oraya 15 dakika geçerli,
+        8 haneli bir kod göndeririz. Kod giriş adınız olmadan işe yaramaz ve beş yanlış denemeden
+        sonra geçersiz olur.
       </p>
 
       <p className="mt-4 text-[14.5px] leading-[1.72] text-text-on-ink-muted">
-        Büro üyesiyseniz, kodunuz olmasa da büronuzun sahibi panelden şifrenizi sıfırlayabilir.
+        Adres vermediyseniz ya da e-postanıza ulaşamıyorsanız, kayıt sırasında bir kez gösterilen
+        kurtarma kodunuz geçerlidir. Büro üyesiyseniz büronuzun sahibi de panelden şifrenizi
+        sıfırlayabilir.
       </p>
     </div>
   );

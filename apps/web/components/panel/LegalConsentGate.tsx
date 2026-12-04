@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { LEGAL_HREFS, LEGAL_TITLES, LEGAL_VERSION, type LegalDocumentKey } from '@/lib/panel-data';
+import { LEGAL_HREFS, type LegalDocumentKey } from '@/lib/panel-data';
 
 /**
  * The two texts that stand between signing in and using the panel.
@@ -20,6 +20,16 @@ import { LEGAL_HREFS, LEGAL_TITLES, LEGAL_VERSION, type LegalDocumentKey } from 
  * that merely showed the dialog would be bypassed by the first person who
  * closed it.
  *
+ * The two are not the same kind of act, and the dialog must not make them look
+ * like one. The terms are a contract and are accepted. The KVKK notice is
+ * information: the Board's principle decision 2026/347 (18.02.2026) says a
+ * person is asked only to confirm having read it and been informed - never to
+ * "accept" or "approve" it, which reads as consent - and that where explicit
+ * consent is needed it goes under its own heading with its own statement. None
+ * of our processing rests on explicit consent (the notice says so), so there is
+ * no consent box here, and adding one would be the misleading request the
+ * Board warns against. Hence two headings, two statements, two verbs.
+ *
  * Not dismissible. There is no "later" button and no backdrop that closes it,
  * because there is nothing behind it to go back to - every request the panel
  * would make is refused until this is done. The way out that does exist is
@@ -27,6 +37,22 @@ import { LEGAL_HREFS, LEGAL_TITLES, LEGAL_VERSION, type LegalDocumentKey } from 
  */
 
 const ORDER: LegalDocumentKey[] = ['kvkk_aydinlatma', 'kullanim_kosullari'];
+
+/** What kind of act each statement is: being informed, or agreeing to a contract. */
+const KIND: Record<LegalDocumentKey, { heading: string; statement: string }> = {
+  kvkk_aydinlatma: {
+    heading: 'Bilgilendirme',
+    statement: 'KVKK Aydınlatma Metni’ni okudum, bilgilendirildim.',
+  },
+  kullanim_kosullari: {
+    heading: 'Sözleşme',
+    statement: 'Kullanım Koşulları’nı okudum ve kabul ediyorum.',
+  },
+  veri_isleme_sozlesmesi: {
+    heading: 'Sözleşme',
+    statement: 'Veri İşleyen Sözleşmesi’ni okudum ve kabul ediyorum.',
+  },
+};
 
 /** What each text is, in one line, before the person opens it. */
 const SUMMARY: Record<LegalDocumentKey, string> = {
@@ -85,16 +111,17 @@ export function LegalConsentGate({
       <div className="w-full max-w-[560px] rounded-card border border-black/10 bg-paper-100 p-6 shadow-[0_40px_120px_-40px_rgba(0,0,0,0.6)] sm:p-7">
         <p className="eyebrow text-seal-600">Devam etmeden önce</p>
         <h2 id="yasal-kapi-baslik" className="display mt-1.5 text-[22px] leading-[1.2] text-text-on-paper">
-          İki metni onaylamanız gerekiyor
+          Bilgilendirme ve kullanım koşulları
         </h2>
         <p className="mt-2.5 text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-          Onayınız; hangi metni, hangi sürümünü, ne zaman kabul ettiğinizle birlikte kaydedilir ve
-          silinmez. Metin ileride değişirse yeniden onayınız istenir.
+          Hangi metnin hangi sürümünü ne zaman işaretlediğiniz kaydedilir. Metin değişirse yeniden
+          sorulur.
         </p>
 
         <ul className="mt-5 space-y-3">
           {outstanding.map((document) => (
             <li key={document} className="rounded-xl border border-black/10 bg-white p-4">
+              <p className="eyebrow mb-2.5 text-text-on-paper-muted">{KIND[document].heading}</p>
               <label className="flex items-start gap-3">
                 <input
                   type="checkbox"
@@ -110,7 +137,7 @@ export function LegalConsentGate({
                 />
                 <span className="min-w-0">
                   <span className="block text-[13.5px] font-semibold text-text-on-paper">
-                    {LEGAL_TITLES[document]}’nı okudum ve kabul ediyorum
+                    {KIND[document].statement}
                   </span>
                   <span className="mt-1 block text-[12.5px] leading-[1.6] text-text-on-paper-muted">
                     {SUMMARY[document]}
@@ -121,7 +148,7 @@ export function LegalConsentGate({
                     rel="noreferrer"
                     className="mt-1.5 inline-block text-[12.5px] text-text-on-paper underline underline-offset-4"
                   >
-                    Metnin tamamını aç ({LEGAL_VERSION})
+                    Metnin tamamını aç
                   </Link>
                 </span>
               </label>
@@ -149,7 +176,7 @@ export function LegalConsentGate({
             onClick={() => void confirm()}
             className="rounded-full bg-ink-900 px-5 py-2.5 text-[14px] font-medium text-white transition-all duration-300 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
           >
-            {busy ? 'Kaydediliyor…' : 'Onayla ve devam et'}
+            {busy ? 'Kaydediliyor…' : 'Devam et'}
           </button>
         </div>
 

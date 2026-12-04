@@ -55,7 +55,7 @@ async function bearer(username = 'avukat'): Promise<string> {
   return `Bearer ${token}`;
 }
 
-const lawyer = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
+const lawyer = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0) };
 
 const fullExport = {
   subject: {

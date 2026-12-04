@@ -8,8 +8,10 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
  * The package, promise by promise.
  *
  * The pricing page makes promises in both directions: what a firm may not do
- * (a fifty-first client on Büro, a second seat on Solo, sending on Solo) and
- * what it may (fifty clients, not forty-nine; no ceiling at all on Partner).
+ * (a fifty-first client on Solo, a two hundred and first on Büro, a second seat
+ * on Solo) and what it may (fifty clients on Solo and two hundred on Büro, not
+ * one fewer; sending on every package; no ceiling at all on Partner). The
+ * figures moved on 2026-10-05 (20261005150000): Solo sends now, Büro holds 200.
  * Either one broken is the package not doing what it says - the first gives
  * away what somebody else pays for, the second takes away what this firm paid
  * for. So each promise is tried here against the database, as the API's own
@@ -165,13 +167,13 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
     });
   });
 
-  it('gives Büro fifty clients - the fiftieth, and not a fifty-first', async () => {
+  it('gives Solo fifty clients - the fiftieth, and not a fifty-first', async () => {
     await inRolledBackTx(async (tx) => {
-      const org = await firm(tx, 'buro');
-      const lawyer = await person(tx, org, 'lawyer');
+      const org = await firm(tx, 'solo');
+      const owner = await person(tx, org, 'owner');
       await clients(tx, org, 49);
 
-      await asApp(tx, org, lawyer);
+      await asApp(tx, org, owner);
       await addClient(tx, org, 'ellinci@probe.test');
       expect(await activeClients(tx, org)).toBe(50);
 
@@ -180,10 +182,25 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
     });
   });
 
-  it('lets a client who unsubscribed free their place', async () => {
+  it('gives Büro two hundred clients - the two hundredth, and not one more', async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'buro');
       const lawyer = await person(tx, org, 'lawyer');
+      await clients(tx, org, 199);
+
+      await asApp(tx, org, lawyer);
+      await addClient(tx, org, 'iki-yuzuncu@probe.test');
+      expect(await activeClients(tx, org)).toBe(200);
+
+      const why = await refused(tx, (sp) => addClient(sp, org, 'iki-yuz-birinci@probe.test'));
+      expect(why).toMatch(/müvekkil sınırına ulaşıldı \(200/);
+    });
+  });
+
+  it('lets a client who unsubscribed free their place', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'solo');
+      const lawyer = await person(tx, org, 'owner');
       await clients(tx, org, 50);
       await tx`
         update recipients set opted_out_at = now()
@@ -221,8 +238,8 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
 
   it('does not let a deleted client come back past the ceiling', async () => {
     await inRolledBackTx(async (tx) => {
-      const org = await firm(tx, 'buro');
-      const lawyer = await person(tx, org, 'lawyer');
+      const org = await firm(tx, 'solo');
+      const lawyer = await person(tx, org, 'owner');
       await clients(tx, org, 50);
       await tx`
         update recipients set deleted_at = now()
@@ -259,8 +276,8 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
 
   it('lets a firm at its limit re-add a client it already has - that is an edit, not a fifty-first', async () => {
     await inRolledBackTx(async (tx) => {
-      const org = await firm(tx, 'buro');
-      const lawyer = await person(tx, org, 'lawyer');
+      const org = await firm(tx, 'solo');
+      const lawyer = await person(tx, org, 'owner');
       await clients(tx, org, 50);
 
       await asApp(tx, org, lawyer);
@@ -271,12 +288,14 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
     });
   });
 
-  it('keeps sending from the firm’s own mailbox to the packages that send', async () => {
+  it('lets every package connect its own mailbox, and a lapsed firm none', async () => {
     await inRolledBackTx(async (tx) => {
       const solo = await firm(tx, 'solo');
       const soloOwner = await person(tx, solo, 'owner');
       const buro = await firm(tx, 'buro');
       const buroOwner = await person(tx, buro, 'owner');
+      const lapsed = await firm(tx, 'buro', { status: 'trialing', endsInDays: -1 });
+      const lapsedOwner = await person(tx, lapsed, 'owner');
 
       const mailbox = (sp: Tx, orgId: string) => sp`
         insert into email_accounts (org_id, email_address, smtp_host, smtp_port, smtp_security,
@@ -287,12 +306,18 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
 
       // There is no handshake to begin any more - connecting a mailbox is one
       // authenticated PUT - so the package gate has one door rather than two.
+      // Solo sends since 2026-10-05; what the gate still refuses is a firm
+      // whose subscription is not live.
       await asApp(tx, solo, soloOwner);
-      expect(await refused(tx, (sp) => mailbox(sp, solo))).toMatch(/Büro paketinde/);
+      await mailbox(tx, solo);
 
       await tx`reset role`;
       await asApp(tx, buro, buroOwner);
       await mailbox(tx, buro);
+
+      await tx`reset role`;
+      await asApp(tx, lapsed, lapsedOwner);
+      expect(await refused(tx, (sp) => mailbox(sp, lapsed))).toMatch(/Müvekkile gönderim şu an açık değil/);
     });
   });
 
@@ -323,6 +348,45 @@ describe.skipIf(!sql)('the package, promise by promise', () => {
       const buro = await firm(tx, 'buro');
       for (let n = 0; n < 6; n += 1) await person(tx, buro, n === 0 ? 'owner' : 'lawyer');
       expect(await refused(tx, (sp) => person(sp, buro, 'assistant'))).toMatch(/kullanıcı sınırına ulaşıldı \(6/);
+    });
+  });
+
+  /**
+   * A trial moves only to a package that can hold the firm as it is
+   * (20261005150000). Before it, a Büro trial with colleagues or with more
+   * clients than Solo's fifty could move to Solo and sit above its own ceiling,
+   * a state nobody chose and nothing reported.
+   */
+  it('lets a trial move to Solo only when the firm fits in it', async () => {
+    await inRolledBackTx(async (tx) => {
+      const trial = { status: 'trialing', endsInDays: 3 };
+
+      // Fifty-one clients: refused, with the number to get under.
+      const crowded = await firm(tx, 'buro', trial);
+      const crowdedOwner = await person(tx, crowded, 'owner');
+      await clients(tx, crowded, 51);
+      await asApp(tx, crowded, crowdedOwner);
+      const tooMany = await refused(tx, (sp) => sp`select * from app.choose_trial_plan(${crowdedOwner}::uuid, 'solo')`);
+      expect(tooMany).toMatch(/50 ya da altında.*51 müvekkiliniz var/);
+      await tx`reset role`;
+
+      // A colleague: Solo is one seat.
+      const team = await firm(tx, 'buro', trial);
+      const teamOwner = await person(tx, team, 'owner');
+      await person(tx, team, 'assistant');
+      await asApp(tx, team, teamOwner);
+      const tooManyPeople = await refused(tx, (sp) => sp`select * from app.choose_trial_plan(${teamOwner}::uuid, 'solo')`);
+      expect(tooManyPeople).toMatch(/1 kullanıcılıktır.*2 kişi var/);
+      await tx`reset role`;
+
+      // Exactly fifty and alone: it fits, and the move goes through.
+      const fits = await firm(tx, 'buro', trial);
+      const fitsOwner = await person(tx, fits, 'owner');
+      await clients(tx, fits, 50);
+      await asApp(tx, fits, fitsOwner);
+      const [moved] = await tx`select * from app.choose_trial_plan(${fitsOwner}::uuid, 'solo')`;
+      expect(moved?.['plan_key']).toBe('solo');
+      expect(await activeClients(tx, fits)).toBe(50);
     });
   });
 

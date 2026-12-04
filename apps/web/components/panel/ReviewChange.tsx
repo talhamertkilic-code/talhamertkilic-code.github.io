@@ -61,9 +61,9 @@ const LENS_LABEL: Record<Lens, string> = {
  * The earlier version dropped a finished summary in front of the lawyer and
  * asked them to trust it. This one shows its working first.
  *
- * Steps 5 and 6 depend on the package. On Solo there is no client list, so the
+ * Steps 5 and 6 depend on client delivery. Without it (a lapsed firm) the
  * approval files the text in the firm's archive and the recipient column says
- * where sending lives instead of showing an empty picker. On Büro the approval
+ * so instead of showing an empty picker. With it - every package - the approval
  * is confirmed in a dialog that restates what it covers - this text, these
  * people - because that sentence is the product's promise (CLAUDE.md red line
  * 2) and it should be read at the moment it is given.
@@ -614,15 +614,15 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                   <rect x="1" y="4.2" width="7" height="5" rx="1" stroke="currentColor" strokeWidth="1.1" />
                   <path d="M2.6 4.2V3a1.9 1.9 0 0 1 3.8 0v1.2" stroke="currentColor" strokeWidth="1.1" />
                 </svg>
-                Alıcılar · Büro paketinde
+                Alıcılar · paketinizde kapalı
               </p>
               <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
                 Bu değişikliği hangi müvekkillerinizin ilgilendirdiğini sistem önerir ve onayınızla
                 büronuzun kendi posta kutusundan onlara gönderir.
               </p>
               <p className="mt-2 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
-                Solo’da özetin tamamı sizde: düzenler, onaylar, arşivlersiniz. Müvekkile gönderim
-                Büro paketindedir.
+                Özetin tamamı yine sizde: düzenler, onaylar, arşivlersiniz. Müvekkile gönderim
+                paketiniz yeniden açıldığında geri gelir.
               </p>
               <button
                 type="button"

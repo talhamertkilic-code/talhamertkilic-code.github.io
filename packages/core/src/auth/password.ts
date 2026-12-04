@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const scrypt = promisify(scryptCallback) as (
@@ -237,6 +237,27 @@ export function normaliseRecoveryCode(code: string): string {
     .replace(/O/g, '0')
     .replace(/[IL]/g, '1')
     .replace(/U/g, 'V');
+}
+
+/**
+ * The code mailed to a member who asked for a password reset (`20261005100000`).
+ *
+ * Eight digits rather than the usual six because the mailbox it goes to is not
+ * ours to secure and the guessing budget is what keeps it safe: five wrong
+ * guesses end a code and an account gets at most five codes a day, so a stranger
+ * has one chance in four million a day. Digits only, because it is read off a
+ * phone and typed into a laptop.
+ */
+export const RESET_CODE_LENGTH = 8;
+
+export function generateResetCode(): string {
+  // randomInt is uniform over the range (no modulo bias) and CSPRNG-backed.
+  return String(randomInt(0, 10 ** RESET_CODE_LENGTH)).padStart(RESET_CODE_LENGTH, '0');
+}
+
+/** Accept the code however it was copied: "1234 5678", "1234-5678", with a stray tab. */
+export function normaliseResetCode(code: string): string {
+  return (code ?? '').replace(/[^0-9]/g, '');
 }
 
 /** The same rule the database enforces, so the form can say it before the round trip. */

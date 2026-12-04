@@ -81,8 +81,9 @@ export default function CancellationPage() {
           content: (
             <p>
               Üst pakete geçişte fark, dönemin kalan günlerine göre orantılı olarak hesaplanır. Alt pakete geçiş,
-              içinde bulunulan dönemin sonunda geçerli olur. Büro’dan Solo’ya geçildiğinde müvekkil listesi
-              silinmez, dondurulur; 180 gün içinde Büro’ya dönülürse olduğu gibi geri gelir.
+              içinde bulunulan dönemin sonunda geçerli olur. Alt pakete geçebilmek için büronun o paketin
+              kullanıcı ve müvekkil sınırına sığması gerekir (Solo: yalnızca siz ve 50 müvekkil); fazlası
+              geçişten önce çıkarılır. Müvekkile gönderim her pakette olduğu için geçişte liste dondurulmaz.
             </p>
           ),
         },
@@ -92,7 +93,7 @@ export default function CancellationPage() {
           content: (
             <p>
               Abonelik sona erdiğinde hesabınız askıya alınır, verileriniz hemen silinmez; yeniden abone
-              olduğunuzda kaldığınız yerden devam edersiniz. Büro paketinin sona ermesinden 180 gün sonra müvekkil
+              olduğunuzda kaldığınız yerden devam edersiniz. Aboneliğin sona ermesinden 180 gün sonra müvekkil
               kişisel verisi silinir. Verilerin tamamını hemen silmek için hesabınızı panelde <em>Hesabım</em>
               sayfasından kapatabilirsiniz. Saklama süreleri{' '}
               <Link href="/yasal/kvkk-aydinlatma">KVKK Aydınlatma Metni</Link> ve{' '}

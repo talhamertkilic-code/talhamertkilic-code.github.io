@@ -197,10 +197,9 @@ export interface Plan {
  * Solo is not a limited edition.
  *
  * It carries the whole product - every source, all eight summary styles, the raw
- * text, provenance, editing, approval, the archive. The one thing it does not do
- * is send email to the firm's own clients, which is also the only part that
- * makes the firm a data controller over somebody else's personal data. The line
- * is drawn where the obligation starts, not where the value stops.
+ * text, provenance, editing, approval, the archive - and since 2026-10-05 the
+ * client list too, up to fifty, sent from the firm's own mailbox. What Büro adds
+ * is the team (six seats against Solo's one) and room for two hundred clients.
  *
  * The card lists what a buyer compares; the full list is the comparison table
  * below the cards (`PLAN_COMPARISON`). Seats are not repeated here - the card
@@ -210,25 +209,28 @@ const SOLO_CORE: readonly string[] = [
   `${LIVE_SOURCE_COUNT} kurumdan düzenli veri — Yargıtay, Danıştay ve Meclis dahil`,
   'Sekiz özet stili, ham metin ve alıntı doğrulaması',
   'Özetler Türkçe, İngilizce ve Almanca',
-  'Takip listesi: kanunu numarasıyla takip edin',
-  'Öğrenen gelen kutusu ve “Bugün” şeridi',
+  'Takip listesi, öğrenen gelen kutusu ve “Bugün” şeridi',
   'Uyum takvimi: Outlook / Google Takvim, 7 ve 1 gün önce hatırlatma',
   'Web siteniz ve Word için dışa aktarma, haftalık derleme',
   'İlk gün dolu: bu haftanın değişiklikleri ve süresi dolmamış her yükümlülük',
+  '50 müvekkile kadar liste; Excel / CSV ile toplu yükleme',
+  'Büronuzun kendi posta kutusundan, müvekkil profiline göre hedefli gönderim',
+  'Günlük ya da haftalık müvekkil bülteni; İngilizce ve Almanca okuyana onaylı çeviri',
 ];
 
 export const PLANS: readonly Plan[] = [
   {
     key: 'solo',
     nameTr: 'Solo',
-    taglineTr: 'Tek avukat ve küçük ofisler için',
+    taglineTr: 'Tek başına çalışan avukat için',
     monthlyMinor: 240_000,
     yearlyTotalMinor: 2_400_000,
     // The lawyer who signed up, and nobody else (20260915100000). Team work is
     // Büro's and Partner's.
     seats: 1,
-    clientDelivery: false,
-    clientLimit: 0,
+    // Since 2026-10-05 (20261005150000): Solo writes to its clients too.
+    clientDelivery: true,
+    clientLimit: 50,
     customSources: false,
     trialDays: 5,
     featuresTr: SOLO_CORE,
@@ -238,22 +240,19 @@ export const PLANS: readonly Plan[] = [
   {
     key: 'buro',
     nameTr: 'Büro',
-    taglineTr: 'Müvekkiline kendi hesabından yazan bürolar için',
+    taglineTr: 'Ekiple çalışan ve daha çok müvekkile yazan bürolar için',
     monthlyMinor: 480_000,
     yearlyTotalMinor: 4_800_000,
     seats: 6,
     clientDelivery: true,
-    clientLimit: 50,
+    clientLimit: 200,
     customSources: false,
     trialDays: 5,
     featuresTr: [
       'Solo’daki her şey',
-      'Ekip: asistan hazırlar, avukat onaylar',
-      'Büronun kendi posta kutusundan gönderim (Gmail, Microsoft 365, Yandex ya da kendi sunucunuz)',
-      '50 müvekkile kadar liste; Excel / CSV ile toplu yükleme',
-      'Müvekkil profiline göre hedefleme — onay alıcı listesini de kapsar',
-      'Günlük ya da haftalık müvekkil bülteni, büronuzun renginde',
-      'İngilizce ve Almanca okuyan müvekkile onaylı çeviri',
+      'Ekip: asistan hazırlar ve düzenler, onayı avukat verir',
+      '200 müvekkile kadar liste',
+      'Kimin neyi, hangi alıcı listesiyle onayladığı kayıtlı',
     ],
     featured: true,
     ctaTr: '5 gün ücretsiz dene',
@@ -286,9 +285,9 @@ export const PLANS: readonly Plan[] = [
  * What the panel does, for whom - the landing page's two desks and the rows of
  * the comparison table, from one list so the two cannot disagree.
  *
- * `plans` follows the entitlements: everything the lawyer does alone is in
- * every plan (Solo is not a limited edition), and everything that touches a
- * client's address needs `client_delivery.enabled`, which Büro and Partner have.
+ * `plans` follows the entitlements: everything the lawyer does alone and every
+ * client feature is in every plan (`client_delivery.enabled` is on for all three
+ * since 2026-10-05); only the team needs more than one seat.
  */
 export interface Capability {
   key: string;
@@ -304,7 +303,8 @@ export interface Capability {
 }
 
 const EVERY_PLAN: readonly Plan['key'][] = ['solo', 'buro', 'partner'];
-const CLIENT_PLANS: readonly Plan['key'][] = ['buro', 'partner'];
+/** Every package sends to clients; only the ceiling differs (`clientLimit`). */
+const CLIENT_PLANS: readonly Plan['key'][] = EVERY_PLAN;
 /** More than one person: Solo is the lawyer alone. */
 const TEAM_PLANS: readonly Plan['key'][] = ['buro', 'partner'];
 

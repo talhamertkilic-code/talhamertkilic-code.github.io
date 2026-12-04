@@ -347,7 +347,7 @@ Onayla gönderim arasında saatler geçebilir. `deliver` işçisi göndermeden h
 
 1. Alıcı bu arada çıkmış mı (`opted_out_at`)?
 2. Bastırma listesine girmiş mi?
-3. Büro paketi hâlâ geçerli mi (düşmüş olabilir)?
+3. Müvekkile gönderim hâlâ açık mı (abonelik düşmüş olabilir; 2026-10-05'ten beri her pakette açıktır)?
 4. Hesabın günlük gönderim tavanı aşıldı mı?
 
 Herhangi biri düşerse `deliveries.status = 'cancelled'`, sebep kaydedilir, alarm

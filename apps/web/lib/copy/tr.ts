@@ -146,7 +146,7 @@ export const tr = {
   workday: {
     eyebrow: 'Her gün',
     title: 'Sizin yerinize okur, ayıklar, hazırlar.| *İmza sizde kalır.*',
-    lede: 'Mevzudar bir arşiv değil, her sabah açtığınız bir masa. Tek başınıza çalışıyorsanız gündeminizi ayıklar; bir büronuz varsa müvekkil bültenini onaya hazır getirir.',
+    lede: 'Mevzudar bir arşiv değil, her sabah açtığınız bir masa. Gündeminizi ayıklar, müvekkil bültenini onaya hazır getirir — tek başınıza da, ekibinizle de.',
     desks: {
       solo: {
         eyebrow: 'Tek başınıza',
@@ -155,10 +155,10 @@ export const tr = {
         plans: 'Solo, Büro ve Partner’da',
       },
       buro: {
-        eyebrow: 'Büronuzla',
+        eyebrow: 'Müvekkilinizle',
         title: 'Müvekkil bülteni bir iş değil, *bir onay*.',
-        lede: 'Doğru müvekkile, büronuzun kendi adresinden, sizin onayınızla. Hazırlığı ekip yapar, imzayı avukat atar; gerisini sistem hatırlar.',
-        plans: 'Büro ve Partner’da',
+        lede: 'Doğru müvekkile, büronuzun kendi adresinden, sizin onayınızla. Büro’da hazırlığı ekip yapar, imzayı avukat atar; gerisini sistem hatırlar.',
+        plans: 'Her pakette · ekip Büro ve Partner’da',
       },
     },
   },
@@ -273,7 +273,7 @@ export const tr = {
     seatsUpTo: (n: number) => `${n} kullanıcıya kadar`,
     compareTitle: 'Paketleri karşılaştırın',
     compareLede:
-      'Solo kısıtlı bir sürüm değil: bütün kaynaklar, okuma, özet ve takip özelliklerinin hepsi onda da var. Büro’yu ayıran, müvekkilinize büronuzun adresinden gönderim ve daha geniş bir ekip.',
+      'Solo kısıtlı bir sürüm değil: bütün kaynaklar, okuma, özet ve takip özellikleri ve 50 müvekkile kadar gönderim onda da var. Büro’yu ayıran, altı kişiye kadar ekip ve 200 müvekkil.',
     compareTabs: 'Karşılaştırılan paket',
     compareFeature: 'Özellik',
     compareCaption: 'Solo, Büro ve Partner paketlerinin karşılaştırması',
@@ -341,7 +341,7 @@ export const tr = {
       },
       {
         q: 'E-postalar kimin adına gidiyor?',
-        a: 'Sizin. Büro paketinde kendi posta kutunuzu bağlarsınız — Gmail, Microsoft 365, Yandex ya da kendi sunucunuz — ve ileti büronuzun kendi adresinden çıkar. Bağlantı SMTP ile kurulur: yalnızca gönderim yapar, posta kutunuzu okuyamaz.',
+        a: 'Sizin. Her pakette kendi posta kutunuzu bağlarsınız — Gmail, Microsoft 365, Yandex ya da kendi sunucunuz — ve ileti büronuzun kendi adresinden çıkar. Bağlantı SMTP ile kurulur: yalnızca gönderim yapar, posta kutunuzu okuyamaz.',
       },
       {
         q: 'KVKK açısından veri sorumlusu kim?',

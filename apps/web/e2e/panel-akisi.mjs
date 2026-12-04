@@ -95,10 +95,13 @@ async function passLegalGate() {
   if ((await gate.count()) === 0) return false;
   const boxes = await gate.locator('input[type="checkbox"]').all();
   for (const box of boxes) await box.check().catch(() => {});
-  const go = gate.getByRole('button', { name: /Onayla ve devam et/i }).first();
+  const go = gate.getByRole('button', { name: /^(Devam et|Onayla ve devam et)$/i }).first();
   if (await go.count()) {
     await go.click().catch(() => {});
-    await page.waitForTimeout(700);
+    // Each acceptance is two round trips to the database (the texts, then the
+    // record), so a fixed 700 ms failed against a remote one while the gate was
+    // opening correctly. Wait for the gate itself instead.
+    await gate.first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
   }
   return true;
 }
@@ -170,14 +173,23 @@ try {
   await visit('/panel/ayarlar');
   await settleCookies();
   await passLegalGate();
-  const mailboxBtn = page.getByRole('button', { name: /posta kutusu|bağla/i }).first();
+  // The mailbox is a guide now (2026-10-01): the address first, then only the
+  // steps for the provider it lives at. Every package has it since 2026-10-05,
+  // so the Solo firm this script registers sees the guide too.
+  const mailboxBtn = page.getByRole('button', { name: /^Posta kutusu bağla$/ }).first();
   if (await mailboxBtn.count()) {
     await mailboxBtn.click({ timeout: 10_000 }).catch(() => {});
     await page.waitForTimeout(900);
-    const d = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
-    check('SMTP penceresi sunucu/port/şifre soruyor',
-      /sunucu/i.test(d) && /port/i.test(d) && /şifre/i.test(d));
-    check('SMTP penceresi sağlayıcı ön ayarı sunuyor', /google|microsoft|yandex|hosting/i.test(d));
+    const box = page.locator('dialog[open]').last();
+    if (await box.locator('#posta-adres').count()) {
+      check('posta penceresi önce yalnızca adresi soruyor', (await box.locator('input').count()) === 1);
+      await box.locator('#posta-adres').fill('buro.deneme@gmail.com');
+      await box.getByRole('button', { name: /^Devam$/ }).click();
+      await page.waitForTimeout(2500);
+      const d = (await box.innerText()).replace(/\s+/g, ' ');
+      check('Gmail adresi tanınıp uygulama şifresi adımları gösteriliyor',
+        /Google/.test(d) && /uygulama şifresi/i.test(d));
+    }
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
   }

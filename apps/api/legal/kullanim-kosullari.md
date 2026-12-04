@@ -1,6 +1,6 @@
 # Kullanım Koşulları
 
-Sürüm: 2026-09-28
+Sürüm: 2026-10-05
 
 Mevzudar'ı kullanan büro ile Mevzudar arasındaki sözleşmenin esasları. Panele
 ilk girişinizde bu metni onaylamanız istenir; onayınız, kabul ettiğiniz sürüm
@@ -27,7 +27,7 @@ Mevzudar;
 - Resmî Gazete'yi ve sitede ilan edilen kamu kurumlarının yayınlarını, her kurumun yayın saatlerinde okur (güncel liste panelde *Kaynaklar* sayfasındadır),
 - yayınları sınıflandırır ve yapay zekâ yardımıyla seçilen biçimde özetler,
 - özetin dayandığı pasajları kaynak metinle birlikte gösterir,
-- Büro paketinde, Büro'nun onayından sonra, özeti Büro'nun kendi posta kutusundan Büro'nun seçtiği müvekkillerine gönderir.
+- Büro'nun onayından sonra, özeti Büro'nun kendi posta kutusundan Büro'nun seçtiği müvekkillerine, paketin müvekkil sınırı içinde gönderir.
 
 **Mevzudar hukuki danışmanlık vermez** ve resmî bir yayın kaynağı değildir. Bir
 düzenlemenin geçerli metni, yayımlandığı Resmî Gazete'deki ya da kurumun kendi
@@ -35,8 +35,8 @@ yayınındaki metindir; her özet bu kaynağa bağlantı verir.
 
 ## 3. Hesap ve erişim {#hesap}
 
-- Giriş, Kullanıcının belirlediği giriş adı ve şifre ile yapılır. Şifre Mevzudar'da geri çevrilemez bir özet olarak tutulur; hiç kimse okuyamaz. Google ya da başka bir sağlayıcı hesabı istenmez, e-posta adresi tutulmaz.
-- Kayıt sırasında bir kez **kurtarma kodu** gösterilir. Kullanıcının adresi tutulmadığı için şifre unutulduğunda hesaba dönmenin tek yolu budur; kodu saklamak Kullanıcıya aittir. Büro yöneticisi, büro üyelerinin şifresini panelden sıfırlayabilir. Kurtarma kodunu da kaybeden büro yöneticisinin hesabını Mevzudar açamaz.
+- Giriş, Kullanıcının belirlediği giriş adı ve şifre ile yapılır. Şifre Mevzudar'da geri çevrilemez bir özet olarak tutulur; hiç kimse okuyamaz. Google ya da başka bir sağlayıcı hesabı istenmez; e-posta adresi kimlik olarak tutulmaz.
+- Şifre unutulduğunda iki yol vardır. Kullanıcı panelde isteğe bağlı bir bildirim adresi kaydettiyse, giriş adını yazarak o adrese 15 dakika geçerli, tek kullanımlık bir **sıfırlama kodu** isteyebilir. Ayrıca kayıt sırasında bir kez **kurtarma kodu** gösterilir; bildirim adresi olmayan ya da adresine ulaşamayan Kullanıcı için hesaba dönmenin yolu budur. Bildirim adresinin ve kurtarma kodunun güvenliği Kullanıcıya aittir. Büro yöneticisi, büro üyelerinin şifresini panelden sıfırlayabilir. Bildirim adresine ulaşamayan ve kurtarma kodunu da kaybeden büro yöneticisinin hesabını Mevzudar açamaz.
 - Her hesap bir kişiye aittir; hesaplar paylaşılmaz. Ek kişiler panelden davet edilir.
 - Büro, davet ettiği Kullanıcıların rollerinden ve panelde yaptıklarından sorumludur. Asistan rolündeki Kullanıcı taslak hazırlar ancak onaylayamaz.
 - Şifrenin başkasının eline geçtiğinden şüphelenen Kullanıcı şifresini panelden derhâl değiştirir (bütün oturumlar kapanır) ve durumu Mevzudar'a bildirir.
@@ -44,9 +44,12 @@ yayınındaki metindir; her özet bu kaynağa bağlantı verir.
 ## 4. Paketler, ücretsiz deneme ve ücretler {#paketler}
 
 Paketler (Solo, Büro, Partner), kapsamları ve sınırları satın alma anında
-sitede ve panelde ilan edildiği gibidir. Solo, müvekkile gönderim dışında
-ürünün tamamını; Büro, buna ek olarak müvekkil listesini ve müvekkile gönderimi
-kapsar. Partner'ın kapsamı ve bedeli yazılı teklifle belirlenir.
+sitede ve panelde ilan edildiği gibidir. Üç paket de ürünün tamamını ve
+müvekkile gönderimi kapsar; ayrıldıkları yer kullanıcı ve müvekkil sayısıdır.
+Solo tek kullanıcılıdır ve 50 müvekkile kadar; Büro 6 kullanıcı ve 200 müvekkile
+kadar kapsar. Partner'ın kapsamı ve bedeli yazılı teklifle belirlenir. Alt
+pakete geçiş, büronun o paketin kullanıcı ve müvekkil sınırına sığmasını
+gerektirir.
 
 - Solo ve Büro 5 gün ücretsiz denenebilir. Deneme için ödeme bilgisi istenmez; süre dolduğunda hesap kendiliğinden durur ve ücret alınmaz. Deneme aynı giriş adıyla üç yıl içinde bir kez verilir; hesabın kapatılması bu hakkı yenilemez. Deneme bittiğinde büronun taslakları, takip listesi ve ayarları silinmez; abonelik başlatıldığında kaldığı yerden devam edilir.
 - Ücretler Türk lirası ve KDV dahil ilan edilir. Yıllık ödemede on aylık bedel alınır. Ücretler dönem başında peşin tahsil edilir. Ödeme ve faturalandırma lisanslı bir ödeme kuruluşu aracılığıyla yapılır; kart ve fatura bilgileri Mevzudar'a ulaşmaz.
@@ -69,7 +72,7 @@ hukukçunun mesleki sorumluluğundadır.**
 Modele yalnızca kamuya açık mevzuat metni gönderilir; kişisel veri ve
 Kullanıcının taslak üzerindeki düzenlemeleri gönderilmez.
 
-## 6. Müvekkil iletişimi (Büro paketi) {#muvekkil-iletisimi}
+## 6. Müvekkil iletişimi {#muvekkil-iletisimi}
 
 - Hiçbir ileti Büro'nun onayı olmadan gönderilmez. Onay hem metni hem alıcı listesini kapsar; liste onaydan sonra değişirse gönderim durur ve yeniden onay istenir.
 - İletiler Büro'nun kendi posta kutusundan gider. 6563 sayılı Kanun kapsamında gönderen (hizmet sağlayıcı) ve müvekkil verileri bakımından KVKK kapsamında veri sorumlusu Büro'dur. Mevzudar veri işleyendir; bu ilişki [Veri İşleyen Sözleşmesi](/yasal/veri-isleme-sozlesmesi) ile kurulur ve bu sözleşme kabul edilmeden müvekkil kaydı açılamaz.
@@ -135,7 +138,7 @@ bütünlüğüne gelen zararlarda uygulanmaz.
 
 - Büro aboneliğini istediği zaman iptal edebilir; iptal dönem sonunda geçerli olur. Hesabını panelden kapatan Büro'nun sözleşmesi o anda sona erer.
 - Mevzudar; bu koşulların ağır ihlali, ödeme yapılmaması ya da sistemin veya üçüncü kişilerin güvenliğini tehdit eden bir durumda hizmeti askıya alabilir veya sözleşmeyi feshedebilir; gecikmesinde sakınca olan hâller dışında önceden panelde bildirir.
-- Sona ermeden sonra veriler saklama politikasındaki sürelerle silinir. Müvekkil kişisel verisi Büro paketinin sona ermesinden 180 gün sonra silinir; 6563 sayılı Kanun ve KVKK gereği saklanması gereken kayıtlar süresince korunur.
+- Sona ermeden sonra veriler saklama politikasındaki sürelerle silinir. Müvekkil kişisel verisi aboneliğin sona ermesinden 180 gün sonra silinir; 6563 sayılı Kanun ve KVKK gereği saklanması gereken kayıtlar süresince korunur.
 
 ## 14. Bildirimler {#bildirimler}
 

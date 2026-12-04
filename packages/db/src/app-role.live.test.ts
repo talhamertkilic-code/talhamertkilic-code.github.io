@@ -20,7 +20,13 @@ import { getNotificationPreference, setNotificationPreference } from './notifica
 import { connectMailbox, loadMailbox, revokeMailbox } from './mailbox.js';
 import { acceptLegalDocument, currentLegalVersion, listLegalAcceptances } from './legal.js';
 import { currentContext, register } from './onboarding.js';
-import { recoveryCodeFor, spendRecoveryCode } from './auth.js';
+import {
+  passwordChangedAt,
+  recoveryCodeFor,
+  requestPasswordReset,
+  resolveMembership,
+  spendRecoveryCode,
+} from './auth.js';
 import { decideRelevanceRule, listRelevanceRules, relevanceSuggestions, setRelevanceRuleState } from './relevance.js';
 import { getSendingDomain, setSendingDomain } from './sending-domain.js';
 import { listWatchedLaws, unwatchLaw, watchLaw } from './watched-laws.js';
@@ -389,6 +395,42 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       // And a name nobody has is not an error, it is an absence - the route
       // answers a wrong code and an unknown account identically.
       expect(await recoveryCodeFor(tx, 'boyle-bir-kullanici-yok')).toBeNull();
+    });
+  });
+
+  /**
+   * The mailed reset code and the password-change cutoff, on the API's role
+   * (`20261005100000`, `20261005130000`, `20261005140000`).
+   *
+   * The address a member types is written by mr_app - it was never written at
+   * all until 2026-10-05, and the owner connection the other live tests use
+   * would not have shown whether mr_app may write it. The two reads every
+   * request now makes (`resolve_membership`, `password_changed_at`) must work
+   * here, and the reset request itself must not: it enqueues, and mr_app does
+   * not touch queues (red line #9) - the API calls it on the owner connection.
+   */
+  it('saves the address for a reset code, and reads when the password changed', async () => {
+    await inRolledBackTx(async (tx) => {
+      await asApp(tx);
+      const firm = await register(tx, {
+        username: `probe-ar-${Date.now()}`,
+        passwordHash: PASSWORD_HASH,
+        recoveryCodeHash: PASSWORD_HASH,
+        planKey: 'solo',
+      });
+
+      const saved = await setNotificationPreference(tx, firm.orgId, firm.userId, {
+        notifyEmail: 'avukat@probe.test',
+      });
+      expect(saved?.notifyEmail).toBe('avukat@probe.test');
+
+      const membership = await resolveMembership(tx, firm.userId);
+      expect(membership?.passwordUpdatedAt).toBeInstanceOf(Date);
+      const changedAt = await passwordChangedAt(tx, firm.userId);
+      expect(changedAt?.getTime()).toBe(membership?.passwordUpdatedAt.getTime());
+
+      const why = await refused(tx, (sp) => requestPasswordReset(sp, firm.userId));
+      expect(why).toMatch(/permission denied/i);
     });
   });
 

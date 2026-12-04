@@ -16,6 +16,7 @@ vi.mock('@mr/db', async (importOriginal) => {
   return {
     ...actual,
     resolveMembership: vi.fn(),
+    passwordChangedAt: vi.fn(async () => new Date(0)),
     inviteMember: vi.fn(),
     listMembers: vi.fn(),
     acceptInvitation: vi.fn(),
@@ -57,8 +58,8 @@ async function bearer(username = 'sahip'): Promise<string> {
   return `Bearer ${token}`;
 }
 
-const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, username: 'sahip', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
-const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
+const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, username: 'sahip', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0) };
+const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, username: 'avukat', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0) };
 
 /** A wrapped driver error, as drizzle actually delivers a trigger's refusal. */
 function wrapped(message: string): Error {

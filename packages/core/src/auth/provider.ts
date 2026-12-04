@@ -81,6 +81,12 @@ export interface VerifiedToken {
   subject: string;
   username: string;
   expiresAt: Date;
+  /**
+   * The `iat` claim. Compared with the moment the password last changed, so a
+   * token issued before a reset stops working at the reset rather than fifteen
+   * minutes later (`20261005130000`).
+   */
+  issuedAt: Date;
 }
 
 export interface AuthProvider {
@@ -108,7 +114,8 @@ export class AuthError extends AppError {
       | 'expired'
       | 'wrong_audience'
       | 'no_membership'
-      | 'no_username',
+      | 'no_username'
+      | 'credentials_changed',
   ) {
     super('Kimlik doğrulanamadı.');
   }
@@ -164,7 +171,7 @@ export class LegalAcceptanceRequiredError extends AppError {
 
   constructor(
     readonly pending: readonly LegalDocument[],
-    message = 'Devam etmeden önce onaylamanız gereken metinler var.',
+    message = 'Devam etmeden önce okumanız gereken metinler var.',
   ) {
     super(message);
   }

@@ -192,23 +192,29 @@ describe.skipIf(!handles)('importing a client list', () => {
 
   /** The ceiling holds for the whole file: all of it fits, or none of it is written. */
   it('refuses a file that would pass the package limit, and writes nothing', async () => {
-    await inRolledBackTx(async (tx) => {
-      const { orgId, userId } = await firm(tx, 'probe-import-d');
-      const rows = Array.from({ length: 51 }, (_, i) => row(`m${i}@probe.test`));
-      const base = { rows, consentSource: 'existing_client' as const, updateExisting: false, userId };
+    // Solo holds fifty and Büro two hundred since 2026-10-05; one over is refused
+    // whole on either.
+    for (const [plan, limit] of [['solo', 50], ['buro', 200]] as const) {
+      await inRolledBackTx(async (tx) => {
+        const { orgId, userId } = await firm(tx, `probe-import-d-${plan}`, plan);
+        const rows = Array.from({ length: limit + 1 }, (_, i) => row(`m${i}@probe.test`));
+        const base = { rows, consentSource: 'existing_client' as const, updateExisting: false, userId };
 
-      const preview = await importClients(tx, orgId, { ...base, dryRun: true });
-      expect(preview.limit).toBe(50);
-      expect(preview.overLimitBy).toBe(1);
+        const preview = await importClients(tx, orgId, { ...base, dryRun: true });
+        expect(preview.limit).toBe(limit);
+        expect(preview.overLimitBy).toBe(1);
 
-      await expect(importClients(tx, orgId, { ...base, dryRun: false })).rejects.toThrow(/1 kişi aşıyor/);
-      expect(await count(tx, orgId)).toBe(0);
-    });
+        await expect(importClients(tx, orgId, { ...base, dryRun: false })).rejects.toThrow(/1 kişi aşıyor/);
+        expect(await count(tx, orgId)).toBe(0);
+      });
+    }
   });
 
   it('says why a firm without client delivery cannot import', async () => {
     await inRolledBackTx(async (tx) => {
-      const { orgId, userId } = await firm(tx, 'probe-import-e', 'solo');
+      // Every package sends since 2026-10-05; a lapsed firm is the one that does not.
+      const { orgId, userId } = await firm(tx, 'probe-import-e', 'buro');
+      await tx.execute(sql`update subscriptions set status = 'expired' where org_id = ${orgId}::uuid`);
       await expect(
         importClients(tx, orgId, {
           rows: [row('bir@probe.test')],
@@ -217,7 +223,7 @@ describe.skipIf(!handles)('importing a client list', () => {
           dryRun: true,
           userId,
         }),
-      ).rejects.toThrow(/Büro paketinde/);
+      ).rejects.toThrow(/Müvekkile gönderim şu an açık değil/);
     });
   });
 });

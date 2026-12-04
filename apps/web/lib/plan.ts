@@ -5,11 +5,12 @@ import { PLANS, planByKey, type Plan } from './product';
  * of reach.
  *
  * This is the screen's copy of the entitlements, not the entitlements. The one
- * authority is `app.org_has_entitlement` in the database (CLAUDE.md): a Solo
- * firm that got past these checks - an old tab, a hand-written request - is
- * still refused by the API and by the row policy on `recipients`. What this
- * file decides is only whether a lawyer clicking "Müvekkiller" on Solo sees a
- * dead end or an explanation, and it should always be an explanation.
+ * authority is `app.org_has_entitlement` in the database (CLAUDE.md): a firm
+ * that got past these checks - an old tab, a hand-written request - is still
+ * refused by the API and by the row policy on `recipients`. What this file
+ * decides is only whether a lawyer clicking a locked feature - the team on
+ * Solo, a client past the package's ceiling - sees a dead end or an
+ * explanation, and it should always be an explanation.
  */
 
 export type PlanKey = Plan['key'];
@@ -135,14 +136,17 @@ export function upgradeTarget(plan: Plan, feature: GatedFeature): Plan | null {
  * Why the line is where it is, for the features that sit on it.
  *
  * Said in the dialog because "upgrade to use this" with no reason reads as a
- * paywall on a button, and a lawyer asked to pay more for the same screen
- * wants to know what they are paying for. The honest answer is the liability:
- * sending to clients makes the firm a data controller over their data, and
- * that is the part that needs a processing agreement.
+ * paywall on a button. Since 2026-10-05 every package sends to clients, so the
+ * line is no longer between having a client list and not: it is how many
+ * clients and how many people. The figures are read from `PLANS`, so this
+ * sentence cannot drift from the price table.
  */
+const solo = planByKey('solo');
+const buro = planByKey('buro');
 export const DELIVERY_LINE_TR =
-  'Solo ürünün tamamını taşır: bütün kaynaklar, sekiz özet stili, ham metin, düzenleme, onay ve arşiv. ' +
-  'Müvekkile e-posta Büro’dadır, çünkü büroyu müvekkillerinin kişisel verisi üzerinde veri sorumlusu yapan kısım budur; ' +
-  'bu yüzden Veri İşleyen Sözleşmesi ile birlikte, bilerek açılır.';
+  `Müvekkile gönderim her pakette vardır; paketler müvekkil sayısında ve ekipte ayrılır: ` +
+  `${solo.nameTr} ${solo.clientLimit} müvekkil ve yalnızca siz, ${buro.nameTr} ${buro.clientLimit} müvekkil ve ` +
+  `${buro.seats} kişiye kadar ekip. Gönderim büronuzu müvekkillerinin kişisel verisi üzerinde veri sorumlusu ` +
+  'yaptığı için Veri İşleyen Sözleşmesi ile birlikte, bilerek açılır.';
 
 export const ALL_PLANS = PLANS;

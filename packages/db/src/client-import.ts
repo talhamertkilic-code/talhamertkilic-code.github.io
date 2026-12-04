@@ -121,7 +121,9 @@ export async function importClients(
     `);
     const firm = state[0];
     if (firm?.entitled !== true) {
-      throw new ValidationError('Müvekkil listesi Büro paketinde. Paketinizde müvekkil kaydı kapalı.');
+      throw new ValidationError(
+        'Müvekkile gönderim şu an açık değil: aboneliğiniz ya da deneme süreniz sona ermiş olabilir.',
+      );
     }
     if (firm.dpa !== true) {
       throw new ValidationError('Önce Veri İşleyen Sözleşmesi onaylanmalı; onaylanana kadar müvekkil eklenemez.');

@@ -68,7 +68,7 @@ export default function DistanceContractPage() {
           title: 'Sözleşmenin konusu',
           content: (
             <p>
-              Hizmet Alan’ın seçtiği paket kapsamında Mevzudar mevzuat takip, özetleme ve (Büro paketinde) müvekkil
+              Hizmet Alan’ın seçtiği paket kapsamında Mevzudar mevzuat takip, özetleme ve müvekkil
               bilgilendirme hizmetinin, sitede ilan edilen özellik ve sınırlarla, seçilen dönem boyunca elektronik
               ortamda sunulması. Hizmetin ayrıntılı kapsamı{' '}
               <Link href="/yasal/kullanim-kosullari">Kullanım Koşulları</Link>’ndadır.

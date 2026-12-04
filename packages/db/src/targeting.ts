@@ -28,7 +28,7 @@ import { requestTranslation } from './translations.js';
 
 export type FanoutOutcome =
   | 'suggested'
-  /** Solo firms have no client list; producing nothing is the normal path. */
+  /** A firm without client delivery (a lapsed one); producing nothing is the normal path. */
   | 'not_entitled'
   /** An approved draft's list is pinned and must not be recomputed. */
   | 'draft_not_open'

@@ -34,7 +34,14 @@ export interface SmtpSink {
 }
 
 export async function startSmtpSink(
-  options: { credentials?: { user: string; pass: string } } = {},
+  options: {
+    credentials?: { user: string; pass: string };
+    /**
+     * A fixed port, for a browser run through the panel - whose port list is
+     * the four a mail server listens on. Tests leave it out and get a free one.
+     */
+    port?: number;
+  } = {},
 ): Promise<SmtpSink> {
   const messages: SinkMessage[] = [];
   const sockets = new Set<Socket>();
@@ -170,7 +177,7 @@ export async function startSmtpSink(
     reply('220 sink.test ESMTP');
   });
 
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));
   const address = server.address();
   const port = typeof address === 'object' && address ? address.port : 0;
 

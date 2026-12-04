@@ -25,9 +25,9 @@ import { withTenant } from './client.js';
  * subpoenaed, and cannot appear in an access request.
  *
  * Every write is gated twice over: the restrictive policy on `recipients`
- * requires the Büro package, and the queries below name the org explicitly. A
- * Solo firm reaching this code gets nothing, which is the ordinary path rather
- * than an error.
+ * requires client delivery (every package has it, a lapsed firm does not), and
+ * the queries below name the org explicitly. A firm without it gets nothing,
+ * which is the ordinary path rather than an error.
  */
 
 export type Segment = 'entrepreneur' | 'investor';

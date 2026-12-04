@@ -9,12 +9,14 @@ import {
 import { connectMailbox, loadMailbox, revokeMailbox, type Database } from '@mr/db';
 import {
   SMTP_PROVIDER_PRESETS,
+  detectMailProvider,
   mailboxWarnings,
   presetForHost,
   verifySmtpConnection,
   type SmtpSettings,
 } from '@mr/delivery';
 import { authenticate } from './authenticate.js';
+import { databaseError } from './client-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 
@@ -238,6 +240,43 @@ export async function getMailbox(
   });
 }
 
+const detectSchema = z.object({ adres: z.email().max(254) }).strict();
+
+/**
+ * POST /ayarlar/posta/saglayici - which provider an address lives at.
+ *
+ * So the panel can ask for an address and a password and nothing else. A POST
+ * rather than a query string: the address is the firm's, and a query string ends
+ * up in access logs. No socket is opened to anything the caller named - the
+ * lookups go to our resolver - so this needs no host check, only the limit.
+ */
+export async function postMailboxDetect(
+  deps: MailboxDeps & {
+    detect?: typeof detectMailProvider;
+  },
+  authorization: string | undefined,
+  body: unknown,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, MAILBOX_ADMIN_ROLES, 'posta kutusu sağlayıcısını bulma');
+
+  const parsed = parseBody(detectSchema, body);
+  if (!parsed.ok) return parsed.response;
+
+  const found = await (deps.detect ?? detectMailProvider)(parsed.data.adres);
+  return json(200, {
+    saglayici: found?.presetId ?? 'hosting',
+    kaynak: found?.via ?? 'guess',
+    // Outlook.com and Hotmail: nothing the firm can type will connect.
+    sifreyleGirisKapali: found?.passwordLoginClosed === true,
+    adaylar: (found?.candidates ?? []).map((candidate) => ({
+      sunucu: candidate.host,
+      port: candidate.port,
+      guvenlik: candidate.security,
+    })),
+  });
+}
+
 /**
  * POST /ayarlar/posta/dene - open the connection and hang up.
  *
@@ -276,6 +315,9 @@ export async function postMailboxTest(
           // else: a firm whose password is simply wrong must not be shown a way
           // to weaken TLS instead of fixing it.
           sertifikaSorunu: result.certificate,
+          // The cause as a word, so the panel can say it in a lawyer's terms and
+          // per provider - `error` is written for whoever edits SMTP_URL.
+          sorun: result.problem,
         }),
     uyarilar: warnings,
   });
@@ -316,6 +358,7 @@ export async function putMailbox(
       baglandi: false,
       error: check.problemTr,
       sertifikaSorunu: check.certificate,
+      sorun: check.problem,
       uyarilar: mailboxWarnings({ settings, fromAddress: parsed.data.adres }),
     });
   }
@@ -368,15 +411,18 @@ export async function putMailbox(
         'alıcı listesini onaylamadan çıkmaz.',
     });
   } catch (error) {
-    // The one case worth translating: a firm on Solo has no client delivery, and
-    // `email_accounts_require_delivery_package` refuses the row. Everything else
-    // is ours.
-    if (/paket|entitlement|client_delivery/i.test(String((error as Error)?.message ?? ''))) {
+    // The one case worth translating: a firm without client delivery - since
+    // 2026-10-05 every package has it, so a firm whose subscription lapsed - and
+    // `app.assert_mailbox_in_package` refuses the row. Matched by SQLSTATE on the
+    // cause chain: the regular expression this replaced read the query wrapper's
+    // message, which never carries the database's sentence. The role check ran
+    // before this, so insufficient_privilege here is the package.
+    if (databaseError(error)?.code === '42501') {
       deps.log?.({ event: 'mailbox_refused_by_package', orgId: user.orgId });
       return json(403, {
         error:
-          'Bu paket müvekkile gönderim içermiyor, bu yüzden gönderim posta kutusu bağlanamaz. ' +
-          'Büro paketine geçtiğinizde açılır.',
+          'Müvekkile gönderim şu an açık değil: aboneliğiniz ya da deneme süreniz sona ermiş olabilir. ' +
+          'Paketinizi yenilediğinizde posta kutusunu bağlayabilirsiniz.',
       });
     }
     deps.log?.({ event: 'mailbox_connect_failed', orgId: user.orgId, error: loggableError(error) });

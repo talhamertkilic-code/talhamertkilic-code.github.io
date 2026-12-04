@@ -8,3 +8,5 @@ export * from './notification.js';
 export * from './deadline-reminder.js';
 export * from './watched-law-notice.js';
 export * from './dns-verify.js';
+export * from './provider-detect.js';
+export * from './password-reset-code.js';

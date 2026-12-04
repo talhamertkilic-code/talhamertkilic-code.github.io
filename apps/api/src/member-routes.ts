@@ -22,7 +22,7 @@ import {
   revokeInvitation,
   type Database,
 } from '@mr/db';
-import { authenticate } from './authenticate.js';
+import { assertTokenPredatesNoPasswordChange, authenticate } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -112,8 +112,8 @@ function invalid(error: z.ZodError): HttpResponse {
  *
  * The link is returned rather than sent. Our own outbound mail is off
  * deliberately, so the owner passes it on through whatever they already use to
- * talk to their colleague - which also works on Solo, where no mailbox is
- * connected at all.
+ * talk to their colleague - which also works for a firm that has connected no
+ * mailbox at all.
  */
 export async function postInvite(
   deps: MemberDeps,
@@ -256,6 +256,7 @@ export async function postAcceptInvitation(
   body: unknown,
 ): Promise<HttpResponse> {
   const verified = await deps.auth.verify(bearerToken(authorization));
+  await assertTokenPredatesNoPasswordChange(deps.acceptDb, verified);
 
   const parsed = acceptSchema.safeParse(body ?? {});
   if (!parsed.success) return invalid(parsed.error);

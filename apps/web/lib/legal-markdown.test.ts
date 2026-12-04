@@ -26,9 +26,28 @@ describe('the accepted legal texts', () => {
     expect(new Set(doc.sections.map((s) => s.id)).size).toBe(doc.sections.length);
   });
 
-  it('all three carry the same version, the one the migration makes current', () => {
-    const versions = new Set(SLUGS.map((slug) => parseLegalSource(read(slug)).version));
-    expect([...versions]).toEqual(['2026-09-28']);
+  it('each carries the version its latest migration makes current', () => {
+    // 20260928100000 for all three; 20261002100000 moved the notice alone;
+    // 20261005110000 moved the notice and the terms (the mailed reset code);
+    // 20261005150000 moved the agreement (every package sends to clients).
+    const versions = Object.fromEntries(SLUGS.map((slug) => [slug, parseLegalSource(read(slug)).version]));
+    expect(versions).toEqual({
+      'kvkk-aydinlatma': '2026-10-05',
+      'kullanim-kosullari': '2026-10-05',
+      'veri-isleme-sozlesmesi': '2026-10-05',
+    });
+  });
+
+  /**
+   * KVKK Board principle decision 2026/347 (18.02.2026): a notice is read, not
+   * approved, and explicit consent is asked only for processing that rests on
+   * it - asking it otherwise misleads the person. None of ours does.
+   */
+  it('asks no one to accept the notice, and says no consent is being asked', () => {
+    const notice = read('kvkk-aydinlatma');
+    expect(notice).not.toMatch(/kabul ediyorum|onaylıyorum/i);
+    expect(notice).toContain('Açık rıza istemiyoruz');
+    expect(notice).toContain('okudum, bilgilendirildim');
   });
 
   it('keeps the anchors other pages link to', () => {

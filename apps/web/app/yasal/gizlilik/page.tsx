@@ -63,14 +63,16 @@ export default function PrivacyPage() {
             <>
               <p>
                 <strong>Hesap:</strong> giriş adınız, şifrenizin ve kurtarma kodunuzun geri çevrilemez özeti,
-                rolünüz ve paketiniz. Bildirim almak isterseniz, yalnızca sizin yazdığınız bir bildirim adresi.
+                rolünüz ve paketiniz. Bildirim almak isterseniz, yalnızca sizin yazdığınız bir bildirim adresi;
+                şifrenizi unutursanız 15 dakika geçerli sıfırlama kodu da yalnızca o adrese gider ve kodun
+                kendisi değil, geri çevrilemez özeti tutulur.
               </p>
               <p>
                 <strong>Kullanım:</strong> hangi taslağı kimin ne zaman düzenleyip onayladığı — hukuki bir onayın
                 kaydı olduğu için tutulur. IP adresinizi kendi kayıtlarımıza yazmayız.
               </p>
               <p>
-                <strong>Gönderim (Büro paketi):</strong> bağladığınız posta kutusunun adresi ve SMTP bilgileri.
+                <strong>Gönderim (müvekkile yazıyorsanız):</strong> bağladığınız posta kutusunun adresi ve SMTP bilgileri.
                 Şifre veritabanında ayrıca, alan düzeyinde şifrelenir.
               </p>
               <p>
@@ -85,7 +87,7 @@ export default function PrivacyPage() {
           title: 'Müvekkillerinizin verisi',
           content: (
             <p>
-              Büro paketinde müvekkillerinizi kaydederseniz, onların verisi üzerinde veri sorumlusu siz olursunuz;
+              Müvekkillerinizi kaydederseniz — her pakette mümkündür — onların verisi üzerinde veri sorumlusu siz olursunuz;
               biz yalnızca sizin talimatınızla işleriz. Müvekkilden e-posta, segment, profil etiketleri (konu, sektör,
               lisans, dil — hepsi sabit listelerden) ve onay kaydı dışında bir alan tutulmaz; ad tutulmaz.
               Abonelikten çıkan müvekkilin kişisel verisi silinir. Bu ilişkiyi{' '}

@@ -213,8 +213,8 @@ export interface SendableDelivery extends Record<string, unknown> {
  * Load a delivery for sending, with every gate re-checked.
  *
  * Not one of these checks is redundant with the bundler. Hours can pass between
- * bundling and sending, and in that time a client can opt out, a firm can drop
- * to Solo, and an account can reach its daily ceiling. Consent is a current
+ * bundling and sending, and in that time a client can opt out, a firm's
+ * subscription can lapse, and an account can reach its daily ceiling. Consent is a current
  * fact; treating it as something established earlier is how a system sends mail
  * to somebody who has already asked it to stop.
  */

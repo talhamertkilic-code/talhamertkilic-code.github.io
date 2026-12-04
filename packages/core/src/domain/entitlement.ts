@@ -17,10 +17,8 @@ export const entitlementKeySchema = z.enum([
    * run, and nothing can be queued for sending; on, all three open together.
    *
    * One key rather than three, because a gate split across several switches ends
-   * up half-open and nobody notices which half. It is also where the line
-   * genuinely falls: everything Solo does is the firm reading its own mail, and
-   * everything this unlocks makes the firm a data controller over somebody
-   * else's personal data.
+   * up half-open and nobody notices which half. Every package has it since
+   * 2026-10-05; what still turns it off is a subscription that is not live.
    */
   'client_delivery.enabled',
 
@@ -45,11 +43,10 @@ export type EntitlementValue = z.infer<typeof entitlementValueSchema>;
 /**
  * The packages. Prices are still open; what each one *is* is not.
  *
- * Solo carries the whole product except sending to a firm's own clients: every
- * source, all eight styles, the source text, provenance, editing, approval and
- * the archive. A lawyer who only wants to know what changed this morning needs
- * nothing else, and the line is drawn where the legal obligation starts rather
- * than where the value does.
+ * Solo carries the whole product - every source, all eight styles, the source
+ * text, provenance, editing, approval, the archive - and, since 2026-10-05,
+ * sending to up to fifty clients. Büro is the team (six seats) and two hundred
+ * clients; Partner is quoted. The figures live in `plan_entitlements`.
  */
 export const PLAN_KEYS = ['solo', 'buro', 'partner'] as const;
 export type PlanKey = (typeof PLAN_KEYS)[number];

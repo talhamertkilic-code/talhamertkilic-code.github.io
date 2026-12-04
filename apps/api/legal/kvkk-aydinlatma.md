@@ -1,6 +1,6 @@
 # KVKK Aydınlatma Metni
 
-Sürüm: 2026-09-28
+Sürüm: 2026-10-05
 
 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK") 10. maddesi ve
 Aydınlatma Yükümlülüğünün Yerine Getirilmesinde Uyulacak Usul ve Esaslar
@@ -35,11 +35,11 @@ ile kurulur. Müvekkillerin aydınlatılması büroya aittir; bunun için bir
 
 | Kategori | Veriler | Amaç | Hukuki sebep |
 |---|---|---|---|
-| Kimlik | Giriş adınız; şifrenizin ve kurtarma kodunuzun geri çevrilemez özeti | Hesabınıza girmeniz; büro içinde işlemi kimin yaptığının gösterilmesi | m.5/2-c sözleşmenin kurulması ve ifası |
-| İletişim (isteğe bağlı) | Yalnızca siz yazdıysanız: bildirim adresiniz | İncelemenizi bekleyen taslak, uyum takvimi ve takip ettiğiniz mevzuata ilişkin hizmet bildirimlerinin gönderilmesi | m.5/2-c; adresi istediğiniz an panelden silebilirsiniz |
+| Kimlik | Giriş adınız; şifrenizin, kurtarma kodunuzun ve istediyseniz e-postayla gönderilen şifre sıfırlama kodunun geri çevrilemez özeti | Hesabınıza girmeniz; büro içinde işlemi kimin yaptığının gösterilmesi | m.5/2-c sözleşmenin kurulması ve ifası |
+| İletişim (isteğe bağlı) | Yalnızca siz yazdıysanız: bildirim adresiniz | İncelemenizi bekleyen taslak, uyum takvimi ve takip ettiğiniz mevzuata ilişkin hizmet bildirimlerinin gönderilmesi; şifrenizi unuttuğunuzda istediğiniz sıfırlama kodunun gönderilmesi (adres giriş için kullanılmaz) | m.5/2-c; adresi istediğiniz an panelden silebilirsiniz |
 | Müşteri işlem | Rolünüz, paket ve deneme durumu, taslak düzenleme ve onay işlemleri, bildirim tercihleri, kabul ettiğiniz hukuki metinlerin sürümü ve özeti | Hizmetin sunulması; bir onayın ve bir hukuki metnin kim tarafından, ne zaman verildiğinin ispatı | m.5/2-c; m.5/2-e bir hakkın tesisi, kullanılması veya korunması |
 | İşlem güvenliği | Oturum kayıtları (oturum jetonunun özeti, açılış ve bitiş zamanı) ve denetim kaydı (hangi işlemi ne zaman yaptığınız) | Hesap ve veri güvenliği, kötüye kullanımın önlenmesi, hesap verebilirlik | m.5/2-ç hukuki yükümlülük (KVKK m.12); m.5/2-f meşru menfaat |
-| Gönderim hesabı (Büro paketi) | Bağladığınız posta kutusunun adresi, SMTP sunucusu, portu, kullanıcı adı ve şifresi (şifre alan düzeyinde ayrıca şifrelenir); sertifika doğrulamasından vazgeçtiyseniz bu tercih; isteğe bağlı yanıt adresi | Onayladığınız iletilerin büronuzun kendi adresinden gönderilmesi | m.5/2-c |
+| Gönderim hesabı (müvekkile gönderim yapıyorsanız) | Bağladığınız posta kutusunun adresi, SMTP sunucusu, portu, kullanıcı adı ve şifresi (şifre alan düzeyinde ayrıca şifrelenir); sertifika doğrulamasından vazgeçtiyseniz bu tercih; isteğe bağlı yanıt adresi | Onayladığınız iletilerin büronuzun kendi adresinden gönderilmesi | m.5/2-c |
 | Deneme kaydı | Giriş adınızdan türetilmiş, geri döndürülemez tuzlanmış özet (giriş adının kendisi değil) | Ücretsiz denemenin aynı kimlikle bir kez kullanılması | m.5/2-f meşru menfaat |
 | Davet | Davet edilen meslektaşın e-posta adresi ve rolü | Ekip üyeliğinin kurulması | m.5/2-c; m.5/2-f |
 | Talep ve yazışma | Bize yazdığınız e-posta adresi ve yazdıklarınız; Partner görüşme talebinde açıklamanız ve tahmini kullanıcı sayısı | Talebin cevaplanması, teklif görüşmesi | m.5/2-c (sözleşmenin kurulması); m.5/2-f |
@@ -55,6 +55,14 @@ süre bellekte tutarız. Ücretli abonelikte ödeme ve fatura işlemleri ödeme
 kuruluşunun kendi sayfasında yürür ve bu bilgiler bize ulaşmaz. Özel nitelikli
 kişisel veri (sağlık, ceza mahkûmiyeti, din, sendika üyeliği vb.) işlemeyiz.
 Size pazarlama e-postası göndermeyiz.
+
+**Açık rıza istemiyoruz.** Yukarıdaki işlemelerin her biri KVKK m.5/2'de sayılan
+ve açık rıza dışındaki bir hukuki sebebe dayanır; bu yüzden sizden açık rıza
+almayız. Kanunda başka bir sebep varken açık rıza istemek, ilgili kişiyi
+yanıltacağından Kişisel Verileri Koruma Kurulu tarafından hukuka aykırı
+sayılmaktadır. İleride yalnızca açık rızaya dayanabilecek bir işleme
+başlarsak, bunu bu metinden ayrı, ayrı başlıklı bir açık rıza metniyle ve
+hizmeti buna bağlamadan sorarız.
 
 ## 4. Yapay zekâ ve kişisel veri {#yapay-zeka}
 
@@ -86,8 +94,9 @@ gerektiği ölçüde (m.8/2-a, m.5/2-e).
 - veritabanı barındırma için Supabase Inc. (verilerin tutulduğu bölge: Avrupa
   Birliği, Frankfurt) — hesap, işlem güvenliği, gönderim hesabı, davet ve deneme
   kayıtları;
-- bildirim adresi verdiyseniz, size gönderdiğimiz hizmet bildirimleri için
-  Google LLC (Google Workspace) — bildirim adresiniz ve bildirimin içeriği;
+- bildirim adresi verdiyseniz, size gönderdiğimiz hizmet bildirimleri ve
+  istediğiniz şifre sıfırlama kodları için Google LLC (Google Workspace) —
+  bildirim adresiniz ve iletinin içeriği;
 - bize e-postayla yazdıysanız, yazışmanın ulaştığı posta hizmeti olarak
   Google LLC.
 
@@ -108,6 +117,7 @@ denetim kaydına yazılır.
 
 | Veri | Süre |
 |---|---|
+| Şifre sıfırlama kodu özeti | Kullanıldığında, beşinci yanlış denemede ya da en geç 15 dakika sonra geçersiz olur; yerine yenisi istenene ya da hesap kapatılana kadar geçersiz hâliyle durur |
 | Giriş adı, şifre ve kurtarma kodu özetleri, üyelik ve bildirim tercihleri | Hesabınız açık kaldığı sürece. Hesap kapatıldığında silinir; işlem kayıtlarının bağlı olduğu kullanıcı satırı, sizi tanımlamayan bir etiketle kalır |
 | Oturum kayıtları | Oturumun son geçerlilik ya da iptal tarihinden 30 gün sonra silinir |
 | Denetim kaydı | 3 yıl (KVKK m.12 hesap verebilirlik), sonra silinir |
@@ -158,5 +168,8 @@ bulunabilirsiniz (KVKK m.14).
 
 İşlediğimiz veriler, amaçlar ya da aktarımlar değişirse bu metni güncelleriz;
 sürüm tarihi değişir ve panele girdiğinizde yeni sürüm size gösterilir.
-Kabul ettiğiniz sürümün tarihi ve metnin SHA-256 özeti kayda geçer; hangi
-metnin size gösterildiği sonradan değiştirilemez.
+
+Panelde işaretlediğiniz "okudum, bilgilendirildim" kutusu bir onay ya da açık
+rıza değildir; bu metnin size sunulduğunun ve okuduğunuzun kaydıdır (KVKK m.10).
+Okuduğunuz sürümün tarihi ve metnin SHA-256 özeti kayda geçer; hangi metnin
+size gösterildiği sonradan değiştirilemez.

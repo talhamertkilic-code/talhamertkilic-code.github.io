@@ -81,12 +81,11 @@ export function SignInForm() {
       </SubmitButton>
 
       <p className="text-[12.5px] leading-[1.65] text-text-on-paper-muted">
-        Şifrenizi mi unuttunuz?{' '}
         <Link href="/sifre-kurtarma" className="text-text-on-paper underline underline-offset-4">
-          Kurtarma kodunuzla sıfırlayın
+          Şifremi unuttum
         </Link>
-        . Adresinizi tutmadığımız için size sıfırlama bağlantısı gönderemeyiz; büronuzun sahibi de
-        panelden şifrenizi sıfırlayabilir.
+        {' '}— bildirim adresinize gelen kodla ya da kurtarma kodunuzla sıfırlayabilirsiniz; büronuzun
+        sahibi de panelden şifrenizi sıfırlayabilir.
       </p>
     </form>
   );

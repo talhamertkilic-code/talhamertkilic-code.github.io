@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
+import { ApiError, api, clearSession } from '@/lib/api';
 import { MEMBERS } from '@/lib/panel-data';
 import { usePanel } from './PanelContext';
 
@@ -11,8 +13,12 @@ import { usePanel } from './PanelContext';
  *
  * Notifications live here and not in the firm's settings because they belong
  * to whoever receives them (the API's `/ayarlar/bildirimler` has no role check
- * for the same reason). The three fields are the API's: `siklik`,
- * `gunlukSaat`, `kritikHemen`.
+ * for the same reason). The four fields are the API's: `bildirimAdresi`,
+ * `siklik`, `gunlukSaat`, `kritikHemen` - read on open, written on save.
+ *
+ * Until 2026-10-05 this section was the panel's sample data: "Kaydet" only drew
+ * "Kaydedildi" and nothing reached the API, so no member could give an address.
+ * It matters more now: the address is also where a password reset code goes.
  *
  * There is no product-news opt-in: we send no marketing mail, so there is no
  * consent to collect and keep (removed 2026-09-13).
@@ -23,6 +29,15 @@ import { usePanel } from './PanelContext';
  */
 
 type Cadence = 'immediate' | 'daily' | 'off';
+
+/** What `GET` and `PATCH /ayarlar/bildirimler` answer with. */
+interface NotificationSettingsResponse {
+  siklik: Cadence;
+  gunlukSaat: number;
+  kritikHemen: boolean;
+  /** Absent when the member has no preference row yet. */
+  bildirimAdresi?: string | null;
+}
 
 const CADENCES: { key: Cadence; labelTr: string; noteTr: string }[] = [
   { key: 'daily', labelTr: 'Günlük özet', noteTr: 'Bekleyen her şey tek iletide, seçtiğiniz saatte.' },
@@ -45,6 +60,74 @@ export function AccountScreen() {
    * username, so there is nothing to fall back on and nothing to leak.
    */
   const [notifyEmail, setNotifyEmail] = useState('');
+  /**
+   * Set only from the API's answer. The panel starts in preview and boots into
+   * the real session a moment later, so "ready" must not be a state that the
+   * preview can leave behind: saving before the real values arrived would write
+   * the defaults over the member's own settings.
+   */
+  const [loaded, setLoaded] = useState<'pending' | 'ok' | 'failed'>('pending');
+  const settingsState: 'loading' | 'ready' | 'failed' = panel.preview
+    ? 'ready'
+    : loaded === 'ok'
+      ? 'ready'
+      : loaded === 'failed'
+        ? 'failed'
+        : 'loading';
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  function apply(settings: NotificationSettingsResponse) {
+    setCadence(settings.siklik);
+    setHour(settings.gunlukSaat);
+    setCritical(settings.kritikHemen);
+    setNotifyEmail(settings.bildirimAdresi ?? '');
+  }
+
+  useEffect(() => {
+    // The static preview has no session and no API; its sample values stay.
+    if (panel.preview) return;
+    let cancelled = false;
+    api<NotificationSettingsResponse>('/ayarlar/bildirimler')
+      .then((settings) => {
+        if (cancelled) return;
+        apply(settings);
+        setLoaded('ok');
+      })
+      .catch(() => {
+        if (!cancelled) setLoaded('failed');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [panel.preview]);
+
+  async function saveSettings() {
+    setSaveError(null);
+    if (panel.preview) {
+      setSaved(true);
+      return;
+    }
+    setSaving(true);
+    try {
+      const settings = await api<NotificationSettingsResponse>('/ayarlar/bildirimler', {
+        method: 'PATCH',
+        body: {
+          siklik: cadence,
+          gunlukSaat: hour,
+          kritikHemen: critical,
+          // Empty removes it; the API distinguishes that from leaving it alone.
+          bildirimAdresi: notifyEmail.trim(),
+        },
+      });
+      apply(settings);
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error instanceof ApiError ? error.message : 'Kaydedilemedi. Yeniden deneyin.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // What `app.close_account` will do: the last owner closes the firm, anybody
   // else - an owner beside another owner included (20260922110000) - leaves it.
@@ -88,7 +171,8 @@ export function AccountScreen() {
         <p className="mt-4 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
           Hakkınızda yalnızca bu giriş adını ve şifrenizin özetini tutarız; adınızı, e-posta adresinizi,
           telefonunuzu ya da fatura bilgilerinizi istemeyiz. Bildirim isterseniz aşağıya bir adres
-          yazarsınız — o da yalnızca bildirim göndermek içindir ve dilediğiniz zaman silebilirsiniz.
+          yazarsınız — o da yalnızca bildirim ve şifre sıfırlama kodu göndermek içindir ve dilediğiniz zaman
+          silebilirsiniz.
         </p>
       </section>
 
@@ -99,7 +183,8 @@ export function AccountScreen() {
             <h2 className="display text-[18px] text-text-on-paper">Giriş ve güvenlik</h2>
             <p className="mt-1.5 text-[13.5px] leading-[1.65] text-text-on-paper-muted">
               Giriş adınız ve şifreniz Mevzudar’ın kendi hesabıdır; başka bir sağlayıcıya bağlı değildir.
-              Şifrenizi değiştirdiğinizde bu cihaz dışındaki bütün oturumlarınız kapanır.
+              Şifrenizi değiştirdiğinizde bu cihaz dahil bütün oturumlarınız kapanır; yeni şifrenizle yeniden
+              girersiniz.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -138,8 +223,9 @@ export function AccountScreen() {
         <label className="mt-4 block">
           <span className="block text-[13px] font-medium text-text-on-paper">Bildirim adresi</span>
           <span className="mt-0.5 block text-[12px] leading-[1.55] text-text-on-paper-muted">
-            Bildirimleri nereye gönderelim? Girişte e-posta istemiyoruz, dolayısıyla burası boşsa hiçbir
-            bildirim gönderilmez — bekleyenleri yalnızca panelde görürsünüz. Boşaltırsanız adres silinir.
+            Bildirimleri ve şifrenizi unutursanız sıfırlama kodunu nereye gönderelim? Girişte e-posta
+            istemiyoruz; burası boşsa bildirim gönderilmez ve şifrenizi yalnızca kurtarma kodunuzla
+            sıfırlayabilirsiniz. Boşaltırsanız adres silinir.
           </span>
           <input
             type="email"
@@ -231,12 +317,28 @@ export function AccountScreen() {
         <div className="mt-5 flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setSaved(true)}
-            className="rounded-full bg-ink-900 px-5 py-2.5 text-[13.5px] font-semibold text-text-on-ink transition-transform hover:-translate-y-0.5"
+            onClick={() => void saveSettings()}
+            disabled={saving || settingsState !== 'ready'}
+            className="rounded-full bg-ink-900 px-5 py-2.5 text-[13.5px] font-semibold text-text-on-ink transition-transform hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
           >
-            Kaydet
+            {saving ? 'Kaydediliyor…' : 'Kaydet'}
           </button>
-          {saved && (
+          {settingsState === 'loading' && (
+            <span role="status" className="text-[13px] text-text-on-paper-muted">
+              Tercihleriniz yükleniyor…
+            </span>
+          )}
+          {settingsState === 'failed' && (
+            <span role="alert" className="text-[13px] text-seal-600">
+              Tercihleriniz yüklenemedi. Sayfayı yenileyip tekrar deneyin.
+            </span>
+          )}
+          {saveError && (
+            <span role="alert" className="text-[13px] text-seal-600">
+              {saveError}
+            </span>
+          )}
+          {saved && !saveError && (
             <span role="status" className="text-[13px] text-verdict-600">
               Kaydedildi
             </span>
@@ -301,7 +403,9 @@ export function AccountScreen() {
         />
       )}
 
-      {changingPassword && <ChangePasswordDialog onClose={() => setChangingPassword(false)} />}
+      {changingPassword && (
+        <ChangePasswordDialog preview={panel.preview} onClose={() => setChangingPassword(false)} />
+      )}
 
       {closing && <CloseAccountDialog closesFirm={closesFirm} others={others} onClose={() => setClosing(false)} />}
     </div>
@@ -321,11 +425,47 @@ export function AccountScreen() {
  * link. The owner can reissue a member's password; the owner's own way back is
  * the code they were shown once at registration.
  */
-function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
+/**
+ * `POST /sifre`. Until 2026-10-05 this dialog was sample data in every session:
+ * "Değiştir" drew "Önizleme: şifre değişmedi" and nothing reached the API. Now
+ * only the static preview keeps that answer. A change ends every session - this
+ * one too (`20261005130000`) - so success leaves for the sign-in screen.
+ */
+function ChangePasswordDialog({ preview, onClose }: { preview: boolean; onClose: () => void }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ field: string | null; message: string } | null>(null);
+  const router = useRouter();
+
+  async function change() {
+    setProblem(null);
+    if (preview) {
+      setDone(true);
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/sifre', { method: 'POST', body: { mevcutSifre: current, yeniSifre: next } });
+      // Every refresh token was revoked with the change and this access token is
+      // now refused too; keeping either would only produce a confusing 401.
+      clearSession();
+      router.replace('/giris?durum=sifre-degisti');
+    } catch (error) {
+      const failure = error instanceof ApiError ? error : null;
+      const field = failure?.body['alan'];
+      setProblem({
+        field: typeof field === 'string' ? field : null,
+        message:
+          failure?.status === 429
+            ? 'Çok fazla deneme yapıldı. Lütfen bir süre sonra yeniden deneyin.'
+            : (failure?.message ?? 'Şifre değiştirilemedi. Yeniden deneyin.'),
+      });
+      setBusy(false);
+    }
+  }
 
   // The server is the authority (`passwordProblem` in @mr/core); this is only
   // enough to stop the obvious mistakes before a round trip.
@@ -353,8 +493,8 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
             <DialogButton variant="quiet" onClick={onClose}>
               Vazgeç
             </DialogButton>
-            <DialogButton disabled={!ready} onClick={() => setDone(true)}>
-              Değiştir
+            <DialogButton disabled={!ready || busy} onClick={() => void change()}>
+              {busy ? 'Değiştiriliyor…' : 'Değiştir'}
             </DialogButton>
           </>
         )
@@ -367,13 +507,16 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
             value={current}
             autoComplete="current-password"
             onChange={setCurrent}
+            problem={problem?.field === 'mevcutSifre' ? problem.message : undefined}
           />
           <PasswordField
             label="Yeni şifre"
             value={next}
             autoComplete="new-password"
             onChange={setNext}
-            problem={tooShort ? 'En az 10 karakter.' : undefined}
+            problem={
+              tooShort ? 'En az 10 karakter.' : problem?.field === 'yeniSifre' ? problem.message : undefined
+            }
           />
           <PasswordField
             label="Yeni şifre (tekrar)"
@@ -382,6 +525,11 @@ function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
             onChange={setAgain}
             problem={mismatch ? 'İki şifre aynı değil.' : undefined}
           />
+          {problem && problem.field === null && (
+            <p role="alert" className="text-[12.5px] text-seal-600">
+              {problem.message}
+            </p>
+          )}
         </div>
       )}
     </Dialog>

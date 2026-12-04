@@ -501,40 +501,51 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
    * minus sending to the firm's own clients - and app.org_has_entitlement is its
    * only authority, so it has to be the thing that actually refuses.
    */
-  it('keeps a Solo firm from holding a client list at all', async () => {
+  /**
+   * Until 2026-10-05 this was "keeps a Solo firm from holding a client list".
+   * Every package sends now (20261005150000); the firm the gate still stops is
+   * one whose subscription is not live, and the property is the same: no
+   * client list without the entitlement, refused by the policy itself.
+   */
+  it('keeps a firm without client delivery from holding a client list at all', async () => {
     await inRolledBackTx(async (tx) => {
-      const solo = await firm(tx, 'probe-solo', 'solo');
+      const lapsed = await firm(tx, 'probe-lapsed', 'buro');
+      const owner = await member(tx, lapsed, 'owner');
+      await tx`update subscriptions set status = 'expired' where org_id = ${lapsed}::uuid`;
 
       const [gate] = await tx`
-        select app.org_has_entitlement(${solo}::uuid, 'client_delivery.enabled') as ok
+        select app.org_has_entitlement(${lapsed}::uuid, 'client_delivery.enabled') as ok
       `;
       expect(gate?.['ok']).toBe(false);
 
       // As the application role, because this gate is a policy rather than a
       // trigger. The distinction is the design: the worker's owner connection
       // is outside it, which is why CLAUDE.md requires the worker to carry an
-      // explicit org_id condition as well as a tenant context.
-      await asApp(tx, solo);
-      const message = await rejects(tx, (sp) => recipient(sp, solo, 'client@probe.test'));
-      expect(message.length).toBeGreaterThan(0);
+      // explicit org_id condition as well as a tenant context. The caller is
+      // the firm's owner, so the refusal is the package's and nothing else's.
+      await asApp(tx, lapsed, owner);
+      const message = await rejects(tx, (sp) => recipient(sp, lapsed, 'client@probe.test'));
+      expect(message).toMatch(/row-level security|müvekkil sınırına ulaşıldı \(0/);
     });
   });
 
-  it('lets a Büro firm hold one', async () => {
-    await inRolledBackTx(async (tx) => {
-      const buro = await firm(tx, 'probe-buro', 'buro');
+  it('lets every package hold one - Solo included since 2026-10-05', async () => {
+    for (const planKey of ['solo', 'buro'] as const) {
+      await inRolledBackTx(async (tx) => {
+        const org = await firm(tx, `probe-${planKey}`, planKey);
 
-      const [gate] = await tx`
-        select app.org_has_entitlement(${buro}::uuid, 'client_delivery.enabled') as ok
-      `;
-      expect(gate?.['ok']).toBe(true);
+        const [gate] = await tx`
+          select app.org_has_entitlement(${org}::uuid, 'client_delivery.enabled') as ok
+        `;
+        expect(gate?.['ok']).toBe(true);
 
-      // Adding a client is a lawyer's decision, and the database now asks who is
-      // making it.
-      const lawyer = await member(tx, buro, 'lawyer');
-      await asApp(tx, buro, lawyer);
-      await expect(recipient(tx, buro, 'client@probe.test')).resolves.toBeTruthy();
-    });
+        // Adding a client is a lawyer's decision, and the database now asks who
+        // is making it. Solo's one seat is its owner.
+        const lawyer = await member(tx, org, planKey === 'solo' ? 'owner' : 'lawyer');
+        await asApp(tx, org, lawyer);
+        await expect(recipient(tx, org, 'client@probe.test')).resolves.toBeTruthy();
+      });
+    }
   });
 
   /**

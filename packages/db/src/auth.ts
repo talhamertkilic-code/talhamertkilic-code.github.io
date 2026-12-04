@@ -36,6 +36,8 @@ export interface ResolvedMembership {
   subscriptionLive: boolean;
   /** Texts this person has not accepted the current version of. Empty is the happy path. */
   pendingLegal: LegalDocument[];
+  /** When the password last changed; an access token issued before it is refused. */
+  passwordUpdatedAt: Date;
 }
 
 /**
@@ -59,6 +61,7 @@ export async function resolveMembership(
     period_end: string | null;
     subscription_live: boolean;
     pending_legal: string[] | null;
+    password_updated_at: string;
   }>(sql`select * from app.resolve_membership(${userId}::uuid)`);
 
   const row = rows[0];
@@ -73,8 +76,21 @@ export async function resolveMembership(
         periodEnd: row.period_end ? new Date(row.period_end) : null,
         subscriptionLive: row.subscription_live,
         pendingLegal: (row.pending_legal ?? []) as LegalDocument[],
+        passwordUpdatedAt: new Date(row.password_updated_at),
       }
     : null;
+}
+
+/**
+ * When this user's password last changed, for the two endpoints that verify a
+ * token without `resolveMembership` (`20261005140000`). Null: no such user.
+ */
+export async function passwordChangedAt(db: Database, userId: string): Promise<Date | null> {
+  const rows = await db.execute<{ changed_at: string | null }>(sql`
+    select app.password_changed_at(${userId}::uuid) as changed_at
+  `);
+  const value = rows[0]?.changed_at;
+  return value ? new Date(value) : null;
 }
 
 export interface SignInCandidate {
@@ -184,7 +200,7 @@ export async function setPassword(
     userId: string;
     passwordHash: string;
     recoveryCodeHash?: string | undefined;
-    reason: 'password_changed' | 'recovery_used';
+    reason: 'password_changed' | 'recovery_used' | 'reset_code_used';
   },
 ): Promise<void> {
   await db.execute(sql`
@@ -243,6 +259,67 @@ export async function spendRecoveryCode(
 ): Promise<boolean> {
   const rows = await db.execute<{ spent: boolean }>(sql`
     select app.spend_recovery_code(${input.userId}::uuid, ${input.expectedHash}) as spent
+  `);
+  return rows[0]?.spent === true;
+}
+
+/**
+ * Ask for a reset code by mail (`20261005100000`).
+ *
+ * `true` means a job was enqueued; `false` covers an unknown name, a member with
+ * no notification address and a request inside the per-account limits. The
+ * caller logs the difference and must never show it.
+ */
+export async function requestPasswordReset(db: Database, username: string): Promise<boolean> {
+  const rows = await db.execute<{ queued: boolean }>(sql`
+    select app.request_password_reset(${username}) as queued
+  `);
+  return rows[0]?.queued === true;
+}
+
+/**
+ * The worker's half: store the hash of the code it generated, and learn where to
+ * mail it. Null means send nothing - the request went stale or the address went.
+ */
+export async function issuePasswordResetCode(
+  db: Database,
+  input: { userId: string; codeHash: string },
+): Promise<string | null> {
+  const rows = await db.execute<{ address: string | null }>(sql`
+    select app.issue_password_reset_code(${input.userId}::uuid, ${input.codeHash}) as address
+  `);
+  return rows[0]?.address ?? null;
+}
+
+/** A live emailed code for this name, or null. Reads only, like `recoveryCodeFor`. */
+export async function passwordResetCodeFor(
+  db: Database,
+  username: string,
+): Promise<{ userId: string; codeHash: string } | null> {
+  const rows = await db.execute<{ user_id: string; code_hash: string }>(sql`
+    select * from app.password_reset_code_for(${username})
+  `);
+  const row = rows[0];
+  return row ? { userId: row.user_id, codeHash: row.code_hash } : null;
+}
+
+/** A wrong guess against the code that was read; the fifth ends the code. */
+export async function recordPasswordResetCodeFailure(
+  db: Database,
+  input: { userId: string; expectedHash: string },
+): Promise<void> {
+  await db.execute(sql`
+    select app.password_reset_code_failed(${input.userId}::uuid, ${input.expectedHash})
+  `);
+}
+
+/** Spend a verified emailed code. `false`: spent, expired or ended meanwhile. */
+export async function spendPasswordResetCode(
+  db: Database,
+  input: { userId: string; expectedHash: string },
+): Promise<boolean> {
+  const rows = await db.execute<{ spent: boolean }>(sql`
+    select app.spend_password_reset_code(${input.userId}::uuid, ${input.expectedHash}) as spent
   `);
   return rows[0]?.spent === true;
 }

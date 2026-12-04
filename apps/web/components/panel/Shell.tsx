@@ -24,7 +24,7 @@ import { useInbox } from './InboxContext';
  *
  * A rail item the package does not open is still shown, with the package that
  * opens it, and clicking it explains rather than navigates. Hiding it would
- * leave a Solo firm not knowing the feature exists; a dead link would leave it
+ * leave a firm not knowing the feature exists; a dead link would leave it
  * thinking the product is broken.
  */
 
@@ -262,7 +262,7 @@ function TrialBar({ daysLeft, planName }: { daysLeft: number; planName: string }
  * The package switch, shown only while the panel runs on example data.
  *
  * It exists so the three packages can be looked at as a firm would see them -
- * what Solo locks, what Büro opens - and it goes the day the panel reads the
+ * what Solo locks (the team), what Büro opens - and it goes the day the panel reads the
  * package from `GET /ben`.
  */
 function PreviewSwitch({ value, onChange }: { value: PlanKey; onChange: (key: PlanKey) => void }) {

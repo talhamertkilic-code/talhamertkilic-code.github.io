@@ -140,6 +140,21 @@ export const RATE_LIMITS = {
   recovery: { limit: 5, windowMs: 3_600_000 },
 
   /**
+   * Asking for a reset code by mail. Every accepted request writes to somebody's
+   * inbox, so this is per address on top of the database's own per-account cap
+   * (one a minute, five a day): together they keep the endpoint from being a way
+   * to flood a lawyer's mailbox from many names or many addresses.
+   */
+  passwordResetRequest: { limit: 5, windowMs: 3_600_000 },
+
+  /**
+   * Typing the mailed code back. Eight digits with five guesses per code is
+   * already the real limit; this one keeps a single address from spraying
+   * guesses across many accounts.
+   */
+  passwordResetCode: { limit: 10, windowMs: 3_600_000 },
+
+  /**
    * Testing or saving a sending mailbox.
    *
    * These two are the only endpoints that make this server open a connection to
@@ -154,6 +169,14 @@ export const RATE_LIMITS = {
    * for enumeration.
    */
   mailboxProbe: { limit: 12, windowMs: 3_600_000 },
+
+  /**
+   * Which provider an address lives at: one MX and at most two A lookups,
+   * through our resolver, never a socket to anything the caller chose. Looser
+   * than the probe because it is typed-as-you-go in the panel, but still bounded:
+   * an unlimited one would be a free DNS oracle.
+   */
+  mailboxDetect: { limit: 30, windowMs: 3_600_000 },
 
   /**
    * An access export is the most expensive query in the system and produces the

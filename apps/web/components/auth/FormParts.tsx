@@ -21,6 +21,7 @@ export function Field({
   required,
   hint,
   error,
+  inputMode,
 }: {
   label: string;
   name: string;
@@ -31,6 +32,8 @@ export function Field({
   required?: boolean;
   hint?: ReactNode;
   error?: string | null;
+  /** `numeric` for a mailed code, so a phone shows the number pad. */
+  inputMode?: 'text' | 'numeric';
 }) {
   const hintId = hint ? `${name}-hint` : undefined;
   const errorId = error ? `${name}-error` : undefined;
@@ -47,6 +50,7 @@ export function Field({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         {...(autoComplete ? { autoComplete } : {})}
+        {...(inputMode ? { inputMode } : {})}
         required={required}
         aria-describedby={[hintId, errorId].filter(Boolean).join(' ') || undefined}
         aria-invalid={error ? true : undefined}

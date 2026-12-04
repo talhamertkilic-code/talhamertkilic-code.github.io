@@ -28,7 +28,7 @@ const PROCESSORS: Provider[] = [
     name: 'Supabase Inc.',
     role: 'Veritabanı barındırma',
     region: 'Avrupa Birliği (Frankfurt, Almanya)',
-    data: 'Giriş adları, şifre ve kurtarma kodlarının geri çevrilemez özetleri, oturum ve denetim kayıtları, bildirim adresleri; Büro paketinde müvekkil e-posta adresleri, segmentleri, profil etiketleri (konu, sektör, lisans, dil), onay ve gönderim kayıtları ile posta kutusu bağlantı bilgileri (şifre alan düzeyinde ayrıca şifreli).',
+    data: 'Giriş adları, şifre ve kurtarma kodlarının geri çevrilemez özetleri, oturum ve denetim kayıtları, bildirim adresleri; müvekkil kaydeden bürolar için müvekkil e-posta adresleri, segmentleri, profil etiketleri (konu, sektör, lisans, dil), onay ve gönderim kayıtları ile posta kutusu bağlantı bilgileri (şifre alan düzeyinde ayrıca şifreli).',
   },
   {
     name: 'Google LLC',
@@ -133,7 +133,7 @@ export default function SubprocessorsPage() {
           title: 'Büronuzun kendi e-posta sağlayıcısı',
           content: (
             <p>
-              Büro paketinde müvekkil iletileri büronun kendi posta kutusundan, büronun panelde tanımladığı SMTP
+              Müvekkil iletileri büronun kendi posta kutusundan, büronun panelde tanımladığı SMTP
               sunucusu üzerinden çıkar (Google Workspace, Microsoft 365, Yandex, büronun kendi hostingi ya da başka
               bir sağlayıcı). Bu sağlayıcıyı büro seçer ve onunla sözleşmeyi büro yapar; Mevzudar’ın alt veri
               işleyeni değildir ve ileti Mevzudar’ın sunucularına uğramaz. Müvekkil aydınlatma metninde bu
@@ -166,7 +166,7 @@ export default function SubprocessorsPage() {
               sözleşmeler akdedilerek ve imzadan itibaren beş iş günü içinde Kurula bildirilerek yapılır. Alt
               işleyenlere <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>’ndekinden az
               olmayan gizlilik ve güvenlik yükümlülükleri yükleriz. Listeye kişisel veri işleyen yeni bir sağlayıcı
-              eklenmeden en az 30 gün önce Büro paketindeki müşterilerimize panelde bildiririz.
+              eklenmeden en az 30 gün önce müvekkil kaydeden müşterilerimize panelde bildiririz.
             </p>
           ),
         },

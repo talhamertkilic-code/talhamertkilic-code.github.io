@@ -8,7 +8,7 @@ import { withTenant, type Database } from './client.js';
  *
  * We do not send the invitation. Our own outbound mail is off deliberately - the
  * relay would have put personal data outside Turkey - so this issues a link and
- * the owner passes it on themselves. That works on Solo, where no mailbox is
+ * the owner passes it on themselves. That works for a firm with no mailbox
  * connected at all, and a colleague's address never leaves our systems.
  *
  * Which makes the link a credential, and it is treated as one: 256 bits of

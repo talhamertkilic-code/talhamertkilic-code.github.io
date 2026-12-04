@@ -41,7 +41,7 @@ const CLIENT = '55555555-5555-4555-8555-555555555555';
 
 const auth: AuthProvider = {
   name: 'test',
-  verify: async () => ({ subject: '22222222-2222-4222-8222-222222222222', username: 'avukat', expiresAt: new Date(Date.now() + 3_600_000) }),
+  verify: async () => ({ subject: '22222222-2222-4222-8222-222222222222', username: 'avukat', expiresAt: new Date(Date.now() + 3_600_000), issuedAt: new Date() }),
 };
 const deps = { db: {} as Database, auth, log: () => {} };
 const bearer = 'Bearer t';
@@ -53,7 +53,7 @@ beforeEach(async () => {
     orgId: '11111111-1111-4111-8111-111111111111',
     userId: '33333333-3333-4333-8333-333333333333',
     email: 'avukat@buro.example',
-    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], });
+    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0), });
 });
 
 async function status(response: Promise<{ status: number; body: string }>) {

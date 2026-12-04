@@ -5,7 +5,7 @@ import { getMe, type OnboardingDeps } from './onboarding-routes.js';
 
 vi.mock('@mr/db', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, currentContext: vi.fn() };
+  return { ...actual, currentContext: vi.fn(), passwordChangedAt: vi.fn(async () => new Date(0)) };
 });
 
 type Mock = ReturnType<typeof vi.fn>;
@@ -49,7 +49,7 @@ const context = {
   currentPeriodEnd: new Date('2026-10-02T00:00:00Z'),
   clientDeliveryEnabled: false,
   dpaAcceptedAt: null,
-  pendingLegal: [],
+  pendingLegal: [], passwordUpdatedAt: new Date(0),
   activeSourceCount: 2,
   availableSourceCount: 2,
 };

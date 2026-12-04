@@ -113,11 +113,11 @@ const patchClientSchema = z.object({
 /**
  * The firm's client list.
  *
- * Reachable only on the Büro package, and enforced in three places rather than
- * here: a restrictive policy on `recipients`, an explicit org predicate in every
- * query, and the entitlement function both of those call. A Solo firm reaching
- * these endpoints gets an empty list and a refused write, which is the product
- * working rather than an error.
+ * Reachable on every package since 2026-10-05, up to its client ceiling, and
+ * enforced in three places rather than here: a restrictive policy on
+ * `recipients`, an explicit org predicate in every query, and the entitlement
+ * function both of those call. A firm without the entitlement - one whose
+ * subscription lapsed - gets an empty list and a refused write.
  *
  * Adding somebody to a mailing list is a decision with a legal consequence under
  * ETK, so it carries the same role bar as approving a draft: an assistant may
@@ -405,13 +405,13 @@ export async function deleteClient(
  * So the code is what is matched now, not the wording. A SQLSTATE is a contract;
  * a message is a sentence somebody may improve.
  */
-interface DatabaseRefusal {
+export interface DatabaseRefusal {
   code: string;
   message: string;
 }
 
 /** The first PostgreSQL error in the cause chain, with its code. */
-function databaseError(error: unknown): DatabaseRefusal | null {
+export function databaseError(error: unknown): DatabaseRefusal | null {
   let current: unknown = error;
   for (let depth = 0; current instanceof Error && depth < 5; depth += 1) {
     const code = (current as { code?: unknown }).code;
@@ -434,7 +434,8 @@ const GENERIC_POLICY_REFUSAL = /new row violates row-level security|row-level se
 const REFUSAL_STATUS: Record<string, number> = {
   // restrict_violation: the package's client limit.
   '23001': 403,
-  // insufficient_privilege: the DPA gate, and the restrictive policy on Solo.
+  // insufficient_privilege: the DPA gate, and the restrictive policy on a firm
+  // without client delivery - since 2026-10-05 only one whose subscription lapsed.
   '42501': 403,
   // check_violation: a value the schema's own lists refuse.
   '23514': 400,
@@ -450,8 +451,8 @@ function packageRefusal(error: unknown): HttpResponse | null {
   if (GENERIC_POLICY_REFUSAL.test(refusal.message)) {
     return json(403, {
       error:
-        'Müvekkil listesi Büro ve üstü paketlere dahildir. Solo pakette mevzuat ' +
-        'takibi, özetler ve onay akışının tamamı çalışır; müvekkile gönderim bulunmaz.',
+        'Müvekkile gönderim şu an açık değil: aboneliğiniz ya da deneme süreniz sona ermiş olabilir. ' +
+        'Paketinizi yenilediğinizde müvekkil listeniz olduğu gibi geri gelir.',
     });
   }
 

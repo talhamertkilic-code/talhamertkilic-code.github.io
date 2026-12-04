@@ -52,7 +52,7 @@ export interface ApproveDraftInput {
 export interface ApprovalResult {
   draftId: string;
   approvedRecipientCount: number;
-  /** Rows written to `delivery_items`. Zero on Solo, which is not a failure. */
+  /** Rows written to `delivery_items`. Zero without client delivery, which is not a failure. */
   queuedItems: number;
   clientDeliveryEnabled: boolean;
   /** A critical document skips the digest and goes out immediately. */

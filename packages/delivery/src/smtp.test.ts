@@ -4,6 +4,7 @@ import { readSinkMessage, startSmtpSink, type SmtpSink } from './smtp-sink.js';
 import {
   createSmtpSender,
   createSmtpTransport,
+  classifySmtpFailure,
   describeSmtpFailure,
   smtpSettingsWarnings,
 } from './smtp.js';
@@ -165,5 +166,21 @@ describe('a failure, in the terms of the setting to fix', () => {
 
   it('points a TLS mismatch at the scheme', () => {
     expect(describeSmtpFailure(new Error('ssl3_get_record:wrong version number'))).toMatch(/smtps:\/\//);
+  });
+});
+
+describe('a failure, as a cause the panel can word for a lawyer', () => {
+  it('names each cause once', () => {
+    expect(classifySmtpFailure(Object.assign(new Error('Invalid login'), { code: 'EAUTH', responseCode: 535 }))).toBe('auth');
+    expect(classifySmtpFailure(Object.assign(new Error('getaddrinfo ENOTFOUND mail.x.tr'), { code: 'EDNS' }))).toBe(
+      'host_not_found',
+    );
+    expect(classifySmtpFailure(Object.assign(new Error('Connection timeout'), { code: 'ETIMEDOUT' }))).toBe('unreachable');
+    expect(classifySmtpFailure(new Error('ssl3_get_record:wrong version number'))).toBe('tls_mismatch');
+    expect(classifySmtpFailure(Object.assign(new Error('self signed certificate'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }))).toBe(
+      'certificate',
+    );
+    expect(classifySmtpFailure(Object.assign(new Error('nope'), { responseCode: 554 }))).toBe('rejected');
+    expect(classifySmtpFailure(new Error('something else'))).toBe('other');
   });
 });

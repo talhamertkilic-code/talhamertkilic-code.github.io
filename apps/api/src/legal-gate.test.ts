@@ -27,6 +27,7 @@ vi.mock('@mr/db', async (importOriginal) => {
   return {
     ...actual,
     resolveMembership: vi.fn(),
+    passwordChangedAt: vi.fn(async () => new Date(0)),
     currentContext: vi.fn(),
     listWatchedLaws: vi.fn(async () => []),
     listClients: vi.fn(async () => ({ clients: [], total: 0 })),
@@ -65,6 +66,7 @@ function member(pendingLegal: string[]) {
     periodEnd: null,
     subscriptionLive: true,
     pendingLegal,
+    passwordUpdatedAt: new Date(0),
   };
 }
 
@@ -153,7 +155,7 @@ describe('what still works while the texts are outstanding', () => {
       subscriptionStatus: 'trialing',
       clientDeliveryEnabled: false,
       dpaAcceptedAt: null,
-      pendingLegal: ['kvkk_aydinlatma'],
+      pendingLegal: ['kvkk_aydinlatma'], passwordUpdatedAt: new Date(0),
       activeSourceCount: 2,
       availableSourceCount: 2,
       seatLimit: 1,

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useState } from 'react';
 import { LEGAL_HREFS, LEGAL_TITLES, LEGAL_VERSION } from '@/lib/panel-data';
 import { usePanel } from './PanelContext';
 import { FirmIdentity } from './FirmIdentity';
@@ -47,76 +48,7 @@ export function SettingsScreen() {
       )}
 
       {/* ------------------------------ mailbox ----------------------------- */}
-      <section className="rounded-card border border-black/8 bg-paper-50 p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="display flex items-center gap-2.5 text-[18px] text-text-on-paper">
-              Gönderim posta kutusu
-              {!delivers && <PlanChip label="Büro" />}
-            </h2>
-            <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-              Müvekkil e-postaları büronuzun kendi adresinden çıkar. Sağlayıcınızın giden posta (SMTP)
-              ayarlarını girersiniz — Gmail, Microsoft 365, Yandex, Zoho ya da{' '}
-              <strong className="font-medium text-text-on-paper">kendi sunucunuz</strong>; hepsi bugün
-              çalışır, beklenen bir sağlayıcı yok. <strong className="font-medium text-text-on-paper">
-              Gelen kutunuz okunamaz:</strong> SMTP yalnızca gönderim protokolüdür, okuma diye bir komutu
-              yoktur.
-            </p>
-          </div>
-          {delivers ? (
-            panel.mailbox ? (
-              <button
-                type="button"
-                onClick={panel.disconnectMailbox}
-                className="shrink-0 rounded-full border border-black/15 px-4 py-2.5 text-[13.5px] text-text-on-paper-muted transition-colors duration-200 hover:border-seal-500/40 hover:text-seal-600"
-              >
-                Bağlantıyı kaldır
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={panel.openMailbox}
-                className="shrink-0 rounded-full border border-black/15 px-4 py-2.5 text-[13.5px] text-text-on-paper transition-colors duration-200 hover:border-black/30 hover:bg-black/[0.03]"
-              >
-                Posta kutusu bağla
-              </button>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => panel.openUpgrade('mailbox')}
-              className="shrink-0 rounded-full border border-dashed border-black/20 px-4 py-2.5 text-[13.5px] text-text-on-paper-muted transition-colors duration-200 hover:border-black/35 hover:text-text-on-paper"
-            >
-              Posta kutusu bağla
-            </button>
-          )}
-        </div>
-
-        {delivers && panel.mailbox && (
-          <div className="mt-5 flex items-center gap-3 rounded-xl border border-verdict-500/25 bg-verdict-500/[0.05] px-4 py-3">
-            <span aria-hidden className="text-verdict-600">✓</span>
-            <p className="text-[13px] leading-[1.6] text-text-on-paper">
-              <span className="cite">{panel.mailbox.email}</span> bağlı ·{' '}
-              <span className="cite">{panel.mailbox.host}</span> ·{' '}
-              {formatDate(panel.mailbox.connectedAt)}
-            </p>
-          </div>
-        )}
-        {delivers && !panel.mailbox && (
-          <div className="mt-5 flex items-center gap-3 rounded-xl border border-brass-400/30 bg-brass-400/[0.07] px-4 py-3">
-            <span aria-hidden className="text-[15px]">⚠</span>
-            <p className="text-[13px] leading-[1.6] text-text-on-paper">
-              Henüz bağlı bir hesap yok. Onayladığınız taslaklar kuyrukta bekler, gönderilmez.
-            </p>
-          </div>
-        )}
-        {!delivers && (
-          <p className="mt-5 rounded-xl bg-black/[0.03] px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper-muted">
-            Solo paketinde müvekkile gönderim yok, dolayısıyla bağlanacak bir posta kutusu da yok.
-            Onayladığınız özetler arşivinizde durur.
-          </p>
-        )}
-      </section>
+      <MailboxCard />
 
       {/* ------------------------------- legal ------------------------------ */}
       <section className="rounded-card border border-black/8 bg-paper-50 p-6">
@@ -137,13 +69,16 @@ export function SettingsScreen() {
                 title={LEGAL_TITLES[document]}
                 note={
                   document === 'kvkk_aydinlatma'
-                    ? 'Kişisel verinizi nasıl işlediğimiz. Panele girerken her kullanıcı kendi adına onaylar.'
+                    ? 'Kişisel verinizi nasıl işlediğimiz. Panele girerken her kullanıcı okuduğunu işaretler; bu bir onay değildir.'
                     : 'Hizmetin kapsamı, deneme ve sorumluluk sınırları. Her kullanıcı kendi adına onaylar.'
                 }
                 state={
                   accepted
-                    ? { label: `Onaylandı · ${formatDate(accepted.acceptedAt)} · ${accepted.version}`, tone: 'ok' }
-                    : { label: 'Onaylanmadı', tone: 'urgent' }
+                    ? {
+                        label: `${document === 'kvkk_aydinlatma' ? 'Okundu' : 'Onaylandı'} · ${formatDate(accepted.acceptedAt)} · ${accepted.version}`,
+                        tone: 'ok',
+                      }
+                    : { label: document === 'kvkk_aydinlatma' ? 'Okunmadı' : 'Onaylanmadı', tone: 'urgent' }
                 }
                 action={
                   <Link
@@ -166,7 +101,7 @@ export function SettingsScreen() {
             }
             state={
               !delivers
-                ? { label: 'Büro paketinde', tone: 'muted' }
+                ? { label: 'Paketinizde kapalı', tone: 'muted' }
                 : panel.dpaAcceptedAt
                   ? { label: `Onaylandı · ${formatDate(panel.dpaAcceptedAt)} · ${LEGAL_VERSION}`, tone: 'ok' }
                   : { label: 'Onaylanmadı', tone: 'urgent' }
@@ -186,7 +121,7 @@ export function SettingsScreen() {
           <Row
             title="Müvekkil aydınlatma metni"
             note="Müvekkillerinize vereceğiniz KVKK aydınlatması için doldurulabilir şablon. Her iletinin altında bağlantı olarak yer alır."
-            state={{ label: delivers ? 'Şablon hazır' : 'Büro paketinde', tone: 'muted' }}
+            state={{ label: delivers ? 'Şablon hazır' : 'Paketinizde kapalı', tone: 'muted' }}
             action={
               <Link href="/yasal/muvekkil-aydinlatma-sablonu" target="_blank" className="text-[12.5px] text-text-on-paper-muted underline underline-offset-4 hover:text-text-on-paper">
                 Şablonu aç
@@ -196,7 +131,7 @@ export function SettingsScreen() {
           <Row
             title="Veri sahibi başvuruları"
             note="Müvekkillerinizden gelen dışa aktarma ve silme talepleri; yasal süre otuz gün."
-            state={delivers ? { label: 'Bekleyen yok', tone: 'muted' } : { label: 'Büro paketinde', tone: 'muted' }}
+            state={delivers ? { label: 'Bekleyen yok', tone: 'muted' } : { label: 'Paketinizde kapalı', tone: 'muted' }}
             action={
               delivers ? null : (
                 <button type="button" onClick={() => panel.openUpgrade('dsr')} className="text-[12.5px] text-text-on-paper-muted underline underline-offset-4 hover:text-text-on-paper">
@@ -240,6 +175,168 @@ export function SettingsScreen() {
         </p>
       </section>
     </div>
+  );
+}
+
+/**
+ * The sending mailbox, in the words of somebody who has never heard of SMTP.
+ *
+ * Four states and each says what to do next: not in this package, not
+ * connected (and who can connect it), connected, connected but the last send
+ * failed. The protocol, the port and the promise that the inbox cannot be read
+ * are in the dialog and on the help page; this card is a status and a button.
+ *
+ * Connecting is the owner's alone - the API refuses anybody else
+ * (`MAILBOX_ADMIN_ROLES`) - so a lawyer is told whom to ask rather than being
+ * handed a dialog that ends in a 403.
+ */
+function MailboxCard() {
+  const panel = usePanel();
+  const delivers = panel.allows('mailbox');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function disconnect() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await panel.disconnectMailbox();
+      setConfirming(false);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Bağlantı kaldırılamadı.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const action = !delivers ? (
+    <button
+      type="button"
+      onClick={() => panel.openUpgrade('mailbox')}
+      className="shrink-0 rounded-full border border-dashed border-black/20 px-4 py-2.5 text-[13.5px] text-text-on-paper-muted transition-colors duration-200 hover:border-black/35 hover:text-text-on-paper"
+    >
+      Posta kutusu bağla
+    </button>
+  ) : !panel.isOwner ? null : panel.mailbox ? (
+    <button
+      type="button"
+      onClick={panel.openMailbox}
+      className="shrink-0 rounded-full border border-black/15 px-4 py-2.5 text-[13.5px] text-text-on-paper transition-colors duration-200 hover:border-black/30 hover:bg-black/[0.03]"
+    >
+      Değiştir
+    </button>
+  ) : (
+    <button
+      type="button"
+      onClick={panel.openMailbox}
+      className="shrink-0 rounded-full bg-ink-900 px-5 py-2.5 text-[13.5px] font-medium text-white transition-opacity duration-200 hover:opacity-90"
+    >
+      Posta kutusu bağla
+    </button>
+  );
+
+  return (
+    <section id="posta-kutusu" className="rounded-card border border-black/8 bg-paper-50 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="display flex items-center gap-2.5 text-[18px] text-text-on-paper">
+            Gönderim posta kutusu
+            {!delivers && <PlanChip label="Büro" />}
+          </h2>
+          <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-[1.65] text-text-on-paper-muted">
+            Müvekkillerinize giden e-postalar büronuzun kendi adresinden çıkar. Adresinizi yazarsınız,
+            gerisini adım adım biz gösteririz; yaklaşık iki dakika sürer.
+          </p>
+        </div>
+        {action}
+      </div>
+
+      {delivers && panel.mailbox && (
+        <div
+          className={
+            'mt-5 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 ' +
+            (panel.mailbox.lastError
+              ? 'border-seal-500/30 bg-seal-500/[0.06]'
+              : 'border-verdict-500/25 bg-verdict-500/[0.05]')
+          }
+        >
+          <span aria-hidden className={panel.mailbox.lastError ? 'text-seal-600' : 'text-verdict-600'}>
+            {panel.mailbox.lastError ? '!' : '✓'}
+          </span>
+          <div className="min-w-0 flex-1 text-[13px] leading-[1.6] text-text-on-paper">
+            <p>
+              <span className="cite">{panel.mailbox.email}</span> bağlı · {formatDate(panel.mailbox.connectedAt)}
+            </p>
+            {panel.mailbox.lastError ? (
+              <p className="mt-1 text-[12.5px] text-text-on-paper-muted">
+                Son gönderim başarısız oldu: {panel.mailbox.lastError} Şifreyi değiştirdiyseniz ya da
+                uygulama şifresini sildiyseniz “Değiştir” ile yeniden bağlayın.
+              </p>
+            ) : null}
+          </div>
+          {panel.isOwner ? (
+            confirming ? (
+              <span className="flex items-center gap-2 text-[12.5px]">
+                <span className="text-text-on-paper">Kaldırılsın mı?</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void disconnect()}
+                  className="font-semibold text-seal-600 underline underline-offset-4"
+                >
+                  Evet, kaldır
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirming(false)}
+                  className="text-text-on-paper-muted underline underline-offset-4"
+                >
+                  Vazgeç
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirming(true)}
+                className="text-[12.5px] text-text-on-paper-muted underline underline-offset-4 hover:text-seal-600"
+              >
+                Bağlantıyı kaldır
+              </button>
+            )
+          ) : null}
+        </div>
+      )}
+      {delivers && !panel.mailbox && (
+        <div className="mt-5 flex items-center gap-3 rounded-xl border border-brass-400/30 bg-brass-400/[0.07] px-4 py-3">
+          <span aria-hidden className="text-[15px]">⚠</span>
+          <p className="text-[13px] leading-[1.6] text-text-on-paper">
+            {panel.isOwner
+              ? 'Henüz bağlı bir adres yok. Onayladığınız taslaklar siz bağlayana kadar gönderilmez.'
+              : 'Henüz bağlı bir adres yok. Posta kutusunu büro yöneticisi bağlar; onayladığınız taslaklar o zamana kadar bekler.'}
+          </p>
+        </div>
+      )}
+      {problem ? (
+        <p role="alert" className="mt-3 text-[12.5px] text-seal-600">
+          {problem}
+        </p>
+      ) : null}
+      {!delivers && (
+        <p className="mt-5 rounded-xl bg-black/[0.03] px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper-muted">
+          Müvekkile gönderim şu an paketinizde kapalı, dolayısıyla bağlanacak bir posta kutusu da yok.
+          Onayladığınız özetler arşivinizde durur.
+        </p>
+      )}
+      {delivers ? (
+        <p className="mt-4 text-[12.5px] text-text-on-paper-muted">
+          Takıldığınız bir yer mi var?{' '}
+          <Link href="/panel/yardim#posta-kutusu" className="text-text-on-paper underline underline-offset-4">
+            Adım adım anlatım
+          </Link>
+        </p>
+      ) : null}
+    </section>
   );
 }
 

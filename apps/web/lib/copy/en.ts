@@ -132,7 +132,7 @@ export const en: SiteCopy = {
   workday: {
     eyebrow: 'Every day',
     title: 'It reads, sifts and drafts for you.| *The signature stays yours.*',
-    lede: 'Mevzudar is not an archive. It is a desk you open each morning: on your own it sifts your agenda, and with a firm behind you it brings the client bulletin ready for approval.',
+    lede: 'Mevzudar is not an archive. It is a desk you open each morning: it sifts your agenda and brings the client bulletin ready for approval — on your own or with your team.',
     desks: {
       solo: {
         eyebrow: 'On your own',
@@ -141,10 +141,10 @@ export const en: SiteCopy = {
         plans: 'In Solo, Büro and Partner',
       },
       buro: {
-        eyebrow: 'With your firm',
+        eyebrow: 'With your clients',
         title: 'The client bulletin is not a task. It is *an approval*.',
-        lede: 'To the right client, from your firm’s own address, with your approval. The team prepares it, the lawyer signs it, and the system remembers the rest.',
-        plans: 'In Büro and Partner',
+        lede: 'To the right client, from your firm’s own address, with your approval. On Büro the team prepares it and the lawyer signs it; the system remembers the rest.',
+        plans: 'In every plan · team on Büro and Partner',
       },
     },
   },
@@ -297,7 +297,7 @@ export const en: SiteCopy = {
     seatsUpTo: (n: number) => `Up to ${n} users`,
     compareTitle: 'Compare the plans',
     compareLede:
-      'Solo is not a limited edition: every source, and all of the reading, summarising and watching, are in it too. What sets Büro apart is sending to your clients from your firm’s address, and a larger team.',
+      'Solo is not a limited edition: every source, all of the reading, summarising and watching, and sending to up to 50 clients are in it too. What sets Büro apart is a team of up to six and 200 clients.',
     compareTabs: 'Plan being compared',
     compareFeature: 'Feature',
     compareCaption: 'A comparison of the Solo, Büro and Partner plans',
@@ -312,30 +312,29 @@ export const en: SiteCopy = {
   plans: {
     solo: {
       name: 'Solo',
-      tagline: 'For the single lawyer and the small office',
+      tagline: 'For the lawyer working alone',
       features: [
         `Regular data from ${LIVE_SOURCE_COUNT} institutions — the Court of Cassation, the Council of State and the Assembly among them`,
         'Eight summary styles, raw text and citation checks',
         'Summaries in Turkish, English and German',
-        'Watch list: follow a law by its number',
-        'A learning inbox and the “Today” strip',
+        'Watch list, a learning inbox and the “Today” strip',
         'Compliance calendar: Outlook / Google Calendar, reminders 7 days and 1 day ahead',
         'Export for your website and for Word, plus a weekly digest',
         'Full from day one: this week’s changes, and every obligation still ahead',
+        'A list of up to 50 clients; bulk upload by Excel / CSV',
+        'Targeted sending by client profile, from your firm’s own mailbox',
+        'A daily or weekly client bulletin; approved translations for clients who read English or German',
       ],
       cta: `Try ${TRIAL.days} days free`,
     },
     buro: {
       name: 'Büro',
-      tagline: 'For firms that write to their clients from their own account',
+      tagline: 'For firms that work as a team and write to more clients',
       features: [
         'Everything in Solo',
-        'A team: the assistant prepares, the lawyer approves',
-        'Sending from the firm’s own mailbox — Gmail, Microsoft 365, Yandex or your own server',
-        'A list of up to 50 clients; bulk upload by Excel / CSV',
-        'Targeting by client profile — approval covers the recipient list',
-        'A daily or weekly client bulletin, in your firm’s colour',
-        'Approved translations for clients who read English or German',
+        'A team: the assistant prepares and edits, the lawyer approves',
+        'A list of up to 200 clients',
+        'Who approved what, and with which recipient list, is on record',
       ],
       cta: `Try ${TRIAL.days} days free`,
     },
@@ -475,7 +474,7 @@ export const en: SiteCopy = {
       },
       {
         q: 'Whose name do the emails go out under?',
-        a: 'Yours. On the Büro plan you connect your own mailbox — Gmail, Microsoft 365, Yandex or your own server — and the message leaves from your firm’s own address. The connection is SMTP: it can send, and it cannot read your mailbox.',
+        a: 'Yours. On every plan you connect your own mailbox — Gmail, Microsoft 365, Yandex or your own server — and the message leaves from your firm’s own address. The connection is SMTP: it can send, and it cannot read your mailbox.',
       },
       {
         q: 'Who is the data controller under KVKK?',

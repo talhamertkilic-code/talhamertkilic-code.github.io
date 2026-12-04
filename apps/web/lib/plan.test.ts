@@ -8,7 +8,7 @@ import { PLANS, planByKey, scheduleTr, yearlyMonthlyMinor, formatTry, SOURCES } 
  * Not the authority - `app.org_has_entitlement` is - but the copy decides what
  * a lawyer is shown, so it has to agree with the table it copies. The first
  * block pins it to the `plan_entitlements` rows as they stand (read from the
- * database on 2026-09-13). That copy cannot see a migration; `plan.live.test.ts`
+ * database on 2026-10-05, after 20261005150000 opened client delivery on Solo). That copy cannot see a migration; `plan.live.test.ts`
  * reads the rows themselves and fails if the page and the database disagree.
  */
 
@@ -19,18 +19,19 @@ const partner = planByKey('partner');
 describe('the copy agrees with plan_entitlements', () => {
   it('seats, client limits and client delivery per package', () => {
     expect(PLANS.map((p) => [p.key, p.seats, p.clientLimit, p.clientDelivery])).toEqual([
-      ['solo', 1, 0, false],
-      ['buro', 6, 50, true],
+      ['solo', 1, 50, true],
+      ['buro', 6, 200, true],
       ['partner', null, null, true],
     ]);
   });
 });
 
 describe('what each package opens', () => {
-  it('keeps every client-delivery screen shut on Solo, together', () => {
-    // One entitlement seen from four screens: a split gate leaves half a door open.
+  it('opens every client-delivery screen on every package, together', () => {
+    // One entitlement seen from four screens: a split gate leaves half a door
+    // open. Since 2026-10-05 it is open on all three packages.
     for (const feature of ['clients', 'delivery', 'mailbox', 'dsr'] as const) {
-      expect(planAllows(solo, feature)).toBe(false);
+      expect(planAllows(solo, feature)).toBe(true);
       expect(planAllows(buro, feature)).toBe(true);
       expect(planAllows(partner, feature)).toBe(true);
     }
@@ -50,9 +51,9 @@ describe('what each package opens', () => {
 });
 
 describe('where an upgrade leads', () => {
-  it('sends Solo to Büro for anything to do with clients', () => {
-    expect(upgradeTarget(solo, 'clients')?.key).toBe('buro');
-    expect(upgradeTarget(solo, 'mailbox')?.key).toBe('buro');
+  it('sends a full Solo to Büro for more clients or a team', () => {
+    expect(upgradeTarget(solo, 'client_limit')?.key).toBe('buro');
+    expect(upgradeTarget(solo, 'team')?.key).toBe('buro');
   });
 
   it('sends a full Büro to Partner for more seats or more clients', () => {
@@ -69,8 +70,10 @@ describe('where an upgrade leads', () => {
 
 describe('limits', () => {
   it('counts the ceiling as reached at, not after, the limit', () => {
-    expect(limitReached(buro, 'client_limit', 49)).toBe(false);
-    expect(limitReached(buro, 'client_limit', 50)).toBe(true);
+    expect(limitReached(solo, 'client_limit', 49)).toBe(false);
+    expect(limitReached(solo, 'client_limit', 50)).toBe(true);
+    expect(limitReached(buro, 'client_limit', 199)).toBe(false);
+    expect(limitReached(buro, 'client_limit', 200)).toBe(true);
     expect(limitReached(solo, 'seats', 1)).toBe(true);
   });
 

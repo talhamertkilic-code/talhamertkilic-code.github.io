@@ -56,7 +56,7 @@ const assistant = {
   userId: 'u1',
   orgId: ORG,
   role: 'assistant' as const,
-  username: 'asistan', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [] };
+  username: 'asistan', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0) };
 
 const daily = {
   cadence: 'daily' as const,
@@ -127,6 +127,22 @@ describe('changing them', () => {
 
     expect(response.status).toBe(200);
     expect(s.setNotificationPreference).toHaveBeenCalledWith({}, ORG, 'u1', { cadence: 'off' });
+  });
+
+  it('takes an address with stray spaces, and an empty one as removal', async () => {
+    const s = await stubs();
+    s.resolveMembership.mockResolvedValue(assistant);
+    s.setNotificationPreference.mockResolvedValue({ ...daily, notifyEmail: 'avukat@buro.example' });
+
+    const saved = await patchNotificationSettings(deps(), await bearer(), { bildirimAdresi: '  avukat@buro.example ' });
+    expect(saved.status).toBe(200);
+    expect(s.setNotificationPreference).toHaveBeenLastCalledWith({}, ORG, 'u1', { notifyEmail: 'avukat@buro.example' });
+
+    await patchNotificationSettings(deps(), await bearer(), { bildirimAdresi: '   ' });
+    expect(s.setNotificationPreference).toHaveBeenLastCalledWith({}, ORG, 'u1', { notifyEmail: '' });
+
+    const refused = await patchNotificationSettings(deps(), await bearer(), { bildirimAdresi: 'adres-degil' });
+    expect(refused.status).toBe(400);
   });
 
   /**

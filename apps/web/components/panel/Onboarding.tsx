@@ -14,8 +14,9 @@ import { usePanel } from './PanelContext';
  * permission when it is about to send, the consent record when it adds a
  * person. Nothing is bundled into signup, where it would be clicked through.
  *
- * On Solo the client steps are shown locked rather than hidden, with the
- * package that opens them, so a firm can see the whole road.
+ * Without client delivery the client steps are shown locked rather than
+ * hidden, so a firm can see the whole road. Every package has it since
+ * 2026-10-05.
  */
 
 interface Step {
@@ -45,12 +46,12 @@ export function Onboarding() {
       title: 'Veri İşleyen Sözleşmesi',
       body: delivers
         ? 'Müvekkil verisi üzerinde siz veri sorumlusu, biz veri işleyen oluruz. Kabul edilmeden müvekkil kaydı açılamaz.'
-        : 'Yalnızca müvekkile gönderim açıldığında gerekir; Solo’da müvekkil verisi tutulmaz.',
+        : 'Yalnızca müvekkile gönderim açıkken gerekir; şu an paketinizde kapalı.',
       done: panel.dpaAcceptedAt !== null,
       locked: !delivers,
       action: delivers
         ? { label: 'İncele ve onayla', onClick: () => panel.requireDpa() }
-        : { label: 'Büro’da', onClick: () => panel.openUpgrade('clients') },
+        : { label: 'Paketinizde kapalı', onClick: () => panel.openUpgrade('clients') },
     },
     {
       key: 'mailbox',
@@ -60,7 +61,7 @@ export function Onboarding() {
       locked: !delivers,
       action: delivers
         ? { label: 'Bağla', onClick: panel.openMailbox }
-        : { label: 'Büro’da', onClick: () => panel.openUpgrade('mailbox') },
+        : { label: 'Paketinizde kapalı', onClick: () => panel.openUpgrade('mailbox') },
     },
     {
       key: 'clients',
@@ -70,7 +71,7 @@ export function Onboarding() {
       locked: !delivers,
       action: delivers
         ? { label: 'Müvekkiller', href: '/panel/muvekkiller' }
-        : { label: 'Büro’da', onClick: () => panel.openUpgrade('clients') },
+        : { label: 'Paketinizde kapalı', onClick: () => panel.openUpgrade('clients') },
     },
     {
       key: 'review',

@@ -281,9 +281,9 @@ export function PackageScreen() {
           eyebrow="Paket değişikliği"
           title={`${downgrade.nameTr} paketine geçmek üzeresiniz`}
           description={
-            downgrade.clientDelivery
-              ? 'Koltuk ve müvekkil sınırları düşer. Sınırın üzerindeki davetleri ve kayıtları geçişten önce azaltmanız gerekir.'
-              : 'Solo’da müvekkile gönderim yoktur. Geçtiğiniz anda:'
+            `${downgrade.nameTr}: ${downgrade.seats === 1 ? 'yalnızca siz' : `${downgrade.seats ?? 'sınırsız'} kullanıcı`}, ` +
+            `${downgrade.clientLimit ?? 'sınırsız'} müvekkil. Sınırın üzerindeki üyeleri, davetleri ve müvekkilleri ` +
+            'geçişten önce azaltmanız gerekir; sığmayan bir büro geçemez. Müvekkil kayıtlarınız silinmez.'
           }
           footer={
             <>
@@ -302,14 +302,6 @@ export function PackageScreen() {
             </>
           }
         >
-          {!downgrade.clientDelivery && (
-            <ul className="space-y-2 text-[13.5px] leading-[1.6] text-text-on-paper-muted">
-              <li>• Bekleyen müvekkil gönderimleri durur; onaylanmış ama çıkmamış iletiler gönderilmez.</li>
-              <li>• Müvekkil listeniz silinmez, dondurulur: 180 gün içinde Büro’ya dönerseniz olduğu gibi geri gelir, sonra silinir.</li>
-              <li>• Bağlı posta kutunuzdan hiçbir ileti çıkmaz; bağlantıyı Ayarlar’dan kaldırabilirsiniz.</li>
-              <li>• Solo tek kullanıcılıdır: yalnızca siz kalırsınız; önce diğer üyeleri çıkarın.</li>
-            </ul>
-          )}
         </Dialog>
       )}
 

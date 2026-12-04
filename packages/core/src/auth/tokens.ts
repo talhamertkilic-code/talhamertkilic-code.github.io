@@ -124,10 +124,15 @@ export function createPasswordAuthProvider(options: {
       const username = typeof payload.username === 'string' ? payload.username : null;
       if (!username) throw new AuthError('malformed');
 
+      // Every token we issue carries it; one without it cannot be placed before
+      // or after a password change, so it is not believed.
+      if (typeof payload.iat !== 'number') throw new AuthError('malformed');
+
       return {
         subject,
         username,
         expiresAt: new Date((payload.exp ?? 0) * 1000),
+        issuedAt: new Date(payload.iat * 1000),
       };
     },
   };

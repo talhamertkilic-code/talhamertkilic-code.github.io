@@ -226,19 +226,43 @@ describe.skipIf(!handles)('a document reaching a client, end to end', () => {
   });
 
   /**
-   * The same path on Solo, which is the package boundary made concrete: the firm
-   * gets the whole product except sending to its own clients.
-   *
-   * It cannot even hold a client list, so approval has nothing to queue - and
-   * that has to be a quiet zero rather than an error, or the lawyer's approval
-   * button fails for a reason that is not a failure.
+   * The same path on Solo, which sends since 2026-10-05 (20261005150000): the
+   * client is suggested, the approval covers them, and an item is queued - the
+   * package line is the number of clients and seats now, not whether to send.
    */
-  it('approves without queuing anything for a firm on Solo', async () => {
+  it('runs the same way on Solo, up to the queued item', async () => {
     await inRolledBackTx(async (tx) => {
       const firm = await firmWithADraftWaiting(tx, 'e2e-solo');
       await tx.execute(sql`
         update subscriptions set plan_id = (select id from plans where key = 'solo')
          where org_id = ${firm.orgId}::uuid
+      `);
+
+      const fanout = await runFanout(tx, firm.orgId, firm.draftId);
+      expect(fanout.suggested).toBe(1);
+
+      const approval = await approveDraft(tx, firm.orgId, {
+        draftId: firm.draftId,
+        userId: firm.lawyerId,
+        expectedRecipientIds: [firm.clientId],
+      });
+
+      expect(approval.clientDeliveryEnabled).toBe(true);
+      expect(approval.queuedItems).toBe(1);
+    });
+  });
+
+  /**
+   * A firm whose subscription lapsed: the one firm left without client delivery.
+   * Approval has nothing to queue - and that has to be a quiet zero rather than
+   * an error, or the lawyer's approval button fails for a reason that is not a
+   * failure.
+   */
+  it('approves without queuing anything for a firm without client delivery', async () => {
+    await inRolledBackTx(async (tx) => {
+      const firm = await firmWithADraftWaiting(tx, 'e2e-lapsed');
+      await tx.execute(sql`
+        update subscriptions set status = 'expired' where org_id = ${firm.orgId}::uuid
       `);
 
       const fanout = await runFanout(tx, firm.orgId, firm.draftId);

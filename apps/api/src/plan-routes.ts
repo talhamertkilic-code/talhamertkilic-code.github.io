@@ -7,6 +7,7 @@ import {
 } from '@mr/core';
 import { chooseTrialPlan, type Database } from '@mr/db';
 import { authenticate } from './authenticate.js';
+import { databaseError } from './client-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 
@@ -36,6 +37,16 @@ const schema = z
   .object({ paket: z.enum(TRIAL_PLANS, { error: '`paket` solo ya da buro olmalı.' }) })
   .strict();
 
+/**
+ * SQLSTATEs `app.choose_trial_plan` raises with a sentence for the owner:
+ * restrict_violation when the package cannot hold the firm's clients or seats,
+ * insufficient_privilege when the trial is not running.
+ */
+const PLAN_REFUSAL_STATUS: Record<string, number> = {
+  '23001': 409,
+  '42501': 403,
+};
+
 function json(status: number, payload: unknown): HttpResponse {
   return {
     status,
@@ -57,10 +68,22 @@ export async function patchPlan(
   const parsed = parseBody(schema, body);
   if (!parsed.ok) return parsed.response;
 
-  const chosen = await chooseTrialPlan(deps.db, user.orgId, {
-    userId: user.userId,
-    planKey: parsed.data.paket,
-  });
+  let chosen: Awaited<ReturnType<typeof chooseTrialPlan>>;
+  try {
+    chosen = await chooseTrialPlan(deps.db, user.orgId, {
+      userId: user.userId,
+      planKey: parsed.data.paket,
+    });
+  } catch (error) {
+    // The database's refusals are written for the owner who hit them: the
+    // package cannot hold the firm as it is (with the number to get under), or
+    // the trial is not running. Until 2026-10-05 every one of them reached the
+    // panel as "Beklenmeyen hata".
+    const refusal = databaseError(error);
+    const status = refusal ? PLAN_REFUSAL_STATUS[refusal.code] : undefined;
+    if (refusal && status !== undefined) return json(status, { error: refusal.message });
+    throw error;
+  }
 
   deps.log?.({ event: 'trial_plan_chosen', orgId: user.orgId, planKey: chosen.planKey });
 
@@ -69,8 +92,8 @@ export async function patchPlan(
     denemeBitis: chosen.trialEndsAt?.toISOString() ?? null,
     notTr:
       chosen.planKey === 'buro'
-        ? 'Büro paketine geçtiniz. Müvekkil eklemeye başlamadan önce Veri İşleyen Sözleşmesi’ni onaylamanız istenir.'
-        : 'Solo paketine geçtiniz. Müvekkil listesi ve gönderim kapandı; müvekkil kayıtlarınız silinmedi.',
+        ? 'Büro paketine geçtiniz: altı kişiye kadar ekip ve 200 müvekkile kadar liste.'
+        : 'Solo paketine geçtiniz: yalnızca siz ve 50 müvekkile kadar liste.',
     // Switching packages does not buy a day, and saying so stops it being tried.
     sureTr: 'Paket değişikliği deneme süresini uzatmaz.',
   });

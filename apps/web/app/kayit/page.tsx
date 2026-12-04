@@ -66,7 +66,8 @@ export default function SignUpPage() {
           <Note>
             Şifrenizi unutursanız diye kayıt sonunda size{' '}
             <strong className="font-semibold text-text-on-paper">bir kez</strong> kurtarma kodu
-            gösterilir. Adresinizi tutmadığımız için hesabınıza dönmenin tek yolu odur; saklayın.
+            gösterilir. Panelde bir bildirim adresi verirseniz oraya da sıfırlama kodu isteyebilirsiniz;
+            adres vermezseniz hesabınıza dönmenin yolu kurtarma kodudur. Saklayın.
           </Note>
           <Note>
             Ücretsiz deneme her giriş adı için <strong className="font-semibold text-text-on-paper">bir kez</strong>{' '}
@@ -95,7 +96,7 @@ export default function SignUpPage() {
           <Link href="/yasal/cerez-politikasi" className="text-text-on-paper underline underline-offset-4">
             Çerez Politikası
           </Link>
-          ’nda anlatılır; aydınlatma metni de panelde ayrıca onaylanır. Müvekkillerinize e-posta göndermeye başlamadan önce{' '}
+          ’nda anlatılır; panele ilk girişte aydınlatma metnini okuduğunuzu ayrıca işaretlersiniz (bu bir onay değildir). Müvekkillerinize e-posta göndermeye başlamadan önce{' '}
           <Link href="/yasal/veri-isleme-sozlesmesi" className="text-text-on-paper underline underline-offset-4">
             Veri İşleyen Sözleşmesi
           </Link>

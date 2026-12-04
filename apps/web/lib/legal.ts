@@ -12,7 +12,7 @@ export interface LegalDoc {
   /** One line on the index: who it is for and what it settles. */
   summaryTr: string;
   /** Who the text mainly speaks to. */
-  audienceTr: 'Herkes' | 'Kullanıcılar' | 'Büro paketi' | 'Bürolar için şablon';
+  audienceTr: 'Herkes' | 'Kullanıcılar' | 'Müvekkil kaydeden bürolar' | 'Bürolar için şablon';
 }
 
 export const LEGAL_DOCS: readonly LegalDoc[] = [
@@ -49,7 +49,7 @@ export const LEGAL_DOCS: readonly LegalDoc[] = [
     href: '/yasal/veri-isleme-sozlesmesi',
     titleTr: 'Veri İşleyen Sözleşmesi',
     summaryTr: 'Müvekkil verisi üzerinde büro veri sorumlusu, Mevzudar veri işleyendir (KVKK m.12/2).',
-    audienceTr: 'Büro paketi',
+    audienceTr: 'Müvekkil kaydeden bürolar',
   },
   {
     slug: 'alt-isleyenler',

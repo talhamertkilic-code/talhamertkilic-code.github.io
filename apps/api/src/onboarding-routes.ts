@@ -1,5 +1,6 @@
 import { bearerToken, type AuthProvider } from '@mr/core';
 import { currentContext, type Database } from '@mr/db';
+import { assertTokenPredatesNoPasswordChange } from './authenticate.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -51,6 +52,7 @@ export async function getMe(
   authorization: string | undefined,
 ): Promise<HttpResponse> {
   const verified = await deps.auth.verify(bearerToken(authorization));
+  await assertTokenPredatesNoPasswordChange(deps.db, verified);
   const context = await currentContext(deps.db, verified.subject);
 
   if (!context) {

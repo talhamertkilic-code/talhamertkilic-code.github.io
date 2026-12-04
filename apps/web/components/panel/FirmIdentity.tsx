@@ -158,14 +158,14 @@ function ClientEmailSettings() {
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="display text-[18px] text-text-on-paper">Müvekkil e-postaları</h2>
         {!delivers && (
-          <span className="cite rounded-full border border-black/15 px-2 py-0.5 text-[10.5px] text-text-on-paper-muted">Büro</span>
+          <span className="cite rounded-full border border-black/15 px-2 py-0.5 text-[10.5px] text-text-on-paper-muted">Kapalı</span>
         )}
       </div>
 
       {!delivers ? (
         <p className="mt-3 rounded-xl bg-black/[0.03] px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper-muted">
-          Solo paketinde müvekkile gönderim yok. Onayladığınız yazıları web sitenize aktarabilir, haftalık derleme
-          hazırlayabilirsiniz.
+          Müvekkile gönderim şu an paketinizde kapalı. Onayladığınız yazıları web sitenize aktarabilir, haftalık
+          derleme hazırlayabilirsiniz.
         </p>
       ) : (
         <>

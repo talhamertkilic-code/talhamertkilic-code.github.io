@@ -12,6 +12,7 @@ import { createTranslateHandler } from './handlers/translate.js';
 import { createCrawlHandler } from './handlers/crawl.js';
 import { createRetentionHandler } from './handlers/retention.js';
 import { createNotifyHandler } from './handlers/notify.js';
+import { createPasswordResetHandler } from './handlers/password-reset.js';
 import { createOperatorAlertHandler } from './handlers/operator-alerts.js';
 import { createSmtpSender } from '@mr/delivery';
 import { parseChatIds, sendToAll } from '@mr/alerts';
@@ -125,8 +126,15 @@ const notifySender =
     : null;
 
 if (!notifySender) {
-  logger.warn('lawyer notifications are disabled: SMTP_URL and NOTIFY_FROM_ADDRESS are required');
+  logger.warn(
+    'lawyer notifications and password reset codes are disabled: SMTP_URL and NOTIFY_FROM_ADDRESS are required',
+  );
 }
+
+const notifyFrom = {
+  address: config.NOTIFY_FROM_ADDRESS ?? 'noreply@localhost',
+  name: config.NOTIFY_FROM_NAME,
+};
 
 if (config.PAID_WORK_PAUSED) {
   logger.warn(
@@ -189,9 +197,10 @@ const handlers: Record<string, Handler> = {
       notImplemented('crawl'),
     ),
   ),
-  // The notify queue carries four jobs now: the DSR deadline watcher, the silence
-  // check, the operator alert push, and the lawyer notification. Each handler
-  // takes the payloads it recognises and hands the rest to the next.
+  // The notify queue carries five jobs now: the DSR deadline watcher, the silence
+  // check, the operator alert push, the password reset code and the lawyer
+  // notification. Each handler takes the payloads it recognises and hands the
+  // rest to the next.
   notify: createMaintenanceHandler(
     maintenance,
     createOperatorAlertHandler(
@@ -200,16 +209,22 @@ const handlers: Record<string, Handler> = {
         telegram: operatorChannel,
         log: (event) => logger.info(event),
       },
-      createNotifyHandler({
-        db: db.owner,
-        config,
-        log: (event) => logger.info(event),
-        sender: notifySender,
-        from: {
-          address: config.NOTIFY_FROM_ADDRESS ?? 'noreply@localhost',
-          name: config.NOTIFY_FROM_NAME,
+      createPasswordResetHandler(
+        {
+          db: db.owner,
+          config,
+          log: (event) => logger.info(event),
+          sender: notifySender,
+          from: notifyFrom,
         },
-      }),
+        createNotifyHandler({
+          db: db.owner,
+          config,
+          log: (event) => logger.info(event),
+          sender: notifySender,
+          from: notifyFrom,
+        }),
+      ),
     ),
   ),
   retention: createRetentionHandler(maintenance),

@@ -57,6 +57,7 @@ function providerSaying(extra: Record<string, unknown> = {}): AuthProvider {
       subject: USER,
       username: 'avukat',
       expiresAt: new Date(Date.now() + 3_600_000),
+      issuedAt: new Date(),
       ...extra,
     }),
   };
@@ -86,7 +87,7 @@ beforeEach(async () => {
     orgId: MINE,
     userId: USER,
     email: 'avukat@buro.example',
-    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], });
+    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0), });
   s['addClient']?.mockResolvedValue({ id: 'c-1', email: 'x@y.test' });
   s['listClients']?.mockResolvedValue({ clients: [], total: 0 });
   s['removeClient']?.mockResolvedValue({ removed: true });

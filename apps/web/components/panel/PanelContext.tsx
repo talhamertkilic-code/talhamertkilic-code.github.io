@@ -15,7 +15,13 @@ import { planByKey, type Plan } from '@/lib/product';
 import { ApiError, api, clearSession, loadSession } from '@/lib/api';
 import { UpgradeDialog } from './UpgradeDialog';
 import { DpaDialog } from './DpaDialog';
-import { ConnectMailboxDialog, type MailboxAttempt, type MailboxDraft } from './ConnectMailboxDialog';
+import {
+  ConnectMailboxDialog,
+  type DetectedMailbox,
+  type MailboxAttempt,
+  type MailboxDraft,
+  type MailboxProblem,
+} from './ConnectMailboxDialog';
 import { InboxProvider } from './InboxContext';
 import { LegalConsentGate } from './LegalConsentGate';
 
@@ -27,8 +33,8 @@ import { LegalConsentGate } from './LegalConsentGate';
  * which is exactly why the consent dialog kept reappearing: a full page load
  * reset it to "still pending" regardless of what `POST /yasal/kabul` had
  * actually recorded, because nothing here had ever asked the API what was true.
- * The client list, the drafts and the mailbox are still the stand-in - that is
- * a larger phase - but who is signed in, what they still have to accept and
+ * The mailbox followed on 2026-10-01 (`/ayarlar/posta`). The client list and
+ * the drafts are still the stand-in - that is a larger phase - but who is signed in, what they still have to accept and
  * whether the trial is still live are not things this screen should be
  * guessing at.
  *
@@ -55,6 +61,8 @@ export interface Mailbox {
   /** The SMTP server the firm connected, e.g. `smtp.office365.com`. */
   host: string;
   connectedAt: string;
+  /** The worker's last failure sending through it, if the latest attempt failed. */
+  lastError: string | null;
 }
 
 interface PanelState {
@@ -82,7 +90,8 @@ interface PanelState {
    */
   legalAcceptances: readonly LegalAcceptance[];
   openMailbox: () => void;
-  disconnectMailbox: () => void;
+  /** `DELETE /ayarlar/posta`. Throws, so the screen can say it did not work. */
+  disconnectMailbox: () => Promise<void>;
   /** Moves the preview to a package the way the upgrade flow would. */
   upgradeTo: (key: PlanKey) => void;
   delivery: DeliverySettings;
@@ -91,34 +100,102 @@ interface PanelState {
 
 const PanelContext = createContext<PanelState | null>(null);
 
+/** `GET /ayarlar/posta` - see apps/api/src/mailbox-routes.ts `getMailbox`. */
+interface MailboxResponse {
+  postaKutusu: {
+    adres: string;
+    sunucu: string;
+    baglanmaTarihi: string;
+    sonHata: string | null;
+    sonHataTarihi: string | null;
+  } | null;
+}
+
+/** The dialog's draft, in the API's words. */
+function mailboxBody(draft: MailboxDraft): Record<string, unknown> {
+  return {
+    adres: draft.address,
+    sunucu: draft.host,
+    port: draft.port,
+    guvenlik: draft.security,
+    kullaniciAdi: draft.username,
+    sifre: draft.password,
+    // The schema accepts only `false` here, and only its presence means
+    // anything: absent is the default, verified TLS.
+    ...(draft.allowInvalidCert ? { sertifikayiDogrulama: false } : {}),
+  };
+}
+
 /**
- * What the API would answer, for the mailbox preview.
+ * `POST /ayarlar/posta/dene` or `PUT /ayarlar/posta`, answered as the dialog
+ * wants it.
  *
- * It repeats the one check that costs nothing to make locally and catches the
- * most common mistake: a port and an encryption setting that do not go
- * together. Everything else needs a socket, and the preview opens none. The
- * mailbox itself is still a separate phase from the identity/legal/package
- * wiring below - `POST /ayarlar/posta/dene` and `PUT /ayarlar/posta` return
- * exactly this shape when it is their turn.
+ * A refused login is a 400 with a body, not an exception worth surfacing as
+ * one: `sorun` is the cause the dialog words per provider, `sertifikaSorunu`
+ * is what unlocks the certificate checkbox. Anything without that body - no
+ * network, a 429, a 403 for a lawyer - is shown as the API said it.
  */
-async function previewMailboxCheck(draft: MailboxDraft): Promise<MailboxAttempt> {
-  const warnings: string[] = [];
-  if (draft.port === 465 && draft.security !== 'tls') {
-    warnings.push('Port 465 doğrudan TLS ister: şifreleme türünü "TLS (465)" seçin.');
+async function mailboxCall(path: string, method: string, draft: MailboxDraft): Promise<MailboxAttempt> {
+  try {
+    const answer = await api<{ uyarilar?: string[] }>(path, { method, body: mailboxBody(draft) });
+    return { ok: true, warnings: answer.uyarilar ?? [] };
+  } catch (problem) {
+    if (legalPendingIn(problem)) return { ok: false, error: problem instanceof Error ? problem.message : '' };
+    if (problem instanceof ApiError && problem.body['baglandi'] === false) {
+      return {
+        ok: false,
+        error: problem.message,
+        certificateProblem: problem.body['sertifikaSorunu'] === true,
+        problem: (problem.body['sorun'] as MailboxProblem | undefined) ?? 'other',
+        warnings: (problem.body['uyarilar'] as string[] | undefined) ?? [],
+      };
+    }
+    return { ok: false, error: problem instanceof Error ? problem.message : 'Bağlantı kurulamadı.' };
   }
-  if (draft.port === 587 && draft.security !== 'starttls') {
-    warnings.push('Port 587 STARTTLS kullanır: şifreleme türünü "STARTTLS (587)" seçin.');
+}
+
+/**
+ * A legal text went pending while the panel was open - a new version of the
+ * notice was published - and the API now answers every route with 451.
+ *
+ * Measured 2026-10-02: the mailbox dialog's provider lookup got that 451, read
+ * it as "detection failed" and quietly showed the provider list, so the lawyer
+ * was asked to pick a provider the video had just promised we would find. The
+ * request was refused for a reason the panel can act on, so it acts on it: the
+ * gate comes up, and everything behind it waits.
+ */
+let onLegalPending: ((pending: LegalDocumentKey[]) => void) | null = null;
+
+function legalPendingIn(problem: unknown): boolean {
+  if (problem instanceof ApiError && problem.status === 451) {
+    const pending = problem.body['bekleyenMetinler'];
+    if (Array.isArray(pending) && pending.length > 0) onLegalPending?.(pending as LegalDocumentKey[]);
+    return true;
   }
-  if (/\s/.test(draft.password)) {
-    warnings.push('Şifrede boşluk var. Uygulama şifreleri dörtlü gruplar hâlinde gösterilir; boşlukları silin.');
+  return false;
+}
+
+async function detectMailbox(address: string): Promise<DetectedMailbox> {
+  let answer: {
+    saglayici: string;
+    sifreyleGirisKapali?: boolean;
+    adaylar: { sunucu: string; port: number; guvenlik: 'tls' | 'starttls' }[];
+  };
+  try {
+    answer = await api('/ayarlar/posta/saglayici', { method: 'POST', body: { adres: address } });
+  } catch (problem) {
+    legalPendingIn(problem);
+    throw problem;
   }
-  if (draft.allowInvalidCert) {
-    warnings.push(
-      'Sunucunun sertifikası doğrulanmadan bağlanılacak. Bağlantı şifreli; doğrulanmayan tek ' +
-        'şey karşı tarafın kimliği.',
-    );
-  }
-  return { ok: true, warnings };
+  return {
+    providerId: answer.saglayici,
+    passwordLoginClosed: answer.sifreyleGirisKapali === true,
+    candidates: answer.adaylar.map((candidate) => ({
+      host: candidate.sunucu,
+      port: candidate.port,
+      security: candidate.guvenlik,
+    })),
+  };
 }
 
 /** What `GET /ben` answers - see apps/api/src/onboarding-routes.ts `getMe`. */
@@ -185,8 +262,9 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   const [legalAcceptances, setLegalAcceptances] = useState<readonly LegalAcceptance[]>([]);
   const [legalCatalog, setLegalCatalog] = useState<LegalCatalog>({});
 
-  // ---------------------------------------------------- still the stand-in
+  // ------------------------------------------------------------- mailbox
   const [mailbox, setMailbox] = useState<Mailbox | null>(null);
+  // ---------------------------------------------------- still the stand-in
   const [upgradeFeature, setUpgradeFeature] = useState<GatedFeature | null>(null);
   const [dpaRequest, setDpaRequest] = useState<{ then?: () => void } | null>(null);
   const [mailboxOpen, setMailboxOpen] = useState(false);
@@ -226,6 +304,37 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       // Not fatal: the settings screen's register is empty until the next
       // successful read, which is a worse-looking screen, not a wrong one.
     }
+  }, []);
+
+  /** What is connected - `GET /ayarlar/posta`. Not fatal: the card says "not connected". */
+  const loadMailbox = useCallback(async (): Promise<void> => {
+    try {
+      const answer = await api<MailboxResponse>('/ayarlar/posta');
+      const box = answer.postaKutusu;
+      setMailbox(
+        box
+          ? { email: box.adres, host: box.sunucu, connectedAt: box.baglanmaTarihi, lastError: box.sonHata }
+          : null,
+      );
+    } catch {
+      setMailbox(null);
+    }
+  }, []);
+
+  const disconnectMailbox = useCallback(async (): Promise<void> => {
+    await api('/ayarlar/posta', { method: 'DELETE' });
+    setMailbox(null);
+  }, []);
+
+  // A 451 from any call puts the gate back up.
+  useEffect(() => {
+    onLegalPending = (pending) => {
+      setMailboxOpen(false);
+      setPendingLegal(pending);
+    };
+    return () => {
+      onLegalPending = null;
+    };
   }, []);
 
   // -------------------------------------------------------------- boot once
@@ -269,7 +378,12 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           : { status: me.paket.abonelikDurumu, planNameTr: me.paket.ad, endsAt: me.paket.donemSonu },
       );
 
-      if (me.bekleyenMetinler.length === 0) await loadLegalRegister();
+      // Both are refused with 451 while a legal text is pending; the gate reads
+      // them itself once the last one is accepted (`acceptLegal`).
+      if (me.bekleyenMetinler.length === 0) {
+        await loadLegalRegister();
+        if (me.paket.abonelikCanli) await loadMailbox();
+      }
       if (!cancelled) setBooted(true);
     }
 
@@ -328,7 +442,10 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         const next = previous.filter((key) => key !== document);
         // The last one cleared: the register can be read now, and this is the
         // one moment worth refreshing it from - everything before it was 451.
-        if (next.length === 0 && previous.length > 0) void loadLegalRegister();
+        if (next.length === 0 && previous.length > 0) {
+          void loadLegalRegister();
+          void loadMailbox();
+        }
         return next;
       });
       setLegalAcceptances((previous) => [
@@ -343,7 +460,7 @@ export function PanelProvider({ children }: { children: ReactNode }) {
         ...previous,
       ]);
     },
-    [legalCatalogFor, loadLegalRegister, username],
+    [legalCatalogFor, loadLegalRegister, loadMailbox, username],
   );
 
   const value = useMemo<PanelState>(
@@ -363,14 +480,14 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       requireDpa,
       legalAcceptances,
       openMailbox: () => setMailboxOpen(true),
-      disconnectMailbox: () => setMailbox(null),
+      disconnectMailbox,
       upgradeTo,
       delivery,
       setDelivery,
     }),
     [
       plan, booted, setPreviewPlan, subscriptionStatus, periodEnd, dpaAcceptedAt, mailbox, role, username,
-      requireDpa, legalAcceptances, upgradeTo, delivery, setDelivery,
+      requireDpa, legalAcceptances, upgradeTo, delivery, setDelivery, disconnectMailbox,
     ],
   );
 
@@ -454,18 +571,13 @@ export function PanelProvider({ children }: { children: ReactNode }) {
             <ConnectMailboxDialog
               onClose={() => setMailboxOpen(false)}
               onConnected={(email, host) => {
-                setMailbox({ email, host, connectedAt: new Date().toISOString() });
+                setMailbox({ email, host, connectedAt: new Date().toISOString(), lastError: null });
               }}
-              // No suggestion to prefill with: the mock address is gone
-              // along with the rest of lib/panel-data.ts's identity stand-in,
-              // and a real one is not part of GET /ben - the firm types its own.
-              suggestedEmail={''}
-              // The stand-in panel does not open sockets, so the two calls the
-              // dialog makes are answered here. Wired to the API they become
-              // `POST /ayarlar/posta/dene` and `PUT /ayarlar/posta`, which
-              // return exactly this shape - the dialog does not change.
-              onTest={previewMailboxCheck}
-              onSave={previewMailboxCheck}
+              // GET /ben carries no address - the firm types its own.
+              suggestedEmail={mailbox?.email ?? ''}
+              onDetect={detectMailbox}
+              onTest={(draft) => mailboxCall('/ayarlar/posta/dene', 'POST', draft)}
+              onSave={(draft) => mailboxCall('/ayarlar/posta', 'PUT', draft)}
             />
           )}
         </>

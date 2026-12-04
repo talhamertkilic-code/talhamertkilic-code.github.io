@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   PASSWORD_MIN_LENGTH,
+  RESET_CODE_LENGTH,
   burnPasswordTime,
   generateRecoveryCode,
+  generateResetCode,
   hashPassword,
   normaliseRecoveryCode,
+  normaliseResetCode,
   normaliseUsername,
   passwordProblem,
   usernameProblem,
@@ -222,5 +225,25 @@ describe('the recovery code', () => {
     for (let i = 0; i < 40; i += 1) {
       expect(generateRecoveryCode()).not.toMatch(/[ILOU]/);
     }
+  });
+});
+
+describe('the mailed reset code', () => {
+  it('is eight digits, zeros kept', () => {
+    for (let i = 0; i < 200; i += 1) {
+      expect(generateResetCode()).toMatch(/^\d{8}$/);
+    }
+    expect(RESET_CODE_LENGTH).toBe(8);
+  });
+
+  it('does not repeat itself in practice', () => {
+    const seen = new Set(Array.from({ length: 200 }, () => generateResetCode()));
+    expect(seen.size).toBeGreaterThan(195);
+  });
+
+  it('is accepted however it was copied back', () => {
+    expect(normaliseResetCode(' 1234 5678 ')).toBe('12345678');
+    expect(normaliseResetCode('1234-5678')).toBe('12345678');
+    expect(normaliseResetCode('abc')).toBe('');
   });
 });

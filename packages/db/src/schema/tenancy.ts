@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgEnum, pgTable, smallint, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 
 /** A law firm. The tenant boundary of the whole system. */
@@ -16,7 +16,8 @@ export const organizations = pgTable('organizations', {
   dpaAcceptedByUserId: uuid('dpa_accepted_by_user_id'),
 
   /**
-   * When the firm lost client delivery, by dropping to Solo or lapsing.
+   * When the firm lost client delivery - since 2026-10-05 only by lapsing, as
+   * every package has it.
    *
    * Separate from the entitlement on purpose: the entitlement answers "may they
    * use it?", this answers "when did they stop?", and only the second can start
@@ -108,6 +109,28 @@ export const authSessions = pgTable(
     index('auth_sessions_user_idx').on(t.userId, t.revokedAt),
   ],
 );
+
+/**
+ * The one-time code mailed to a member who forgot their password
+ * (`20261005100000`). One row per member: the latest request, the 24-hour window
+ * the daily cap counts in, and - once the worker has made it - the code's scrypt
+ * hash, its expiry and the wrong tries against it. The address is not here; it
+ * is the member's `notification_preferences.notify_email`, read at send time.
+ *
+ * No policy and no grant to mr_app. The doors are `app.request_password_reset`,
+ * `app.issue_password_reset_code`, `app.password_reset_code_for`,
+ * `app.password_reset_code_failed` and `app.spend_password_reset_code`.
+ */
+export const passwordResetCodes = pgTable('password_reset_codes', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull(),
+  windowStartedAt: timestamp('window_started_at', { withTimezone: true }).notNull(),
+  windowRequests: smallint('window_requests').notNull().default(1),
+  codeHash: text('code_hash'),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  failedAttempts: smallint('failed_attempts').notNull().default(0),
+});
 
 export const membershipRole = pgEnum('membership_role', ['owner', 'lawyer', 'assistant']);
 

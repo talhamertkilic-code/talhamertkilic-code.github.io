@@ -24,6 +24,7 @@ import { authErrorResponse } from './authenticate.js';
 import {
   deleteMailbox,
   getMailbox,
+  postMailboxDetect,
   postMailboxTest,
   putMailbox,
   type MailboxDeps,
@@ -33,6 +34,8 @@ import {
   postRecoverPassword,
   postRefresh,
   postRegister,
+  postRequestPasswordReset,
+  postResetPasswordWithCode,
   postSignIn,
   postSignOut,
   type AuthRoutesDeps,
@@ -188,7 +191,7 @@ const authRoutes: AuthRoutesDeps | null = auth
  * The firm's sending mailbox, over SMTP.
  *
  * Null when the deployment has no encryption key, which is a valid way to run
- * this: the whole Solo package needs none of it. The routes then answer 501
+ * this for a deployment that only reads and summarises. The routes then answer 501
  * rather than half-working - and storing a mailbox password without a key to
  * seal it is the one thing that must never be the fallback.
  */
@@ -231,9 +234,9 @@ const legalRoutes = legal ? createLegalRoutes(legal) : null;
  * KVKK tooling for the firm to answer its own clients.
  *
  * Available whenever authentication is configured, independently of whether
- * sending is: a firm on the Solo package holds no client list and has nothing to
- * export, but a firm that has downgraded still has to be able to answer requests
- * about the clients it used to have.
+ * sending is: a firm that never added a client has nothing to export, but a firm
+ * whose subscription lapsed still has to be able to answer requests about the
+ * clients it used to have.
  */
 const dsr: DsrDeps | null = auth
   ? { db: db.app, auth, log: (event) => logger.info(event) }
@@ -670,7 +673,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     url.pathname === '/oturum/yenile' ||
     url.pathname === '/cikis' ||
     url.pathname === '/sifre' ||
-    url.pathname === '/sifre/kurtar'
+    url.pathname === '/sifre/kurtar' ||
+    url.pathname === '/sifre/kod-iste' ||
+    url.pathname === '/sifre/kodla-sifirla'
   ) {
     if (!authRoutes) {
       send(res, {
@@ -718,6 +723,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         const refused = limited(req, RATE_LIMITS.recovery, 'kurtar');
         if (refused) { send(res, refused); return; }
         send(res, await postRecoverPassword(authRoutes, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname === '/sifre/kod-iste' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.passwordResetRequest, 'sifre-kod-iste');
+        if (refused) { send(res, refused); return; }
+        send(res, await postRequestPasswordReset(authRoutes, await readJsonBody(req)));
+        return;
+      }
+      if (url.pathname === '/sifre/kodla-sifirla' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.passwordResetCode, 'sifre-kodla');
+        if (refused) { send(res, refused); return; }
+        send(res, await postResetPasswordWithCode(authRoutes, await readJsonBody(req)));
         return;
       }
     } catch (error) {
@@ -914,6 +931,15 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send(res, await deleteMailbox(mailbox, req.headers.authorization));
           return;
         }
+      }
+      if (url.pathname === '/ayarlar/posta/saglayici' && method === 'POST' && mailbox) {
+        const refused = limited(req, RATE_LIMITS.mailboxDetect, 'posta-saglayici');
+        if (refused) {
+          send(res, refused);
+          return;
+        }
+        send(res, await postMailboxDetect(mailbox, req.headers.authorization, await readJsonBody(req)));
+        return;
       }
       if (url.pathname === '/ayarlar/posta/dene' && method === 'POST' && mailbox) {
         const refused = limited(req, RATE_LIMITS.mailboxProbe, 'posta-dene');

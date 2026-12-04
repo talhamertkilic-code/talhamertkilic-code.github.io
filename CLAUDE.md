@@ -39,9 +39,20 @@ değişiklik yanlıştır — kural değil.
    giriş adı ve şifrenin geri çevrilemez özetidir; `users.email` ve
    `users.auth_subject` düşürüldü. Bildirim adresi isteğe bağlıdır ve ayrı
    yerdedir (`notification_preferences.notify_email`) — kimlik değil, teslim
-   adresidir; vermeyen kullanıcıya bildirim gitmez. Bunun bedeli, unutulan şifre
-   için gönderilecek bir bağlantının da olmamasıdır; yerine kayıtta bir kez
-   gösterilen **kurtarma kodu** vardır. Eksiklik değil, aynı kararın iki yüzü.
+   adresidir; vermeyen kullanıcıya bildirim gitmez.
+
+   **Unutulan şifrenin iki yolu var** (2026-10-05, `20261005100000`). Bildirim
+   adresi veren üye, giriş adını yazıp o adrese **8 haneli, 15 dakikalık, tek
+   kullanımlık** bir kod ister; kodu **işçi** üretir, yalnızca scrypt özeti
+   veritabanına yazılır, kod kuyruğa da API'ye de hiç uğramaz (kuyrukta yalnızca
+   `user_id`) ve bizim `SMTP_URL`'imizden gider — büronun posta kutusundan değil.
+   Hesap başına dakikada 1 / günde 5 istek, kod başına 5 yanlış deneme; yanlış
+   deneme giriş kilidine ve kurtarma koduna **dokunmaz** (`20260926130000`
+   dersi). İstek ucu her durumda aynı 202'yi döner: "adres yok", "isim yok" ve
+   "gönderildi" dışarıdan ayırt edilemez. Adres vermeyen ya da adresine
+   ulaşamayan üye için kayıtta bir kez gösterilen **kurtarma kodu** durur.
+   Adres yine kimlik değildir: giriş giriş adıyla yapılır, adres yalnızca kodun
+   teslim yeridir.
 
    **Ad tutulmaz** — ne müvekkilin, ne kullanıcının, ne büronun
    (2026-09-13, `20260913140000_no_names`).
@@ -94,11 +105,25 @@ Kapalıyken büro müvekkil kaydedemez, hedefleme çalışmaz, gönderim kuyruğ
 dolmaz; açıkken üçü birden açılır. Üç ayrı anahtara bölünmez — bölünmüş bir
 kapının yarısı açık kalır ve bunu kimse fark etmez.
 
-**Solo kısıtlı bir sürüm değildir.** Ürünün tamamını taşır: tüm kaynaklar, sekiz
-özet stilinin hepsi, ham metin, provenans, düzenleme, onay, arşiv. Yapmadığı tek
-şey büronun kendi müvekkillerine e-posta göndermek — ki bu da büroyu başkasının
-kişisel verisi üzerinde veri sorumlusu yapan tek kısımdır. Çizgi, değerin
-bittiği yerden değil, yükümlülüğün başladığı yerden geçer.
+**Üç pakette de müvekkile gönderim açıktır** (2026-10-05, `20261005150000`);
+paketler kişi ve müvekkil sayısında ayrılır:
+
+| Paket | `users.max` | `recipients.max` |
+|---|---|---|
+| Solo | 1 (asistan yok) | 50 |
+| Büro | 6 | 200 |
+| Partner | sınırsız | sınırsız |
+
+2026-10-05'e kadar Solo'da gönderim kapalıydı ("çizgi yükümlülüğün başladığı
+yerden geçer"); Solo yavan kaldığı için kullanıcı kararıyla açıldı. Anahtar yine
+tektir ve artık onu kapatan tek şey canlı olmayan aboneliktir. Veri İşleyen
+Sözleşmesi pakete değil ilk müvekkile bağlıdır: hangi pakette olursa olsun büro
+ilk müvekkilini eklerken onaylar.
+
+Deneme sırasında küçük pakete geçiş (`app.choose_trial_plan`) büronun o paketin
+kişi ve müvekkil sınırına **sığmasını** ister; sığmayan büro geçemez. Sınırlar
+yalnızca bir sonraki eklemeyi reddeder — sınırın üstünde oturan bir büro kimsenin
+seçmediği ve hiçbir şeyin bildirmediği bir durumdur, kapıda engellenir.
 
 Yetkinin **tek otoritesi `app.org_has_entitlement`** SQL fonksiyonudur.
 TypeScript tarafındaki kopya yalnızca ekrana ne çizileceğini bilmek içindir ve
@@ -150,7 +175,9 @@ ikinci bir yol açıldığı gün baypas edilir.
   taslak, süre hatırlatması ve takip edilen kanunun değişmesi — üçü de bizden
   hukukçuya gider, `SMTP_URL` ile, ETK kapsamı dışında ve abonelikten çıkma
   jetonu olmadan. Taşıdıkları tek şey kamuya açık mevzuat bilgisi ve sayılardır;
-  müvekkil adı, adresi ya da özet metni **konmaz**.
+  müvekkil adı, adresi ya da özet metni **konmaz**. Dördüncüsü şifre sıfırlama
+  kodudur (`apps/worker/src/handlers/password-reset.ts`): aynı yoldan gider ve
+  koddan başka hiçbir şey taşımaz — giriş adı da, büro da yazılmaz.
 
   Üye hakkında elimizdeki tek adres `notification_preferences.notify_email`'dir
   ve onu üye kendisi yazar (kimlik kullanıcı adıdır — kırmızı çizgi #6). Boşsa
@@ -266,8 +293,8 @@ ikinci bir yol açıldığı gün baypas edilir.
   KVKK Aydınlatma Metni ve Kullanım Koşulları **panele girmeden önce** kişi
   başına onaylanır ve kabul edilmeden her ürün ucu 451 döner
   (`app.pending_legal_documents`). Veri İşleyen Sözleşmesi burada değildir:
-  müvekkil verisine kapı tutar, panele değil — Solo bürosu ona hiç ihtiyaç
-  duymaz ve Büro bürosuna ilk müvekkili eklerken sorulur.
+  müvekkil verisine kapı tutar, panele değil — müvekkil eklemeyen büro ona hiç
+  ihtiyaç duymaz, ekleyen büroya (her pakette) ilk müvekkili eklerken sorulur.
 
 - **Panelin kimlik/hukuki onay/abonelik durumu tek okumadır: `GET /ben`.**
   2026-09-27'ye kadar bu üçü `apps/web/lib/panel-data.ts`'teki sabit örnek
@@ -287,8 +314,36 @@ ikinci bir yol açıldığı gün baypas edilir.
   deneme/ödeme kilidini gösterir, çocuk ekranları hiç render etmez — kilit
   ekranının altında müvekkil listesi ya da taslak kutusu asla belirmez.
 
-  Müvekkil listesi, taslaklar ve posta kutusu ekranları hâlâ `panel-data.ts`
-  örnek verisiyle çalışır; bu ayrı ve büyük bir faz (panel↔API).
+  Posta kutusu 2026-10-01'de bağlandı (`/ayarlar/posta`); müvekkil listesi ve
+  taslaklar hâlâ `panel-data.ts` örnek verisiyle çalışır — ayrı ve büyük bir faz
+  (panel↔API).
+
+- **Posta kutusu bir form değil, bir rehberdir.** Hukukçu SMTP'yi bilmez ve
+  bilmek zorunda değildir: pencere yalnızca adresi ve bir şifreyi sorar.
+  Sağlayıcıyı adresin MX kaydından biz buluruz (`detectMailProvider`,
+  `POST /ayarlar/posta/saglayici`), hostingde var olan sunucu adlarını sırayla
+  deneriz, sağlayıcının istediği uygulama şifresinin adımlarını — her adımda o
+  sayfayı açan düğmeyle — gösteririz (`apps/web/lib/mailbox-guides.ts`).
+  Sunucu/port/şifreleme yalnızca "Gelişmiş" altındadır. Hata metni de
+  sağlayıcıya göre seçilir: API sebebi `sorun` olarak geçirir
+  (`classifySmtpFailure`), çünkü `describeSmtpFailure` `SMTP_URL`'yi düzenleyen
+  bize yazılmıştır ve `smtps://` der.
+
+  Ölçülen iki sağlayıcı gerçeği (2026-10-01): **Outlook.com/Hotmail kişisel
+  hesapları hiçbir şifreyle SMTP'ye giremez** (Microsoft basic auth'u kapattı,
+  "5.7.139") — pencere bunu şifre istemeden söyler. **Microsoft 365'te** şifreyle
+  SMTP 2026 sonuna kadar olduğu gibi çalışır, sonra varsayılan kapalı gelir
+  (yönetici açabilir); kesin kaldırma tarihi 2027'nin ikinci yarısında
+  duyurulacak. O gün Microsoft 365 büroları için tek yol OAuth olur ve bu,
+  kırmızı çizgi #7'nin "geri dönülmez" dediği karardır — önceden konuşulmalı.
+
+  Zincirin tamamı `apps/worker/src/deliver.live.test.ts`'te kanıtlı: route'un
+  mühürlediği gibi saklanan şifre işçide açılır, gerçek SMTP istemcisi
+  127.0.0.1'deki sunucuya giriş yapıp mektubu büronun adresinden teslim eder;
+  şifre sonradan değişirse mektup "gönderildi" sayılmaz ve panelde hata görünür.
+  Videolu anlatım (`public/videolar/posta-kutusu-baglama.mp4`) depo dışındaki
+  Remotion projesinde üretilir; pencerenin adımları değişirse video da yeniden
+  çekilir (`lib/mailbox-video.ts`).
 
 - **İstekten gelen her kimlik, sorguda kiracıya karşı da doğrulanır** — RLS
   birincil kontrol, açık `org_id` koşulu emniyet ağıdır. Worker zaten owner

@@ -13,6 +13,8 @@ import {
   postRecoverPassword,
   postRefresh,
   postRegister,
+  postRequestPasswordReset,
+  postResetPasswordWithCode,
   postSignIn,
   postSignOut,
   type AuthRoutesDeps,
@@ -49,6 +51,10 @@ vi.mock('@mr/db', async (importOriginal) => {
     changeOwnPassword: vi.fn(),
     recoveryCodeFor: vi.fn(),
     spendRecoveryCode: vi.fn(),
+    requestPasswordReset: vi.fn(),
+    passwordResetCodeFor: vi.fn(),
+    recordPasswordResetCodeFailure: vi.fn(),
+    spendPasswordResetCode: vi.fn(),
     acceptInvitation: vi.fn(),
     resolveMembership: vi.fn(),
   };
@@ -93,7 +99,7 @@ const membership = {
   subscriptionStatus: 'trialing',
   periodEnd: null,
   subscriptionLive: true,
-  pendingLegal: [],
+  pendingLegal: [], passwordUpdatedAt: new Date(0),
 };
 
 async function bearer(): Promise<string> {
@@ -547,5 +553,127 @@ describe('recovering a forgotten password', () => {
 
     expect(unknown.status).toBe(wrong.status);
     expect(unknown.body).toBe(wrong.body);
+  });
+});
+
+describe('a reset code by mail', () => {
+  /**
+   * Whether anything was sent is the database's business and the log's - never
+   * the response's. A different answer for "no such name" or "no address on
+   * file" would make this endpoint a list of customers.
+   */
+  it('answers the same whether or not a code was queued', async () => {
+    const s = await stubs();
+    s['requestPasswordReset']?.mockResolvedValue(true);
+    const queued = await postRequestPasswordReset(deps(), { kullaniciAdi: 'avukat' });
+    s['requestPasswordReset']?.mockResolvedValue(false);
+    const notQueued = await postRequestPasswordReset(deps(), { kullaniciAdi: 'yok-boyle-biri' });
+
+    expect(queued.status).toBe(202);
+    expect(notQueued.status).toBe(queued.status);
+    expect(notQueued.body).toBe(queued.body);
+    expect(queued.headers?.['Cache-Control']).toBe('no-store');
+  });
+
+  it('normalises the login name before asking the database', async () => {
+    const s = await stubs();
+    s['requestPasswordReset']?.mockResolvedValue(true);
+    await postRequestPasswordReset(deps(), { kullaniciAdi: '  Avukat ' });
+    expect(s['requestPasswordReset']).toHaveBeenCalledWith(expect.anything(), 'avukat');
+  });
+
+  it('refuses anything but a login name in the request', async () => {
+    const response = await postRequestPasswordReset(deps(), { kullaniciAdi: 'avukat', adres: 'a@b.co' });
+    expect(response.status).toBe(400);
+  });
+
+  it('resets with the right code and leaves the recovery code alone', async () => {
+    const s = await stubs();
+    s['passwordResetCodeFor']?.mockResolvedValue({ userId: USER, codeHash: await hashPassword('12345678') });
+    s['spendPasswordResetCode']?.mockResolvedValue(true);
+
+    const response = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'avukat',
+      kod: '1234 5678',
+      yeniSifre: 'yeni bir parola cumlesi',
+    });
+
+    expect(response.status).toBe(200);
+    expect(s['setPassword']).toHaveBeenCalledTimes(1);
+    const input = s['setPassword']?.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(input['reason']).toBe('reset_code_used');
+    expect(input['recoveryCodeHash']).toBeUndefined();
+    expect(String(input['passwordHash'])).toMatch(/^scrypt\$/);
+  });
+
+  /** The 20260926130000 lesson, applied: a wrong guess counts, it does not spend. */
+  it('counts a wrong code against the code and does not spend it', async () => {
+    const s = await stubs();
+    const codeHash = await hashPassword('12345678');
+    s['passwordResetCodeFor']?.mockResolvedValue({ userId: USER, codeHash });
+
+    const response = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'avukat',
+      kod: '87654321',
+      yeniSifre: 'yeni bir parola cumlesi',
+    });
+
+    expect(response.status).toBe(403);
+    expect(s['recordPasswordResetCodeFailure']).toHaveBeenCalledWith(expect.anything(), {
+      userId: USER,
+      expectedHash: codeHash,
+    });
+    expect(s['spendPasswordResetCode']).not.toHaveBeenCalled();
+    expect(s['setPassword']).not.toHaveBeenCalled();
+    expect(s['recordFailedSignIn']).not.toHaveBeenCalled();
+  });
+
+  it('answers the same for no live code as for a wrong one', async () => {
+    const s = await stubs();
+    s['passwordResetCodeFor']?.mockResolvedValue(null);
+    const none = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'yok',
+      kod: '12345678',
+      yeniSifre: 'yeni bir parola cumlesi',
+    });
+
+    s['passwordResetCodeFor']?.mockResolvedValue({ userId: USER, codeHash: await hashPassword('00000000') });
+    const wrong = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'avukat',
+      kod: '12345678',
+      yeniSifre: 'yeni bir parola cumlesi',
+    });
+
+    expect(none.status).toBe(403);
+    expect(none.status).toBe(wrong.status);
+    expect(none.body).toBe(wrong.body);
+  });
+
+  it('refuses a right code that was spent or expired in the meantime', async () => {
+    const s = await stubs();
+    s['passwordResetCodeFor']?.mockResolvedValue({ userId: USER, codeHash: await hashPassword('12345678') });
+    s['spendPasswordResetCode']?.mockResolvedValue(false);
+
+    const response = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'avukat',
+      kod: '12345678',
+      yeniSifre: 'yeni bir parola cumlesi',
+    });
+
+    expect(response.status).toBe(403);
+    expect(s['setPassword']).not.toHaveBeenCalled();
+  });
+
+  it('refuses a weak new password before looking at the code', async () => {
+    const s = await stubs();
+    const response = await postResetPasswordWithCode(deps(), {
+      kullaniciAdi: 'avukat',
+      kod: '12345678',
+      yeniSifre: 'kisa',
+    });
+
+    expect(response.status).toBe(400);
+    expect(body(response)['alan']).toBe('yeniSifre');
+    expect(s['passwordResetCodeFor']).not.toHaveBeenCalled();
   });
 });

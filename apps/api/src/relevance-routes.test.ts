@@ -36,7 +36,7 @@ const SOURCE = '77777777-7777-4777-8777-777777777777';
 
 const auth: AuthProvider = {
   name: 'test',
-  verify: async () => ({ subject: '22222222-2222-4222-8222-222222222222', username: 'avukat', expiresAt: new Date(Date.now() + 3_600_000) }),
+  verify: async () => ({ subject: '22222222-2222-4222-8222-222222222222', username: 'avukat', expiresAt: new Date(Date.now() + 3_600_000), issuedAt: new Date() }),
 };
 const deps = { db: {} as Database, auth, log: () => {} };
 const bearer = 'Bearer t';
@@ -51,7 +51,7 @@ async function asRole(role: 'owner' | 'lawyer' | 'assistant') {
     planKey: 'buro',
     subscriptionStatus: 'active',
     periodEnd: null,
-    subscriptionLive: true, pendingLegal: [],
+    subscriptionLive: true, pendingLegal: [], passwordUpdatedAt: new Date(0),
   });
 }
 

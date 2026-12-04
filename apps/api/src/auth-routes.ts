@@ -11,6 +11,7 @@ import {
   hashRefreshToken,
   issueAccessToken,
   normaliseRecoveryCode,
+  normaliseResetCode,
   normaliseUsername,
   passwordProblem,
   usernameProblem,
@@ -21,7 +22,11 @@ import {
   acceptInvitation,
   beginSignIn,
   changeOwnPassword,
+  passwordResetCodeFor,
+  recordPasswordResetCodeFailure,
   recoveryCodeFor,
+  requestPasswordReset,
+  spendPasswordResetCode,
   spendRecoveryCode,
   recordFailedSignIn,
   register,
@@ -44,11 +49,11 @@ import { parseBody } from './validation.js';
  * office running on Microsoft 365 or its own domain had to open a Google account
  * to use a product about the Resmî Gazete.
  *
- * What replaced it is a username, a password and no address at all - so there is
- * no reset link to send, and a one-time recovery code takes its place. That is
- * the one design decision here worth arguing with, and the alternative was
- * collecting an address we would otherwise never write to, which red line #6
- * exists to prevent.
+ * What replaced it is a username and a password, not an address. Two ways back
+ * from a forgotten password: a one-time code mailed to the notification address
+ * the member chose to give us (`20261005100000`), and the recovery code shown
+ * once at registration, for the member who gave none. The address is never the
+ * identity - red line #6 - only where a code can be delivered.
  *
  * Two connections. Everything that acts for a signed-in person goes through
  * mr_app, where row-level security decides. Registration, sign-in and the
@@ -92,7 +97,7 @@ function signInRefused(): HttpResponse {
     error: 'Giriş adı ya da şifre hatalı.',
     notTr:
       'Art arda hatalı denemeden sonra hesap kısa süreliğine kilitlenir. ' +
-      'Şifrenizi unuttuysanız kurtarma kodunuzla sıfırlayabilirsiniz.',
+      'Şifrenizi unuttuysanız “Şifremi unuttum” ile e-postanıza kod isteyebilir ya da kurtarma kodunuzu kullanabilirsiniz.',
   });
 }
 
@@ -205,8 +210,9 @@ export async function postRegister(
     // anything else, and say that we cannot show it again.
     kurtarmaKodu: recoveryCode,
     kurtarmaKoduNotTr:
-      'Bu kodu bir yere kaydedin. Şifrenizi unutursanız hesabınıza dönmenin tek yolu budur: ' +
-      'e-posta adresinizi tutmadığımız için size sıfırlama bağlantısı gönderemeyiz. Kod bir kez gösterilir.',
+      'Bu kodu bir yere kaydedin. Şifrenizi unutursanız panelde verdiğiniz bildirim adresine kod ' +
+      'isteyebilirsiniz; adres vermediyseniz ya da e-postanıza ulaşamıyorsanız hesabınıza dönmenin yolu ' +
+      'bu koddur. Kod bir kez gösterilir.',
     deneme: {
       verildi: membership.trialGranted,
       bitis: membership.trialEndsAt?.toISOString() ?? null,
@@ -216,7 +222,7 @@ export async function postRegister(
         : 'Bu giriş adı deneme hakkını daha önce kullanmış. Devam etmek için abonelik başlatmanız gerekiyor.',
     },
     sonrakiAdimTr:
-      'Panele girmeden önce KVKK Aydınlatma Metni ve Kullanım Koşulları’nı onaylamanız istenir.',
+      'Panele girmeden önce KVKK Aydınlatma Metni’ni okuduğunuzu işaretlemeniz ve Kullanım Koşulları’nı kabul etmeniz istenir.',
   });
 }
 
@@ -419,9 +425,9 @@ const recoverySchema = z
 /**
  * POST /sifre/kurtar - the way back in when the password is gone.
  *
- * There is no address to send a link to, which is the consequence of not
- * collecting one. This is what replaces it: a code shown once at registration
- * and stored only as a hash.
+ * The second way back, for the member who gave no notification address or can
+ * no longer open it: a code shown once at registration and stored only as a
+ * hash. The first is the mailed code (`postResetPasswordWithCode`).
  *
  * Read, verify, then spend - in that order, and the order is the whole point.
  * It used to spend before verifying, on the theory that a code is single-use
@@ -449,7 +455,8 @@ export async function postRecoverPassword(
   const refused = json(403, {
     error: 'Giriş adı ya da kurtarma kodu hatalı.',
     notTr:
-      'Kurtarma kodu tek kullanımlıktır. Kodunuz yoksa büronuzun sahibi panelden şifrenizi sıfırlayabilir.',
+      'Kurtarma kodu tek kullanımlıktır. Kodunuz yoksa bildirim adresinize sıfırlama kodu isteyebilir ' +
+      'ya da büronuzun sahibinden şifrenizi panelden sıfırlamasını isteyebilirsiniz.',
   });
 
   if (!holder) {
@@ -498,6 +505,117 @@ export async function postRecoverPassword(
     notTr:
       'Şifreniz değiştirildi ve tüm oturumlar kapatıldı. Yeni kurtarma kodunuzu kaydedin: ' +
       'eskisi kullanıldı ve bir daha çalışmaz.',
+  });
+}
+
+const resetRequestSchema = z.object({ kullaniciAdi: usernameField }).strict();
+
+/**
+ * POST /sifre/kod-iste - mail me a reset code.
+ *
+ * The answer is the same whatever happened: an unknown name, a member who gave
+ * no notification address, a request inside the one-a-minute / five-a-day cap,
+ * and a code on its way all return this 202. Saying which would turn the
+ * endpoint into a list of customers and of who among them gave an address.
+ *
+ * Nothing is mailed from here. The database records the request and enqueues an
+ * id; the worker makes the code, stores its hash and sends it from SMTP_URL - so
+ * this handler does the same small amount of work on every path, and the plain
+ * code never passes through the API or the queue.
+ */
+export async function postRequestPasswordReset(
+  deps: AuthRoutesDeps,
+  body: unknown,
+): Promise<HttpResponse> {
+  const parsed = parseBody(resetRequestSchema, body);
+  if (!parsed.ok) return parsed.response;
+
+  const username = normaliseUsername(parsed.data.kullaniciAdi);
+  const queued = await requestPasswordReset(deps.ownerDb, username);
+  // The log may know; the response must not.
+  deps.log?.({ event: queued ? 'password_reset_requested' : 'password_reset_not_queued' });
+
+  return json(202, {
+    notTr:
+      'Bu giriş adına kayıtlı bir bildirim adresi varsa, 8 haneli sıfırlama kodu birkaç dakika içinde ' +
+      'oraya gönderilir. Kod 15 dakika geçerlidir. Gelmezse gereksiz (spam) klasörüne bakın; ' +
+      'bildirim adresi vermediyseniz kurtarma kodunuzu kullanın.',
+  });
+}
+
+const resetWithCodeSchema = z
+  .object({
+    kullaniciAdi: usernameField,
+    kod: z.string().min(1, 'Kod gerekli.').max(32),
+    yeniSifre: passwordField,
+  })
+  .strict();
+
+/**
+ * POST /sifre/kodla-sifirla - the mailed code, and a new password.
+ *
+ * The same read, verify, spend order as the recovery code, for the same reason
+ * (`20260926130000`). What a wrong guess costs here: one of the code's five
+ * tries. Never the account's sign-in lock, never the recovery code - the worst a
+ * stranger with a login name can do is end one mailed code, and the member asks
+ * for another.
+ *
+ * The recovery code is left as it is: it was not used, and it is still the way
+ * back for the day the mailbox is the thing that is lost.
+ */
+export async function postResetPasswordWithCode(
+  deps: AuthRoutesDeps,
+  body: unknown,
+): Promise<HttpResponse> {
+  const parsed = parseBody(resetWithCodeSchema, body);
+  if (!parsed.ok) return parsed.response;
+
+  const weak = passwordProblem(parsed.data.yeniSifre);
+  if (weak) return json(400, { error: weak, alan: 'yeniSifre' });
+
+  const refused = json(403, {
+    error: 'Giriş adı ya da kod hatalı, ya da kodun süresi doldu.',
+    notTr: 'Kod 15 dakika geçerlidir ve beş yanlış denemeden sonra çalışmaz. Yeni bir kod isteyebilirsiniz.',
+  });
+
+  const code = normaliseResetCode(parsed.data.kod);
+  const username = normaliseUsername(parsed.data.kullaniciAdi);
+  const holder = await passwordResetCodeFor(deps.ownerDb, username);
+
+  if (!holder) {
+    // Same work, same answer: no code must not return faster than a wrong one.
+    await burnPasswordTime(code);
+    return refused;
+  }
+
+  const check = await verifyPassword(code, holder.codeHash);
+  if (!check.valid) {
+    await recordPasswordResetCodeFailure(deps.ownerDb, {
+      userId: holder.userId,
+      expectedHash: holder.codeHash,
+    });
+    deps.log?.({ event: 'password_reset_code_refused', userId: holder.userId });
+    return refused;
+  }
+
+  const spent = await spendPasswordResetCode(deps.ownerDb, {
+    userId: holder.userId,
+    expectedHash: holder.codeHash,
+  });
+  if (!spent) {
+    deps.log?.({ event: 'password_reset_code_already_spent', userId: holder.userId });
+    return refused;
+  }
+
+  await setPassword(deps.ownerDb, {
+    userId: holder.userId,
+    passwordHash: await hashPassword(parsed.data.yeniSifre),
+    reason: 'reset_code_used',
+  });
+
+  deps.log?.({ event: 'password_reset_with_code', userId: holder.userId });
+  return json(200, {
+    notTr: 'Şifreniz değiştirildi ve tüm oturumlar kapatıldı. Yeni şifrenizle giriş yapabilirsiniz.',
   });
 }
 

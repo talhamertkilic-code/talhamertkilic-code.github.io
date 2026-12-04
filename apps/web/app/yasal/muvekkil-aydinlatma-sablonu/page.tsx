@@ -39,7 +39,7 @@ export default function ClientNoticeTemplatePage() {
           önce kendi değerlendirmenizi yapın.
         </p>
       }
-      version="1.1"
+      version="1.2"
       sections={[
         {
           id: 'kullanim',
@@ -118,6 +118,49 @@ export default function ClientNoticeTemplatePage() {
                 şikâyet hakkınız saklıdır (KVKK m.14).
               </p>
             </div>
+          ),
+        },
+        {
+          id: 'acik-riza',
+          title: 'Açık rıza metni: yalnızca gerektiğinde, ayrı olarak',
+          content: (
+            <>
+              <ul>
+                <li>
+                  <strong>Müvekkilleriniz için açık rıza istemeyin.</strong> Mevcut müvekkil ilişkisinde işleme
+                  KVKK m.5/2-c ve m.5/2-f’ye dayanır. Kanunda başka bir sebep varken açık rıza istemek, Kişisel
+                  Verileri Koruma Kurulu’na göre ilgili kişiyi yanıltır ve hukuka aykırıdır.
+                </li>
+                <li>
+                  Açık rıza yalnızca müvekkiliniz olmayan, bültene kendisi kaydolan kişiler için gerekir. Kurul’un
+                  18.02.2026 tarihli ve 2026/347 sayılı ilke kararı gereği bu metin aydınlatma metninden{' '}
+                  <strong>ayrı başlık altında ve ayrı bir beyanla</strong> alınır; aynı sayfadaysa alt alta durur.
+                </li>
+                <li>
+                  Aydınlatma metni için kişiden yalnızca “okudum, bilgilendirildim” beyanı alınır; “okudum, kabul
+                  ediyorum” dedirtilmez. Açık rıza kutusu önceden işaretli olmaz ve bültene kayıt bu kutuya bağlanmaz.
+                </li>
+              </ul>
+              <div className="mt-4 rounded-card border border-black/10 bg-white p-6">
+                <p>
+                  <strong>Mevzuat Bülteni Açık Rıza Metni</strong>
+                </p>
+                <p>
+                  <Blank>Büro unvanı</Blank> tarafından tarafıma mevzuat değişikliklerine ilişkin bilgilendirme
+                  gönderilebilmesi için e-posta adresimin, seçtiğim ilgi konularımın ve dil tercihimin, Mevzuat
+                  Bilgilendirmesi Kapsamında Kişisel Verilerin İşlenmesine İlişkin Aydınlatma Metni’nde anlatıldığı
+                  şekilde işlenmesine açık rıza veriyorum.
+                </p>
+                <p>
+                  Rızamı her iletinin altındaki bağlantıyla ya da <Blank>Büro e-posta adresi</Blank> adresine
+                  yazarak dilediğim an geri alabileceğimi biliyorum.
+                </p>
+                <p className="text-[0.92em] text-text-on-paper-muted">
+                  Formda iki ayrı kutu: “Aydınlatma metnini okudum, bilgilendirildim.” ve “Açık rıza metnini okudum,
+                  e-posta adresimin bülten gönderimi için işlenmesine açık rıza veriyorum.” — ikisi de boş başlar.
+                </p>
+              </div>
+            </>
           ),
         },
         {

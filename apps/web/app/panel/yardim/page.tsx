@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { OpenGuideFromHash } from '@/components/panel/OpenGuideFromHash';
 import { Shell } from '@/components/panel/Shell';
-import { CONTACT, LIVE_SOURCE_COUNT } from '@/lib/product';
+import { CONTACT, LIVE_SOURCE_COUNT, planByKey } from '@/lib/product';
+import { MAILBOX_VIDEO_POSTER, MAILBOX_VIDEO_SRC } from '@/lib/mailbox-video';
 
 export const metadata = { title: 'Yardım' };
 
@@ -23,8 +25,8 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
           yayınlar <Link href="/panel">Yayımlananlar</Link> kutusuna flaş bültenle birlikte düşer.
         </p>
         <p>
-          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, posta kutunuzu SMTP
-          ayarlarıyla bağlayın (hangi sağlayıcı olursa),
+          Müvekkillerinize yazacaksanız — her pakette vardır — sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, posta kutunuzu
+          Ayarlar’dan bağlayın (adresinizi yazarsınız, gerisini adım adım gösteririz),
           müvekkillerinizi onay kaynaklarıyla ekleyin. Bu adımlar Yayımlananlar sayfasının üstündeki
           kurulum kartında da durur.
         </p>
@@ -70,22 +72,40 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: 'posta-kutusu',
-    title: 'Posta kutusunu bağlarken ne istiyorsunuz?',
+    title: 'Posta kutumu nasıl bağlarım?',
     body: (
       <>
         <p>
-          Sağlayıcınızın giden posta (SMTP) ayarlarını: sunucu, port, şifreleme türü, kullanıcı adı ve
-          şifre. Bunları panelde girersiniz; başka bir sitede oturum açmanız gerekmez. Şifreniz
-          veritabanında ayrıca şifrelenerek saklanır ve hiçbir ekranda geri gösterilmez.
+          <Link href="/panel/ayarlar">Ayarlar</Link> → “Gönderim posta kutusu” → “Posta kutusu bağla”.
+          Yalnızca büro yöneticisi bağlayabilir. İki adımdır:
         </p>
+        <video
+          src={MAILBOX_VIDEO_SRC}
+          poster={MAILBOX_VIDEO_POSTER}
+          controls
+          playsInline
+          preload="none"
+          className="w-full rounded-xl border border-black/10 bg-black"
+        >
+          Tarayıcınız videoyu oynatamıyor. Aşağıdaki adımlar aynı anlatımı içerir.
+        </video>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>
+            <strong>Adresinizi yazın.</strong> Müvekkillerinizin göreceği adres, ör.{' '}
+            <span className="cite">avukat@buroadi.av.tr</span>. Adresin hangi sağlayıcıda olduğunu
+            (Google, Microsoft 365, Yandex, hosting firmanız…) biz buluruz.
+          </li>
+          <li>
+            <strong>Şifreyi yapıştırın.</strong> Sağlayıcınız ayrı bir “uygulama şifresi” istiyorsa
+            ekranda adım adım nereden alacağınızı, hangi düğmeye basacağınızı gösteririz; her adımda
+            ilgili sayfayı açan bir düğme vardır. “Bağla”ya basınca sunucu ayarlarını biz deneriz.
+          </li>
+        </ol>
         <p>
-          <strong>Gelen kutunuz okunamaz.</strong> SMTP yalnızca gönderim protokolüdür; okuma diye bir
-          komutu yoktur. Taslaklarınıza, kişilerinize, takviminize ya da dosyalarınıza da erişilmez.
-        </p>
-        <p>
-          Bağlantı kaydedilmeden önce denenir: sunucuya bağlanılamıyorsa ya da şifre kabul edilmiyorsa
-          kayıt yapılmaz ve nedeni ekranda yazar. Bağlantıyı Ayarlar’dan istediğiniz an kaldırabilirsiniz;
-          şifre aynı anda silinir. Bağlamak gönderim başlatmaz — hiçbir ileti onayınız olmadan çıkmaz.
+          Şifre kabul edilmezse hiçbir şey kaydedilmez ve ne yapmanız gerektiği ekranda yazar. Şifreniz
+          şifrelenerek saklanır ve hiçbir ekranda geri gösterilmez. Bağlantı yalnızca gönderim yapar:{' '}
+          <strong>gelen kutunuz okunamaz</strong>. Bağlamak gönderim başlatmaz — hiçbir ileti onayınız
+          olmadan çıkmaz; bağlantıyı istediğiniz an kaldırabilirsiniz.
         </p>
       </>
     ),
@@ -96,26 +116,32 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Büyük sağlayıcılar hesabın kendi şifresini SMTP’de kabul etmez; bunun yerine{' '}
-          <strong>uygulama şifresi</strong> isterler. Gmail ve Google Workspace’te 2 adımlı doğrulamayı
-          açıp 16 harfli bir uygulama şifresi oluşturursunuz; Yahoo, Yandex ve iCloud da aynı şekilde
-          çalışır. Şifreyi boşluksuz yazın: sağlayıcılar okunsun diye dörtlü gruplar hâlinde gösterir.
+          Google, Yandex, Yahoo ve iCloud hesabın kendi şifresiyle dışarıdan e-posta gönderilmesine izin
+          vermez. Bunun yerine yalnızca bu iş için bir <strong>uygulama şifresi</strong> üretirsiniz
+          (Google’da 16 harf). Bağlama ekranı sizi doğru sayfaya götürür; şifreyi boşluklarıyla
+          yapıştırabilirsiniz.
         </p>
         <p>
-          Microsoft 365’te ayrıca <span className="cite">SMTP AUTH</span> ayarının o posta kutusu için
-          açık olması gerekir; kiracı genelinde kapalı gelir ve yöneticiniz yönetim merkezinden açar.
+          <strong>Microsoft 365:</strong> dışarıdan gönderme izni posta kutusu başına açılır ve bunu büronuzun
+          Microsoft 365 yöneticisi (çoğu zaman bilişim firmanız) yapar. Bağlama ekranında yöneticinize
+          gönderebileceğiniz hazır bir mesaj vardır. Microsoft bu izni 2026 sonundan itibaren varsayılan
+          olarak kapalı getirecek; yöneticiniz yine açabilir.
         </p>
         <p>
-          Kendi alan adınız hosting firmanızdaysa sunucu genellikle{' '}
-          <span className="cite">mail.alanadiniz.com.tr</span> olur ve panelinizde “E-posta hesapları →
-          Bağlantı ayarları” altında yazar. 465 çalışmazsa 587 + STARTTLS deneyin.
+          <strong>Outlook.com / Hotmail kişisel hesapları bağlanamaz:</strong> Microsoft bu hesaplarda
+          şifreyle gönderimi tamamen kapattı. Büronuzun alan adlı adresini ya da bir Gmail adresini
+          kullanın.
         </p>
         <p>
-          Paylaşımlı hostingde sertifika çoğu zaman sizin adınıza değil sağlayıcının sunucu adına
-          düzenlenmiştir; bu durumda “sunucunun kimliği doğrulanamadı” deriz ve size onay kutusunu
-          <strong> ancak o zaman</strong> gösteririz. İşaretlerseniz bağlantı yine şifreli kalır;
-          vazgeçilen tek şey karşı tarafın adının doğrulanmasıdır ve kararınız kaydedilir. Kalıcı çözüm
-          hosting firmanızdan alan adınıza ait bir sertifika istemektir.
+          <strong>Hosting firmanızdaki adres</strong> (Natro, Turhost vb.): ayrı şifre gerekmez, webmail’e
+          girdiğiniz şifreyi yazarsınız. Bilmiyorsanız hosting panelinizdeki “E-posta Hesapları”ndan
+          sıfırlayabilir ya da hosting firmanızdan isteyebilirsiniz.
+        </p>
+        <p>
+          Paylaşımlı hostingde sunucunun sertifikası çoğu zaman sizin değil hosting firmasının adına
+          düzenlenmiştir. Bu durumda size “yine de bağlan” seçeneğini <strong>ancak o zaman</strong>{' '}
+          gösteririz. Bağlantı yine şifreli kalır; vazgeçilen tek şey karşı sunucunun adının
+          doğrulanmasıdır ve kararınız kaydedilir.
         </p>
       </>
     ),
@@ -126,14 +152,17 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Kayıt olurken size bir kez gösterilen <strong>kurtarma kodunuzla</strong> sıfırlayabilirsiniz.
-          E-posta adresinizi tutmadığımız için size sıfırlama bağlantısı gönderemeyiz; tutmadığımız bir
-          adres de sızamaz, ve bu ikisi aynı kararın iki yüzüdür.
+          Giriş ekranında <strong>Şifremi unuttum</strong>’a basın ve giriş adınızı yazın. Panelde
+          “Hesabım ve bildirimler” sayfasına bir <strong>bildirim adresi</strong> verdiyseniz oraya 8
+          haneli bir kod göndeririz; kod 15 dakika geçerlidir ve yeni şifrenizle birlikte girilir.
+          Adresiniz kimliğiniz değildir, yalnızca kodun gittiği yerdir — giriş yine giriş adınızla yapılır.
         </p>
         <p>
-          Kodunuz da yoksa: büro üyesiyseniz büronuzun sahibi panelden şifrenizi sıfırlayabilir. Büro
-          sahibiyseniz ve kodunuz yoksa hesabı açmamızın bir yolu yoktur — kimliğinizi doğrulayacak
-          hiçbir veri elimizde değildir. Kodu bir parola yöneticisinde saklayın.
+          Adres vermediyseniz ya da e-postanıza ulaşamıyorsanız, kayıt olurken bir kez gösterilen{' '}
+          <strong>kurtarma kodunuzla</strong> sıfırlayabilirsiniz. İkisi de yoksa: büro üyesiyseniz
+          büronuzun sahibi panelden şifrenizi sıfırlayabilir. Büro sahibiyseniz ve iki yol da kapalıysa
+          hesabı açmamızın bir yolu yoktur — kimliğinizi doğrulayacak hiçbir veri elimizde değildir.
+          Bir bildirim adresi verin ve kurtarma kodunu bir parola yöneticisinde saklayın.
         </p>
       </>
     ),
@@ -246,9 +275,10 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Solo ürünün tamamını taşır: bütün kaynaklar, sekiz özet stili, üç dilde özet, ham metin, düzenleme,
-          onay ve arşiv — ve tek kullanıcılıdır, yalnızca siz. Büro buna ekibi (asistan hazırlar, avukat
-          onaylar), müvekkil listesini ve büronuzun e-posta hesabından müvekkile gönderimi ekler; 6 kişi ve 50
-          müvekkile kadar. Daha fazlası Partner’da, teklif usulüyle.
+          onay, arşiv ve büronuzun e-posta hesabından {planByKey('solo').clientLimit} müvekkile kadar gönderim — ve tek
+          kullanıcılıdır, yalnızca siz. Büro buna ekibi (asistan hazırlar, avukat onaylar) ekler ve müvekkil
+          sınırını yükseltir: {planByKey('buro').seats} kişi ve {planByKey('buro').clientLimit} müvekkile kadar. Daha fazlası
+          Partner’da, teklif usulüyle.
         </p>
         <p>
           Paketinizde kapalı bir şeye tıkladığınızda hangi pakette olduğu ve neden orada olduğu açıklanır.
@@ -262,7 +292,7 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     title: 'Bir müvekkil verisinin silinmesini isterse?',
     body: (
       <p>
-        Büro paketinde veri sahibi başvurusunu panelden kaydedersiniz; yasal süre otuz gündür ve kalan
+        Veri sahibi başvurusunu panelden kaydedersiniz; yasal süre otuz gündür ve kalan
         süre gösterilir. Silme talebinde adres adres olmaktan çıkar; onay ve gönderim kayıtları ETK ispat
         yükü için saklanır. Müvekkil verisi üzerinde veri sorumlusu büronuzdur, biz veri işleyeniz.
       </p>
@@ -273,6 +303,7 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
 export default function HelpPage() {
   return (
     <Shell title="Yardım" lede="İlk haftada sorulanlar ve bize nasıl ulaşacağınız">
+      <OpenGuideFromHash />
       <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
           {GUIDES.map((guide, i) => (

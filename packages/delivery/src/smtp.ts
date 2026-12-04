@@ -218,7 +218,9 @@ function fromUrl(url: string): SmtpSettings {
  */
 export async function verifySmtpConnection(
   connection: string | SmtpSettings,
-): Promise<{ ok: true } | { ok: false; problemTr: string; certificate: boolean }> {
+): Promise<
+  { ok: true } | { ok: false; problemTr: string; certificate: boolean; problem: SmtpFailureKind }
+> {
   const transport = createSmtpTransport(connection);
   try {
     await transport.verify();
@@ -231,6 +233,7 @@ export async function verifySmtpConnection(
       ok: false,
       problemTr: describeSmtpFailure(error),
       certificate: isCertificateProblem(error),
+      problem: classifySmtpFailure(error),
     };
   } finally {
     // A pooled transport keeps the process alive until it is closed, and this
@@ -386,6 +389,42 @@ export function smtpSettingsWarnings(input: {
   }
 
   return warnings;
+}
+
+/**
+ * Which setting a failed connection points at, as a word a screen can switch on.
+ *
+ * `describeSmtpFailure` speaks to whoever edits `SMTP_URL`, so it talks about
+ * `smtps://`. The panel's reader is a lawyer who has never seen that string and
+ * needs a different sentence for the same cause - and a sentence that differs by
+ * provider, because "the password was refused" means "you need an app password"
+ * at Google and "the mailbox password is wrong" at a hosting firm. So the route
+ * passes the cause through and the screen chooses the words.
+ *
+ * Same order of tests as `describeSmtpFailure`: a certificate error on port 465
+ * can also mention a timeout, and the more specific answer wins.
+ */
+export type SmtpFailureKind =
+  | 'auth'
+  | 'host_not_found'
+  | 'unreachable'
+  | 'tls_mismatch'
+  | 'certificate'
+  | 'rejected'
+  | 'other';
+
+export function classifySmtpFailure(error: unknown): SmtpFailureKind {
+  const code = (error as { code?: string })?.code ?? '';
+  const responseCode = (error as { responseCode?: number })?.responseCode;
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (isAuthFailure(error)) return 'auth';
+  if (code === 'EDNS' || /ENOTFOUND|EAI_AGAIN/.test(message)) return 'host_not_found';
+  if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || /timeout/i.test(message)) return 'unreachable';
+  if (/wrong version number|ssl3_get_record|unknown protocol/i.test(message)) return 'tls_mismatch';
+  if (isCertificateProblem(error)) return 'certificate';
+  if (typeof responseCode === 'number' && responseCode >= 500) return 'rejected';
+  return 'other';
 }
 
 /**

@@ -131,7 +131,7 @@ export const de: SiteCopy = {
   workday: {
     eyebrow: 'Jeden Tag',
     title: 'Liest, sichtet und schreibt für Sie vor.| *Die Unterschrift bleibt bei Ihnen.*',
-    lede: 'Mevzudar ist kein Archiv, sondern ein Schreibtisch, den Sie jeden Morgen aufschlagen: allein sichtet er Ihre Agenda, mit einer Kanzlei im Rücken legt er den Mandantenbrief zur Freigabe bereit.',
+    lede: 'Mevzudar ist kein Archiv, sondern ein Schreibtisch, den Sie jeden Morgen aufschlagen: Er sichtet Ihre Agenda und legt den Mandantenbrief zur Freigabe bereit — allein wie im Team.',
     desks: {
       solo: {
         eyebrow: 'Allein',
@@ -140,10 +140,10 @@ export const de: SiteCopy = {
         plans: 'In Solo, Büro und Partner',
       },
       buro: {
-        eyebrow: 'Mit Ihrer Kanzlei',
+        eyebrow: 'Mit Ihren Mandanten',
         title: 'Der Mandantenbrief ist keine Aufgabe, sondern *eine Freigabe*.',
-        lede: 'An den richtigen Mandanten, aus der eigenen Adresse Ihrer Kanzlei, mit Ihrer Freigabe. Das Team bereitet vor, die Freigabe erteilt die Kanzlei; an den Rest erinnert das System.',
-        plans: 'In Büro und Partner',
+        lede: 'An den richtigen Mandanten, aus der eigenen Adresse Ihrer Kanzlei, mit Ihrer Freigabe. In Büro bereitet das Team vor und die Kanzlei gibt frei; an den Rest erinnert das System.',
+        plans: 'In jedem Paket · Team in Büro und Partner',
       },
     },
   },
@@ -299,7 +299,7 @@ export const de: SiteCopy = {
     seatsUpTo: (n: number) => `Bis zu ${n} Nutzer`,
     compareTitle: 'Pakete vergleichen',
     compareLede:
-      'Solo ist keine beschnittene Fassung: alle Quellen und sämtliche Lese-, Zusammenfassungs- und Beobachtungsfunktionen sind auch dort enthalten. Büro unterscheidet der Versand an Ihre Mandanten aus der Adresse Ihrer Kanzlei und das größere Team.',
+      'Solo ist keine beschnittene Fassung: alle Quellen, sämtliche Lese-, Zusammenfassungs- und Beobachtungsfunktionen und der Versand an bis zu 50 Mandanten sind auch dort enthalten. Büro unterscheidet ein Team von bis zu sechs Personen und 200 Mandanten.',
     compareTabs: 'Verglichenes Paket',
     compareFeature: 'Funktion',
     compareCaption: 'Vergleich der Pakete Solo, Büro und Partner',
@@ -314,30 +314,29 @@ export const de: SiteCopy = {
   plans: {
     solo: {
       name: 'Solo',
-      tagline: 'Für Einzelkanzleien und kleine Büros',
+      tagline: 'Für Anwältinnen und Anwälte, die allein arbeiten',
       features: [
         `Regelmäßige Daten aus ${LIVE_SOURCE_COUNT} Institutionen — darunter Kassationshof, Staatsrat und Parlament`,
         'Acht Formate, Volltext und Zitatprüfung',
         'Zusammenfassungen auf Türkisch, Englisch und Deutsch',
-        'Beobachtungsliste: Gesetze über ihre Nummer verfolgen',
-        'Lernender Posteingang und die Leiste „Heute“',
+        'Beobachtungsliste, lernender Posteingang und die Leiste „Heute“',
         'Compliance-Kalender: Outlook / Google Kalender, Erinnerung 7 Tage und 1 Tag vorher',
         'Export für Ihre Website und für Word, dazu die Wochenübersicht',
         'Vom ersten Tag an gefüllt: die Änderungen dieser Woche und jede noch offene Frist',
+        'Liste mit bis zu 50 Mandanten; Massenimport per Excel / CSV',
+        'Gezielter Versand nach Mandantenprofil aus dem eigenen Postfach der Kanzlei',
+        'Täglicher oder wöchentlicher Mandantenbrief; freigegebene Übersetzung für Mandanten, die Englisch oder Deutsch lesen',
       ],
       cta: `${TRIAL.days} Tage kostenlos testen`,
     },
     buro: {
       name: 'Büro',
-      tagline: 'Für Kanzleien, die ihren Mandanten aus dem eigenen Konto schreiben',
+      tagline: 'Für Kanzleien, die im Team arbeiten und mehr Mandanten schreiben',
       features: [
         'Alles aus Solo',
-        'Team: die Assistenz bereitet vor, die Kanzlei gibt frei',
-        'Versand aus dem eigenen Postfach der Kanzlei — Gmail, Microsoft 365, Yandex oder eigener Server',
-        'Liste mit bis zu 50 Mandanten; Massenimport per Excel / CSV',
-        'Zielgruppenauswahl nach Mandantenprofil — die Freigabe umfasst die Empfängerliste',
-        'Täglicher oder wöchentlicher Mandantenbrief in der Farbe Ihrer Kanzlei',
-        'Freigegebene Übersetzung für Mandanten, die Englisch oder Deutsch lesen',
+        'Team: die Assistenz bereitet vor und bearbeitet, die Kanzlei gibt frei',
+        'Liste mit bis zu 200 Mandanten',
+        'Wer was mit welcher Empfängerliste freigegeben hat, ist protokolliert',
       ],
       cta: `${TRIAL.days} Tage kostenlos testen`,
     },
@@ -478,7 +477,7 @@ export const de: SiteCopy = {
       },
       {
         q: 'In wessen Namen gehen die E-Mails hinaus?',
-        a: 'In Ihrem. Im Paket Büro verbinden Sie Ihr eigenes Postfach — Gmail, Microsoft 365, Yandex oder Ihren eigenen Server — und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Die Verbindung läuft über SMTP: sie kann senden und Ihr Postfach nicht lesen.',
+        a: 'In Ihrem. In jedem Paket verbinden Sie Ihr eigenes Postfach — Gmail, Microsoft 365, Yandex oder Ihren eigenen Server — und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Die Verbindung läuft über SMTP: sie kann senden und Ihr Postfach nicht lesen.',
       },
       {
         q: 'Wer ist nach KVKK verantwortlich?',
