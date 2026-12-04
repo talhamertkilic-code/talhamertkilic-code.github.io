@@ -33,6 +33,16 @@ export interface DigestInput {
   unsubscribeUrl: string;
   /** The firm's own sign-off, shown verbatim. */
   signatureTr?: string | null;
+  /**
+   * The firm's KVKK privacy notice, rendered when present.
+   *
+   * The duty to inform is the controller's, and the controller is the firm - so
+   * the notice is theirs and this is only the slot that puts it in front of the
+   * client. A commercial message that names its sender and offers no route to
+   * "what do you hold about me, and why" produces the complaint rather than the
+   * trust.
+   */
+  privacyNoticeUrl?: string | null;
   now?: Date;
 }
 
@@ -154,6 +164,11 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
   parts.push('Bu bültenleri almak istemiyorsanız aboneliğinizi tek tıkla');
   parts.push(`sonlandırabilirsiniz: ${input.unsubscribeUrl}`);
 
+  if (input.privacyNoticeUrl) {
+    parts.push('');
+    parts.push(`Kişisel verilerinizin işlenmesi hakkında: ${input.privacyNoticeUrl}`);
+  }
+
   return parts.join('\n');
 }
 
@@ -204,6 +219,10 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
     '<p style="font-size:12px;color:#777">',
     'Bu bültenleri almak istemiyorsanız ',
     `<a href="${safeHref(input.unsubscribeUrl)}">aboneliğinizi tek tıkla sonlandırabilirsiniz</a>.`,
+    input.privacyNoticeUrl
+      ? ' Kişisel verilerinizin işlenmesi hakkında bilgi için ' +
+        `<a href="${safeHref(input.privacyNoticeUrl)}">aydınlatma metnini</a> inceleyebilirsiniz.`
+      : '',
     '</p>',
     '</div>',
   ].join('');

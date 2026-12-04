@@ -1,0 +1,214 @@
+import { APPROVER_ROLES, ValidationError, requireRole, type AuthProvider } from '@mr/core';
+import {
+  addClient,
+  listClients,
+  removeClient,
+  updateClient,
+  type Database,
+  type Segment,
+} from '@mr/db';
+import { authenticate } from './oauth-routes.js';
+import type { HttpResponse } from './unsubscribe.js';
+
+/**
+ * The firm's client list.
+ *
+ * Reachable only on the Büro package, and enforced in three places rather than
+ * here: a restrictive policy on `recipients`, an explicit org predicate in every
+ * query, and the entitlement function both of those call. A Solo firm reaching
+ * these endpoints gets an empty list and a refused write, which is the product
+ * working rather than an error.
+ *
+ * Adding somebody to a mailing list is a decision with a legal consequence under
+ * ETK, so it carries the same role bar as approving a draft: an assistant may
+ * prepare a draft, and may not put a person on the list it goes to.
+ */
+
+export interface ClientDeps {
+  db: Database;
+  auth: AuthProvider;
+  log?: (event: Record<string, unknown>) => void;
+}
+
+function json(status: number, payload: unknown): HttpResponse {
+  return {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(payload),
+    // A client list is personal data. Nothing here may sit in a shared cache.
+    headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate, private' },
+  };
+}
+
+const SEGMENTS: readonly string[] = ['entrepreneur', 'investor'];
+
+/** GET /muvekkiller */
+export async function getClients(
+  deps: ClientDeps,
+  authorization: string | undefined,
+  query: URLSearchParams,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+
+  const segment = query.get('segment');
+  if (segment && !SEGMENTS.includes(segment)) {
+    return json(400, { error: `segment ${SEGMENTS.join(' | ')} olmalı.` });
+  }
+
+  const { clients, total } = await listClients(deps.db, user.orgId, {
+    search: query.get('ara') ?? undefined,
+    segment: (segment as Segment | null) ?? undefined,
+    includeOptedOut: query.get('cikanlarDahil') === 'true',
+    limit: Number(query.get('adet') ?? 50),
+    offset: Number(query.get('atla') ?? 0),
+  });
+
+  // Counts only in the log; the response carries the list because that is what
+  // was asked for, but nothing about it goes anywhere it is not needed.
+  deps.log?.({ event: 'clients_listed', orgId: user.orgId, returned: clients.length });
+
+  return json(200, { muvekkiller: clients, toplam: total });
+}
+
+/**
+ * POST /muvekkiller
+ *
+ * `onayKaynagi` is required because ETK puts the burden of proving consent on
+ * the firm, and a list built without recording where each person came from
+ * cannot be defended later. The product cannot verify the claim - only the firm
+ * knows - but it can refuse to let the record be skipped.
+ */
+export async function postClient(
+  deps: ClientDeps,
+  authorization: string | undefined,
+  body: unknown,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, APPROVER_ROLES, 'müvekkil ekleme');
+
+  const input = (body ?? {}) as Record<string, unknown>;
+  if (typeof input.eposta !== 'string') return json(400, { error: '`eposta` gerekli.' });
+  if (!Array.isArray(input.segmentler)) {
+    return json(400, {
+      error: '`segmentler` gerekli: entrepreneur ve/veya investor. Bu alan, müvekkile hangi mevzuatın gideceğini belirler.',
+    });
+  }
+  if (typeof input.onayKaynagi !== 'string') {
+    return json(400, {
+      error:
+        '`onayKaynagi` gerekli: existing_client | written | iys | web_form. ' +
+        'ETK ispat yükü büroya aittir; onayın nereden geldiği kayda geçmeden müvekkil eklenemez.',
+    });
+  }
+
+  try {
+    const client = await addClient(deps.db, user.orgId, {
+      email: input.eposta,
+      fullName: typeof input.adSoyad === 'string' ? input.adSoyad : undefined,
+      segments: input.segmentler as Segment[],
+      topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
+      consentSource: input.onayKaynagi as 'existing_client' | 'written' | 'iys' | 'web_form',
+      consentEvidence: typeof input.onayNotu === 'string' ? input.onayNotu : undefined,
+      userId: user.userId,
+    });
+
+    // The address is not logged: the audit trail records a pseudonym, and a log
+    // line would be a second copy with weaker access rules than the table.
+    deps.log?.({ event: 'client_added', orgId: user.orgId, clientId: client.id });
+    return json(201, client);
+  } catch (error) {
+    if (error instanceof ValidationError) return json(400, { error: error.message });
+    if (isPackageRefusal(error)) return refusedForPackage();
+    throw error;
+  }
+}
+
+/** PATCH /muvekkiller/:id - interests and name; never the address. */
+export async function patchClient(
+  deps: ClientDeps,
+  authorization: string | undefined,
+  clientId: string,
+  body: unknown,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, APPROVER_ROLES, 'müvekkil güncelleme');
+
+  const input = (body ?? {}) as Record<string, unknown>;
+  if ('eposta' in input) {
+    return json(400, {
+      error:
+        'E-posta adresi değiştirilemez. Adres değişirse onay kaydı, bastırma ' +
+        'kontrolü ve gönderim geçmişi başka bir kişiye taşınmış olur; yeni adres ' +
+        'yeni bir müvekkildir ve kendi onayını gerektirir.',
+    });
+  }
+
+  try {
+    const updated = await updateClient(deps.db, user.orgId, {
+      clientId,
+      fullName: input.adSoyad === undefined ? undefined : (input.adSoyad as string | null),
+      segments: Array.isArray(input.segmentler) ? (input.segmentler as Segment[]) : undefined,
+      topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
+      userId: user.userId,
+    });
+
+    if (!updated) return json(404, { error: 'Müvekkil bulunamadı.' });
+    return json(200, updated);
+  } catch (error) {
+    if (error instanceof ValidationError) return json(400, { error: error.message });
+    if (isPackageRefusal(error)) return refusedForPackage();
+    throw error;
+  }
+}
+
+/**
+ * DELETE /muvekkiller/:id
+ *
+ * Removes them from the list and cancels anything queued. It is not an erasure:
+ * the delivery records stay for three years as ETK proof, and a client asking to
+ * be erased goes through the KVKK endpoint, which says plainly what is kept.
+ */
+export async function deleteClient(
+  deps: ClientDeps,
+  authorization: string | undefined,
+  clientId: string,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, APPROVER_ROLES, 'müvekkil çıkarma');
+
+  try {
+    const { removed } = await removeClient(deps.db, user.orgId, { clientId, userId: user.userId });
+    if (!removed) return json(404, { error: 'Müvekkil bulunamadı.' });
+
+    deps.log?.({ event: 'client_removed', orgId: user.orgId, clientId });
+    return json(200, {
+      cikarildi: true,
+      notTr:
+        'Müvekkil listeden çıkarıldı ve bekleyen gönderimleri iptal edildi. ' +
+        'Gönderim kayıtları ETK ispat yükümlülüğü nedeniyle saklanmaya devam eder. ' +
+        'Müvekkil kişisel verisinin silinmesini talep ettiyse /kvkk uçlarını kullanın.',
+    });
+  } catch (error) {
+    if (isPackageRefusal(error)) return refusedForPackage();
+    throw error;
+  }
+}
+
+/**
+ * The restrictive policy on `recipients` refuses the write for a Solo firm, and
+ * Postgres reports that as a policy violation rather than as a business rule.
+ * Translating it here means the firm is told what to do about it instead of
+ * seeing a database error.
+ */
+function isPackageRefusal(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /row-level security|policy|insufficient_privilege|new row violates/i.test(message);
+}
+
+function refusedForPackage(): HttpResponse {
+  return json(403, {
+    error:
+      'Müvekkil listesi Büro ve üstü paketlere dahildir. Solo pakette mevzuat ' +
+      'takibi, özetler ve onay akışının tamamı çalışır; müvekkile gönderim bulunmaz.',
+  });
+}

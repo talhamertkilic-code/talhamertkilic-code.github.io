@@ -99,6 +99,17 @@ export const orgDeliverySettings = pgTable('org_delivery_settings', {
 
   /** Reply-To offered to clients; defaults to the connected account's address. */
   replyToAddress: text('reply_to_address'),
+
+  /**
+   * The firm's own KVKK privacy notice.
+   *
+   * The duty to inform is the controller's, and the controller is the firm - so
+   * the notice is theirs and this is only the slot that puts it in front of the
+   * client. Optional, because a firm may discharge the duty another way and
+   * refusing to send without it would substitute our judgement for theirs on a
+   * question that is legally not ours.
+   */
+  privacyNoticeUrl: text('privacy_notice_url'),
   /** Signature block appended to every client email, in Turkish. */
   signatureTr: text('signature_tr'),
   ...timestamps,

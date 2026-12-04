@@ -145,3 +145,36 @@ describe('the body', () => {
     expect(htmlBody).toContain('href="https://mevzuatradar.example/abonelik/tok"');
   });
 });
+
+describe('the KVKK privacy notice', () => {
+  /**
+   * The duty to inform is the controller's, and the controller is the firm - so
+   * the notice is theirs and this is the slot that puts it in front of the
+   * client. A message that names its sender and offers no route to "what do you
+   * hold about me" produces the complaint rather than the trust.
+   */
+  it('links the notice in both parts when the firm has one', () => {
+    const { textBody, htmlBody } = render({
+      privacyNoticeUrl: 'https://buro.av.tr/kvkk-aydinlatma',
+    });
+    expect(textBody).toContain('https://buro.av.tr/kvkk-aydinlatma');
+    expect(htmlBody).toContain('href="https://buro.av.tr/kvkk-aydinlatma"');
+    expect(htmlBody).toContain('aydınlatma metnini');
+  });
+
+  /**
+   * Optional rather than mandatory: a firm may discharge the duty another way,
+   * and refusing to send without a URL would substitute our judgement for the
+   * controller's on a question that is legally theirs.
+   */
+  it('says nothing about it when the firm has not set one', () => {
+    const { textBody, htmlBody } = render({ privacyNoticeUrl: null });
+    expect(textBody).not.toContain('Kişisel verilerinizin işlenmesi');
+    expect(htmlBody).not.toContain('aydınlatma');
+  });
+
+  it('refuses a javascript: notice URL, like every other link', () => {
+    const { htmlBody } = render({ privacyNoticeUrl: 'javascript:alert(1)' });
+    expect(htmlBody).not.toContain('javascript:');
+  });
+});

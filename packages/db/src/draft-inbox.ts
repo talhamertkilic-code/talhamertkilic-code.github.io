@@ -1,0 +1,306 @@
+import { sql } from 'drizzle-orm';
+import { ApprovalRefusedError } from '@mr/core';
+import type { Database } from './client.js';
+import { withTenant } from './client.js';
+
+/**
+ * The lawyer's working surface: the queue of drafts, and the decisions taken on
+ * each one.
+ *
+ * Everything here takes an id from a request and pairs it with an org id from a
+ * verified token, in the query itself. Row-level security is the control; the
+ * predicate is the backstop that does not depend on a connection string being
+ * right - and the one place where that assumption failed cost a cross-tenant
+ * export in testing.
+ */
+
+export type DraftStatus =
+  | 'pending_review'
+  | 'edited'
+  | 'approved'
+  | 'queued'
+  | 'sent'
+  | 'discarded';
+
+export interface DraftSummaryRow {
+  id: string;
+  status: DraftStatus;
+  /** Subject as it stands: the firm's edit if there is one, else the machine's. */
+  subjectTr: string;
+  documentTitle: string;
+  sourceNameTr: string;
+  officialRef: string | null;
+  publishedAt: Date | null;
+  /** entrepreneur | investor | both | none, from the classifier. */
+  audience: string | null;
+  urgency: string | null;
+  topics: string[];
+  /** How many clients this is currently addressed to. */
+  recipientCount: number;
+  isEdited: boolean;
+  createdAt: Date;
+  approvedAt: Date | null;
+}
+
+export interface ListDraftsOptions {
+  /** Defaults to the two states that need a decision. */
+  statuses?: readonly DraftStatus[];
+  limit?: number;
+  /** `createdAt` of the last row of the previous page. */
+  before?: Date;
+}
+
+export interface DraftPage {
+  drafts: DraftSummaryRow[];
+  /** Pass as `before` to get the next page; null when this is the last. */
+  nextCursor: Date | null;
+  /** Waiting on a decision, regardless of the filter - the number that matters. */
+  pendingTotal: number;
+}
+
+const DEFAULT_STATUSES: readonly DraftStatus[] = ['pending_review', 'edited'];
+const MAX_PAGE = 100;
+
+/**
+ * The inbox.
+ *
+ * Ordered newest first and paged by timestamp rather than offset: a lawyer
+ * reading page two while the crawler inserts page one would otherwise see the
+ * same draft twice and miss another entirely.
+ *
+ * `urgency` comes back with each row because the ordering a lawyer actually
+ * wants on a heavy Gazette day is "what will hurt if I miss it", and that is a
+ * property of the document rather than of when we happened to fetch it.
+ */
+export async function listDrafts(
+  db: Database,
+  orgId: string,
+  options: ListDraftsOptions = {},
+): Promise<DraftPage> {
+  const statuses = options.statuses?.length ? options.statuses : DEFAULT_STATUSES;
+  const limit = Math.min(Math.max(options.limit ?? 25, 1), MAX_PAGE);
+
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<Record<string, unknown>>(sql`
+      select
+        d.id,
+        d.status::text as status,
+        coalesce(d.subject_tr, s.subject_tr, doc.title) as subject_tr,
+        (d.body_tr is not null) as is_edited,
+        d.created_at,
+        d.approved_at,
+        doc.title as document_title,
+        doc.official_ref,
+        doc.published_at,
+        src.name_tr as source_name_tr,
+        t.audience,
+        t.urgency::text as urgency,
+        coalesce(t.topics, '{}') as topics,
+        (
+          select count(*)::int from draft_recipients dr
+          where dr.draft_id = d.id and dr.selection <> 'removed_by_lawyer'
+        ) as recipient_count
+      from drafts d
+      join summaries s   on s.id = d.summary_id
+      join documents doc on doc.id = d.document_id
+      join sources src   on src.id = doc.source_id
+      left join document_tags t on t.document_id = doc.id
+      where d.org_id = ${orgId}::uuid
+        and d.status::text = any(${sql.param(statuses as string[])}::text[])
+        and (${options.before?.toISOString() ?? null}::timestamptz is null
+             or d.created_at < ${options.before?.toISOString() ?? null}::timestamptz)
+      order by d.created_at desc
+      -- One more than asked for, so "is there another page" is a fact rather
+      -- than a guess that shows an empty page at the end.
+      limit ${limit + 1}
+    `);
+
+    const all = [...rows];
+    const page = all.slice(0, limit);
+    const hasMore = all.length > limit;
+
+    const pending = await tx.execute<{ n: number }>(sql`
+      select count(*)::int as n from drafts
+      where org_id = ${orgId}::uuid and status in ('pending_review', 'edited')
+    `);
+
+    const drafts = page.map((r) => ({
+      id: String(r.id),
+      status: String(r.status) as DraftStatus,
+      subjectTr: String(r.subject_tr),
+      documentTitle: String(r.document_title),
+      sourceNameTr: String(r.source_name_tr),
+      officialRef: (r.official_ref as string | null) ?? null,
+      publishedAt: r.published_at ? new Date(String(r.published_at)) : null,
+      audience: (r.audience as string | null) ?? null,
+      urgency: (r.urgency as string | null) ?? null,
+      topics: (r.topics as string[]) ?? [],
+      recipientCount: Number(r.recipient_count ?? 0),
+      isEdited: r.is_edited === true,
+      createdAt: new Date(String(r.created_at)),
+      approvedAt: r.approved_at ? new Date(String(r.approved_at)) : null,
+    }));
+
+    return {
+      drafts,
+      nextCursor: hasMore ? (drafts[drafts.length - 1]?.createdAt ?? null) : null,
+      pendingTotal: Number(pending[0]?.n ?? 0),
+    };
+  });
+}
+
+export interface DraftRecipient {
+  recipientId: string;
+  email: string;
+  fullName: string | null;
+  segments: string[];
+  selection: 'suggested' | 'added_by_lawyer' | 'removed_by_lawyer';
+  /** Why the engine proposed them - what the screen shows next to each name. */
+  matchReason: Record<string, unknown>;
+  decidedAt: Date | null;
+}
+
+/**
+ * Who this draft is currently addressed to, and who was proposed and dropped.
+ *
+ * Removed people are returned rather than hidden: a lawyer reviewing a list
+ * needs to see that somebody was considered and taken off, or they will wonder
+ * why a client they expected is missing and add them back by hand.
+ */
+export async function draftRecipients(
+  db: Database,
+  orgId: string,
+  draftId: string,
+): Promise<DraftRecipient[]> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<Record<string, unknown>>(sql`
+      select dr.recipient_id, r.email, r.full_name, r.segments,
+             dr.selection::text as selection, dr.match_reason, dr.decided_at
+      from draft_recipients dr
+      join recipients r on r.id = dr.recipient_id
+      where dr.draft_id = ${draftId}::uuid and dr.org_id = ${orgId}::uuid
+      order by dr.selection, r.email
+    `);
+
+    return [...rows].map((r) => ({
+      recipientId: String(r.recipient_id),
+      email: String(r.email),
+      fullName: (r.full_name as string | null) ?? null,
+      segments: (r.segments as string[]) ?? [],
+      selection: String(r.selection) as DraftRecipient['selection'],
+      matchReason: (r.match_reason ?? {}) as Record<string, unknown>,
+      decidedAt: r.decided_at ? new Date(String(r.decided_at)) : null,
+    }));
+  });
+}
+
+export type RecipientChange = 'add' | 'remove';
+
+/**
+ * The lawyer overruling the targeting engine.
+ *
+ * Neither direction deletes a row. `removed_by_lawyer` is kept because it is the
+ * calibration signal - the engine proposed somebody and a human disagreed - and
+ * because fan-out re-runs while a draft is open and would otherwise propose them
+ * again on the next pass, silently undoing the decision.
+ *
+ * Refused once a draft is approved: the list is pinned at that moment (red line
+ * #2), and changing it afterwards would mean the lawyer's name is on an approval
+ * of a list that no longer exists.
+ */
+export async function changeDraftRecipient(
+  db: Database,
+  orgId: string,
+  input: { draftId: string; recipientId: string; change: RecipientChange; userId: string },
+): Promise<{ changed: boolean }> {
+  return withTenant(db, orgId, async (tx) => {
+    const draftRows = await tx.execute<{ status: string }>(sql`
+      select status::text as status from drafts
+      where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
+    `);
+    const status = draftRows[0]?.status;
+    if (!status) throw new ApprovalRefusedError('Taslak bulunamadı.');
+    if (status !== 'pending_review' && status !== 'edited') {
+      throw new ApprovalRefusedError(
+        `"${status}" durumundaki bir taslağın alıcı listesi değiştirilemez.`,
+      );
+    }
+
+    // The recipient has to be this firm's, and still active. Without this check a
+    // lawyer could name any uuid and attach a stranger to their own draft.
+    const owned = await tx.execute<{ n: number }>(sql`
+      select count(*)::int as n from recipients
+      where id = ${input.recipientId}::uuid and org_id = ${orgId}::uuid and deleted_at is null
+    `);
+    if (owned[0]?.n !== 1) throw new ApprovalRefusedError('Müvekkil bulunamadı.');
+
+    const selection = input.change === 'add' ? 'added_by_lawyer' : 'removed_by_lawyer';
+
+    await tx.execute(sql`
+      insert into draft_recipients
+        (org_id, draft_id, recipient_id, selection, match_reason, decided_by_user_id, decided_at)
+      values (
+        ${orgId}::uuid, ${input.draftId}::uuid, ${input.recipientId}::uuid,
+        ${selection}::recipient_selection,
+        ${JSON.stringify({ by: 'lawyer' })}::jsonb, ${input.userId}::uuid, now()
+      )
+      on conflict (draft_id, recipient_id) do update
+        set selection = excluded.selection,
+            decided_by_user_id = excluded.decided_by_user_id,
+            decided_at = now()
+    `);
+
+    await tx.execute(sql`
+      insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
+      values (
+        ${orgId}::uuid, ${input.userId}::uuid, 'draft.recipients_changed', 'drafts',
+        ${input.draftId}::uuid,
+        -- The recipient id, never the address: the audit log answers "who was
+        -- added" without becoming a second copy of the client list.
+        ${JSON.stringify({ change: input.change, recipientId: input.recipientId })}::jsonb
+      )
+    `);
+
+    return { changed: true };
+  });
+}
+
+/**
+ * The lawyer saying no.
+ *
+ * The reason is required, and not for tidiness: `discard_reason` is the only
+ * signal that separates "the summary was wrong" from "this source is noise", and
+ * the two call for completely different fixes. Discarded drafts are deleted
+ * after thirty days by the retention sweep; the decision is what survives.
+ */
+export async function discardDraft(
+  db: Database,
+  orgId: string,
+  input: { draftId: string; userId: string; reason: string },
+): Promise<{ discarded: boolean }> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
+      update drafts
+         set status = 'discarded', discarded_at = now(), discard_reason = ${input.reason.slice(0, 500)}
+       where id = ${input.draftId}::uuid
+         and org_id = ${orgId}::uuid
+         -- An approved draft may already have deliveries queued against it.
+         -- Withdrawing that is a different operation with different consequences,
+         -- not a discard.
+         and status in ('pending_review', 'edited')
+      returning id
+    `);
+
+    if (rows.length === 0) return { discarded: false };
+
+    await tx.execute(sql`
+      insert into audit_log (org_id, actor_user_id, action, subject_type, subject_id, metadata)
+      values (
+        ${orgId}::uuid, ${input.userId}::uuid, 'draft.discarded', 'drafts',
+        ${input.draftId}::uuid, ${JSON.stringify({ reason: input.reason.slice(0, 200) })}::jsonb
+      )
+    `);
+
+    return { discarded: true };
+  });
+}

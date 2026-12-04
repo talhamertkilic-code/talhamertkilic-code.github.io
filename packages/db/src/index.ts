@@ -6,5 +6,7 @@ export * from './crawl.js';
 export * from './oauth.js';
 export * from './retention.js';
 export * from './dsr.js';
+export * from './draft-inbox.js';
+export * from './clients.js';
 export * from './targeting.js';
 export * as schema from './schema/index.js';

@@ -18,6 +18,22 @@ import {
   type OAuthDeps,
 } from './oauth-routes.js';
 import { createDsrRequest, eraseSubject, exportSubject, type DsrDeps } from './dsr-routes.js';
+import {
+  getDraft,
+  getDraftInbox,
+  patchDraft,
+  postApproveDraft,
+  postDiscardDraft,
+  postDraftRecipient,
+  type DraftDeps,
+} from './draft-routes.js';
+import {
+  deleteClient,
+  getClients,
+  patchClient,
+  postClient,
+  type ClientDeps,
+} from './client-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -146,6 +162,19 @@ function limited(
 }
 
 /**
+ * The authenticated product surface: the lawyer's drafts and the firm's client
+ * list. Both need the same thing the KVKK routes do - a verified token and an
+ * RLS-bound connection - so they share the configuration.
+ */
+const product: (DraftDeps & ClientDeps) | null = config.SUPABASE_JWT_SECRET
+  ? {
+      db: db.app,
+      auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
+      log: (event) => logger.info(event),
+    }
+  : null;
+
+/**
  * Read a JSON request body, with a ceiling.
  *
  * Unauthenticated or not, an endpoint that will buffer whatever it is sent is a
@@ -175,6 +204,17 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 
 class PayloadTooLargeError extends Error {}
 class MalformedBodyError extends Error {}
+
+/** Turns a body-reading failure into a response, or null if it is something else. */
+function bodyErrorResponse(error: unknown): HttpResponse | null {
+  if (error instanceof PayloadTooLargeError) {
+    return { status: 413, contentType: 'application/json', body: '{"error":"Gövde çok büyük."}' };
+  }
+  if (error instanceof MalformedBodyError) {
+    return { status: 400, contentType: 'application/json', body: '{"error":"Geçersiz JSON."}' };
+  }
+  return null;
+}
 
 function send(res: ServerResponse, response: HttpResponse): void {
   res.writeHead(response.status, {
@@ -267,6 +307,82 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
 
+  if (url.pathname.startsWith('/taslaklar') || url.pathname.startsWith('/muvekkiller')) {
+    if (!product) {
+      send(res, {
+        status: 501,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'Kimlik doğrulama yapılandırılmamış.' }),
+      });
+      return;
+    }
+
+    try {
+      const refused = limited(req, RATE_LIMITS.authenticated, 'urun');
+      if (refused) { send(res, refused); return; }
+
+      const draftPath = /^\/taslaklar(?:\/([0-9a-f-]{36}))?(?:\/(onayla|reddet|alicilar))?$/
+        .exec(url.pathname);
+      if (draftPath) {
+        const [, draftId, action] = draftPath;
+
+        if (!draftId && method === 'GET') {
+          send(res, await getDraftInbox(product, req.headers.authorization, url.searchParams));
+          return;
+        }
+        if (draftId && !action) {
+          if (method === 'GET') {
+            send(res, await getDraft(product, req.headers.authorization, draftId));
+            return;
+          }
+          if (method === 'PATCH') {
+            send(res, await patchDraft(product, req.headers.authorization, draftId, await readJsonBody(req)));
+            return;
+          }
+        }
+        if (draftId && action && method === 'POST') {
+          const body = await readJsonBody(req);
+          if (action === 'onayla') {
+            send(res, await postApproveDraft(product, req.headers.authorization, draftId, body));
+            return;
+          }
+          if (action === 'reddet') {
+            send(res, await postDiscardDraft(product, req.headers.authorization, draftId, body));
+            return;
+          }
+          send(res, await postDraftRecipient(product, req.headers.authorization, draftId, body));
+          return;
+        }
+      }
+
+      const clientPath = /^\/muvekkiller(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);
+      if (clientPath) {
+        const clientId = clientPath[1];
+
+        if (!clientId && method === 'GET') {
+          send(res, await getClients(product, req.headers.authorization, url.searchParams));
+          return;
+        }
+        if (!clientId && method === 'POST') {
+          send(res, await postClient(product, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+        if (clientId && method === 'PATCH') {
+          send(res, await patchClient(product, req.headers.authorization, clientId, await readJsonBody(req)));
+          return;
+        }
+        if (clientId && method === 'DELETE') {
+          send(res, await deleteClient(product, req.headers.authorization, clientId));
+          return;
+        }
+      }
+    } catch (error) {
+      const response = bodyErrorResponse(error) ?? authErrorResponse(error);
+      if (response) { send(res, response); return; }
+      throw error;
+    }
+  }
+
   if (url.pathname.startsWith('/kvkk/')) {
     if (!dsr) {
       send(res, {
@@ -302,14 +418,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
       }
     } catch (error) {
-      if (error instanceof PayloadTooLargeError) {
-        send(res, { status: 413, contentType: 'application/json', body: '{"error":"Gövde çok büyük."}' });
-        return;
-      }
-      if (error instanceof MalformedBodyError) {
-        send(res, { status: 400, contentType: 'application/json', body: '{"error":"Geçersiz JSON."}' });
-        return;
-      }
+      const bodyError = bodyErrorResponse(error);
+      if (bodyError) { send(res, bodyError); return; }
       const response = authErrorResponse(error);
       if (response) {
         send(res, response);

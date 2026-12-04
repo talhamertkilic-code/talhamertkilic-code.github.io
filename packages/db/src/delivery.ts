@@ -183,6 +183,7 @@ export interface SendableDelivery extends Record<string, unknown> {
   firm_name: string;
   signature_tr: string | null;
   reply_to_address: string | null;
+  privacy_notice_url: string | null;
 }
 
 /**
@@ -217,6 +218,7 @@ export async function loadSendableDelivery(
         o.name             as firm_name,
         ods.signature_tr,
         ods.reply_to_address,
+        ods.privacy_notice_url,
         (
           select count(*) from deliveries d2
           where d2.email_account_id = ea.id

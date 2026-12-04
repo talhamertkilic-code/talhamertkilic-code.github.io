@@ -214,6 +214,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     entries: entries.map(toEntry),
     unsubscribeUrl: unsubscribeUrl(deps.config, delivery.unsubscribe_token),
     signatureTr: delivery.signature_tr,
+    privacyNoticeUrl: delivery.privacy_notice_url,
   });
 
   try {
