@@ -241,7 +241,7 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       expect((await watchLaw(tx, firm.orgId, { lawNumber: 6698, userId: firm.userId })).added).toBe(true);
       expect((await listWatchedLaws(tx, firm.orgId)).map((l) => l.lawNumber)).toEqual([6698]);
       await listDrafts(tx, firm.orgId, { watchedOnly: true });
-      expect((await unwatchLaw(tx, firm.orgId, { lawNumber: 6698 })).removed).toBe(true);
+      expect((await unwatchLaw(tx, firm.orgId, { lawNumber: 6698, userId: firm.userId })).removed).toBe(true);
       expect((await getDeliverySettings(tx, firm.orgId)).digestCadence).toBe('daily');
       await setDeliverySettings(tx, firm.orgId, { digestCadence: 'weekly', digestWeekday: 5, brandColor: '#1f4e79' });
       await getSendingDomain(tx, firm.orgId, 'gonderim.mevzudar.test');

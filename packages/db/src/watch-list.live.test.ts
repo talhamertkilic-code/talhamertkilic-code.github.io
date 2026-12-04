@@ -153,7 +153,9 @@ describe.skipIf(!handles)('the watch list', () => {
 
       // The reader finds the citation, exactly as the hourly job would.
       const refs = extractLawReferences(body);
-      expect(refs).toEqual([{ number: 6698, relation: 'amends' }]);
+      expect(refs).toEqual([
+        { number: 6698, relation: 'amends', nameTr: 'Kişisel Verilerin Korunması Kanunu' },
+      ]);
       await storeLawRefs(tx, documentId, LAW_REF_EXTRACTOR_VERSION, refs);
 
       // Following the law brings it back, and un-following lets the rule apply again.
@@ -161,7 +163,7 @@ describe.skipIf(!handles)('the watch list', () => {
       expect(watched.added).toBe(true);
       expect(await priorityOf(tx, draftId)).toBe('normal');
 
-      await unwatchLaw(tx, orgId, { lawNumber: 6698 });
+      await unwatchLaw(tx, orgId, { lawNumber: 6698, userId });
       expect(await priorityOf(tx, draftId)).toBe('low');
     });
   });
@@ -318,6 +320,109 @@ describe.skipIf(!handles)('the watch list', () => {
     });
   });
 
+  /**
+   * The name, read from the citation rather than from the catalogue of 64. Of
+   * the 39 laws the documents cite today, 20 are not catalogued - so without
+   * this the screen says "5070 sayılı Kanun" and the lawyer looks it up.
+   */
+  it('shows the law’s name as the documents write it', async () => {
+    await inRolledBackTx(async (tx) => {
+      const tag = randomUUID().slice(0, 8);
+      const { orgId, userId } = await firm(tx, tag);
+      const first = await draftOf(tx, orgId, '5070 sayılı Elektronik İmza Kanununun 5 inci maddesi', `${tag}-a`);
+      const second = await draftOf(tx, orgId, "5070 sayılı Elektronik İmza Kanunu'nun geçici 1 inci maddesi", `${tag}-b`);
+      // A third document gets the name wrong, as one issue of anything might.
+      const third = await draftOf(tx, orgId, '5070 sayılı Elektronik Imza Kanununa göre', `${tag}-c`);
+
+      for (const d of [first, second, third]) {
+        const body = await tx.execute<{ body_text: string }>(sql`
+          select body_text from documents where id = ${d.documentId}::uuid
+        `);
+        await storeLawRefs(tx, d.documentId, LAW_REF_EXTRACTOR_VERSION, extractLawReferences(String(body[0]?.body_text)));
+      }
+      await watchLaw(tx, orgId, { lawNumber: 5070, userId });
+
+      const [law] = await listWatchedLaws(tx, orgId);
+      // Two documents spell it properly and one does not; the majority wins.
+      expect(law?.observedNameTr).toBe('Elektronik İmza Kanunu');
+    });
+  });
+
+  /**
+   * "Why did nobody see the amendment to 6102?" - a question asked months
+   * later, which had no answer while removing a law deleted the only record
+   * that the firm had ever followed it.
+   */
+  it('records who added a law and who took it off', async () => {
+    await inRolledBackTx(async (tx) => {
+      const tag = randomUUID().slice(0, 8);
+      const { orgId, userId } = await firm(tx, tag);
+
+      await watchLaw(tx, orgId, { lawNumber: 6102, userId });
+      await unwatchLaw(tx, orgId, { lawNumber: 6102, userId });
+      // A no-op leaves no entry: the list did not change.
+      await unwatchLaw(tx, orgId, { lawNumber: 6102, userId });
+
+      const trail = await tx.execute<{ actor: string; metadata: Record<string, unknown> }>(sql`
+        select actor_user_id as actor, metadata from audit_log
+         where org_id = ${orgId}::uuid and action = 'org.watched_laws_changed'
+         order by occurred_at
+      `);
+      expect([...trail].map((r) => r.metadata)).toEqual([
+        { lawNumber: 6102, change: 'added' },
+        { lawNumber: 6102, change: 'removed' },
+      ]);
+      expect([...trail].every((r) => r.actor === userId)).toBe(true);
+    });
+  });
+
+  it('counts the days its consolidated text changed', async () => {
+    await inRolledBackTx(async (tx) => {
+      const tag = randomUUID().slice(0, 8);
+      const { orgId, userId } = await firm(tx, tag);
+      const source = await tx.execute<{ id: string }>(sql`
+        select id from sources where key = 'mevzuat-bilgi-sistemi'
+      `);
+      await tx.execute(sql`
+        insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip, title, url, is_pdf, updated_on)
+        values (${String(source[0]?.id)}::uuid, 4857, 1, 5, 'İŞ KANUNU', 'https://ornek.test/4857', false,
+                current_date - 3)
+        on conflict do nothing
+      `);
+      await watchLaw(tx, orgId, { lawNumber: 4857, userId });
+
+      const [law] = await listWatchedLaws(tx, orgId);
+      expect(law?.recentConsolidations).toBe(1);
+      expect(law?.lastConsolidatedOn).toBe(
+        new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10),
+      );
+    });
+  });
+
+  /**
+   * A guardrail, not a package limit: following everything is the same as
+   * following nothing, because then every document carries the mark.
+   */
+  it('stops the list at two hundred laws', async () => {
+    await inRolledBackTx(async (tx) => {
+      const tag = randomUUID().slice(0, 8);
+      const { orgId } = await firm(tx, tag);
+      for (let n = 1; n <= 200; n += 1) {
+        await tx.execute(sql`
+          insert into watched_laws (org_id, law_number) values (${orgId}::uuid, ${n})
+        `);
+      }
+      const refusal = await tx
+        .transaction(async (sp) => {
+          await sp.execute(sql`insert into watched_laws (org_id, law_number) values (${orgId}::uuid, 201)`);
+          return null;
+        })
+        .then(() => null, (error: unknown) => error);
+      const because = (refusal as { cause?: { message?: string } } | null)?.cause?.message ?? String(refusal);
+      expect(because).toMatch(/en fazla 200 kanun/);
+    });
+  });
+
   it('refuses a number that is not a law number, and adds a law only once', async () => {
     await inRolledBackTx(async (tx) => {
       const tag = randomUUID().slice(0, 8);
@@ -330,8 +435,8 @@ describe.skipIf(!handles)('the watch list', () => {
       expect((await watchLaw(tx, orgId, { lawNumber: 6698, userId })).added).toBe(false);
       expect((await listWatchedLaws(tx, orgId)).map((l) => l.lawNumber)).toEqual([6698]);
 
-      expect((await unwatchLaw(tx, orgId, { lawNumber: 6698 })).removed).toBe(true);
-      expect((await unwatchLaw(tx, orgId, { lawNumber: 6698 })).removed).toBe(false);
+      expect((await unwatchLaw(tx, orgId, { lawNumber: 6698, userId })).removed).toBe(true);
+      expect((await unwatchLaw(tx, orgId, { lawNumber: 6698, userId })).removed).toBe(false);
     });
   });
 });

@@ -25,8 +25,9 @@
  * new version is a rescan of every document that has a body.
  *
  * l2 (2026-09-19): apostrophe suffixes - "Kanun'un", "Kanunu'nun".
+ * l3 (2026-09-19): the law's name, read from the citation itself.
  */
-export const LAW_REF_EXTRACTOR_VERSION = 'l2';
+export const LAW_REF_EXTRACTOR_VERSION = 'l3';
 
 export type LawRelation = 'amends' | 'mentions';
 
@@ -34,6 +35,12 @@ export interface LawReference {
   number: number;
   /** `amends` when a sentence citing it changes, adds to or repeals it. */
   relation: LawRelation;
+  /**
+   * The law's name as this text writes it, or null when the citation gives only
+   * a number. Read from the sentence rather than looked up, so it can be wrong
+   * about spelling but never about which law it belongs to.
+   */
+  nameTr: string | null;
 }
 
 /** A law number: laws run to four digits, and will for decades. */
@@ -53,36 +60,68 @@ function isCapitalised(word: string): boolean {
 }
 
 /**
- * Whether the words after "sayılı" name a law: capitalised title words (with
- * "ve", "ile" and commas between them) ending in "Kanun…", within twenty words.
+ * The base form of the word a law's name ends with.
+ *
+ * Turkish inflects it, and which base it inflects from is what decides the
+ * name: "Bankacılık Kanununun" is the genitive of "Kanunu", while "… Hakkında
+ * Kanunun" is the genitive of "Kanun". Written out rather than guessed at,
+ * because the two differ by one letter and the answer is the displayed name.
  */
-function namesALaw(after: string): boolean {
+const KANUN_BASE = new Map<string, 'Kanun' | 'Kanunu'>([
+  ['Kanun', 'Kanun'], ['Kanunu', 'Kanunu'],
+  ['Kanunun', 'Kanun'], ['Kanununun', 'Kanunu'],
+  ['Kanuna', 'Kanun'], ['Kanununa', 'Kanunu'],
+  ['Kanunda', 'Kanun'], ['Kanununda', 'Kanunu'],
+  ['Kanundan', 'Kanun'], ['Kanunundan', 'Kanunu'],
+  ['Kanunla', 'Kanun'], ['Kanunuyla', 'Kanunu'], ['Kanunuyle', 'Kanunu'],
+  ['Kanunca', 'Kanun'], ['Kanununca', 'Kanunu'],
+]);
+
+function kanunBase(word: string): 'Kanun' | 'Kanunu' {
+  // "Kanunu'nun" is the same word as "Kanununun": the apostrophe separates the
+  // suffix, so the base is what stands before it.
+  const beforeApostrophe = word.split(/['’]/)[0] ?? word;
+  return KANUN_BASE.get(beforeApostrophe) ?? (beforeApostrophe.startsWith('Kanunu') ? 'Kanunu' : 'Kanun');
+}
+
+/**
+ * The law's name as the citation writes it, or null when the citation gives
+ * only a number ("2577 sayılı Kanun'un 45. maddesi").
+ *
+ * Read rather than looked up: the catalogue in this file holds 64 names, and
+ * the documents cite far more than that. A name taken from the sentence that
+ * cites it cannot be wrong about which law it belongs to, which an invented
+ * one can.
+ */
+function nameOfLaw(after: string): { ok: boolean; nameTr: string | null } {
   const words = after.split(/\s+/).slice(0, 22);
+  const before: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const raw = words[i] ?? '';
     const word = raw.replace(/[,;:()"“”'’]+$/u, '').replace(/^["“(]+/u, '');
     if (word === '') continue;
-    // "Kanunun" and "Kanun'un" are the same word; the apostrophe is a matter of
-    // house style, and the courts use it. Measured 2026-09-19 against the
-    // documents in the database: 45 citations in 141 documents were missed for
-    // this reason alone - every one of them in an AYM or Yargıtay decision,
-    // where "2577 sayılı Kanun'un 45. maddesi" is the ordinary way to write it.
-    // A firm following 2577 saw no mark on the decision that turned on it.
-    // Both apostrophes, because both are typed: U+2019 and the straight one.
     if (/^Kanun\p{Ll}*(?:['’]\p{Ll}+)?$/u.test(word)) {
-      // "Kanun Hükmünde Kararname" is a decree, not a law.
       const next = (words[i + 1] ?? '').replace(/[,;:.]+$/u, '');
-      return next !== 'Hükmünde';
+      if (next === 'Hükmünde') return { ok: false, nameTr: null };
+      // Written as the Gazette wrote it, with its commas, and ending in the
+      // base form rather than whatever case the sentence needed.
+      const name = [...before, kanunBase(word)].join(' ').trim();
+      return { ok: true, nameTr: before.length > 0 ? name : null };
     }
-    // A sentence ending before any "Kanun" is not a law's name.
-    if (/[.;]$/.test(raw) && !/^\d/.test(word)) return false;
-    if (CONNECTORS.has(word)) continue;
-    if (!isCapitalised(word)) return false;
-    // The other instruments a number is cited with.
-    if (/^(Resmî|Resmi|Yönetmeli|Tebliğ|Genelge|Karar|Cumhurbaşkanlığı|Cumhurbaşkanı|Sirküler|Duyuru)/u.test(word)) return false;
+    if (/[.;]$/.test(raw) && !/^\d/.test(word)) return { ok: false, nameTr: null };
+    if (CONNECTORS.has(word)) {
+      before.push(word);
+      continue;
+    }
+    if (!isCapitalised(word)) return { ok: false, nameTr: null };
+    if (/^(Resmî|Resmi|Yönetmeli|Tebliğ|Genelge|Karar|Cumhurbaşkanlığı|Cumhurbaşkanı|Sirküler|Duyuru)/u.test(word)) {
+      return { ok: false, nameTr: null };
+    }
+    before.push(raw.replace(/^["“(]+/u, ''));
   }
-  return false;
+  return { ok: false, nameTr: null };
 }
+
 
 /** The sentence around a position: from the last full stop or line break to the next. */
 function sentenceAround(text: string, at: number): string {
@@ -94,18 +133,26 @@ function sentenceAround(text: string, at: number): string {
 }
 
 export function extractLawReferences(text: string): LawReference[] {
-  const found = new Map<number, LawRelation>();
+  const found = new Map<number, { relation: LawRelation; nameTr: string | null }>();
   for (const match of text.matchAll(CITATION)) {
     const number = Number(match[1]);
     if (!isLawNumber(number)) continue;
     const at = match.index ?? 0;
     const after = text.slice(at + match[0].length, at + match[0].length + 400);
-    if (!namesALaw(after)) continue;
+    const read = nameOfLaw(after);
+    if (!read.ok) continue;
     const relation: LawRelation = AMENDING.test(sentenceAround(text, at)) ? 'amends' : 'mentions';
-    if (found.get(number) !== 'amends') found.set(number, relation);
+    const before = found.get(number);
+    found.set(number, {
+      // The strongest relation wins, and a citation that names the law beats
+      // one that does not - a document usually names it once and then says
+      // "the said Law" for the rest.
+      relation: before?.relation === 'amends' ? 'amends' : relation,
+      nameTr: before?.nameTr ?? read.nameTr,
+    });
   }
   return [...found.entries()]
-    .map(([number, relation]) => ({ number, relation }))
+    .map(([number, seen]) => ({ number, relation: seen.relation, nameTr: seen.nameTr }))
     .sort((a, b) => a.number - b.number);
 }
 

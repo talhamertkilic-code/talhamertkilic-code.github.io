@@ -31,14 +31,34 @@ function json(status: number, payload: unknown): HttpResponse {
   };
 }
 
+/**
+ * What to call the law.
+ *
+ * The curated catalogue first - it spells the sixty-four laws a firm is most
+ * likely to follow the way they are cited. Then the name the documents
+ * themselves give it, which covers the rest and cannot be wrong about which law
+ * it belongs to. A bare number only when nothing has named it yet.
+ */
+function nameOf(law: WatchedLaw): string {
+  const catalogued = LAW_CATALOG.find((l) => l.number === law.lawNumber);
+  if (catalogued) return `${law.lawNumber} sayılı ${catalogued.nameTr}`;
+  return law.observedNameTr === null
+    ? lawLabelTr(law.lawNumber)
+    : `${law.lawNumber} sayılı ${law.observedNameTr}`;
+}
+
 function view(law: WatchedLaw): Record<string, unknown> {
   return {
     numara: law.lawNumber,
-    ad: lawLabelTr(law.lawNumber),
+    ad: nameOf(law),
     eklenme: law.createdAt.toISOString(),
     son30Gun: law.recentDrafts,
     son30GunDegisiklik: law.recentAmendments,
     sonGorulme: law.lastSeenAt?.toISOString() ?? null,
+    // The other half of the promise: the law's own consolidated text, which
+    // mevzuat.gov.tr reports separately from the instrument that amended it.
+    metniGuncellendi30Gun: law.recentConsolidations,
+    metinSonGuncelleme: law.lastConsolidatedOn,
   };
 }
 
@@ -88,7 +108,7 @@ export async function deleteWatchedLaw(
   const parsed = lawNumber.safeParse(Number(rawNumber));
   if (!parsed.success) return json(400, { error: 'Geçerli bir kanun numarası verin.' });
 
-  const result = await unwatchLaw(deps.db, user.orgId, { lawNumber: parsed.data });
+  const result = await unwatchLaw(deps.db, user.orgId, { lawNumber: parsed.data, userId: user.userId });
   if (!result.removed) return json(404, { error: 'Bu kanun takip listenizde yok.' });
   deps.log?.({ event: 'law_unwatched', orgId: user.orgId, law: parsed.data });
   return json(200, { kaldirildi: true, etkilenen: result.reprioritised });

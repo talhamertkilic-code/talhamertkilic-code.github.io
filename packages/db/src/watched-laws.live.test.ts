@@ -128,7 +128,7 @@ describe.skipIf(!handles)('the watch list', () => {
       expect(await priorityOf(tx, other)).toBe('low');
 
       // Stop following: the rules apply again.
-      expect(await unwatchLaw(tx, f.orgId, { lawNumber: 6698 })).toEqual({ removed: true, reprioritised: 2 });
+      expect(await unwatchLaw(tx, f.orgId, { lawNumber: 6698, userId: f.lawyerId })).toEqual({ removed: true, reprioritised: 2 });
       expect(await priorityOf(tx, before)).toBe('low');
     });
   });

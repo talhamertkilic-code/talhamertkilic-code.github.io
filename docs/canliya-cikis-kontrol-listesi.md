@@ -397,21 +397,23 @@ kez eklenmiyor. Hepsi `watch-list.live.test.ts` ile sabitlendi (7 test).
   Eşleşme yalnızca `mevzuat_tur = 1` (Kanun) satırlarında: 6698 numaralı bir
   yönetmelik, 6698 sayılı Kanun değildir.
 
-**Açık kalan — karar:**
-1. **Listede üst sınır yok.** Bir büro teorik olarak binlerce kanun ekleyebilir;
-   teknik zararı ihmal edilebilir (sorgular indeksli), asıl etki işaretin
-   anlamını yitirmesi. Panel bağlanırken ~200'lük bir sınır önerilir; sitede
-   böyle bir sınır yazmadığı için ürün kararı.
-2. **Kanun adı kataloğu 64 kanunla sınırlı.** Belgelerde atıf alan 39 kanunun
-   20'si katalogda yok; ekranda "3622 sayılı Kanun" görünüyor — yanlış değil ama
-   zayıf. Eksik adları elle yazmak risklidir (yanlış ad, numaradan beterdir);
-   temiz yol, adı atfın kendi metninden okumak ("4721 sayılı Türk Medeni
-   Kanunu'nun" → ad zaten cümlede). Ayrı bir iş olarak önerilir.
-3. **Takip listesini her üye değiştirebiliyor** (asistan dahil) ve silme işlemi
-   iz bırakmıyor (`created_by_user_id` yalnızca eklemede). Gönderim ya da
-   kişisel veri etkisi yok; istenirse silme de denetim kaydına yazılabilir.
-4. Kanunu takip eden büroya, o kanunun konsolide metni değiştiğinde **bildirim**
-   gönderilmiyor (ekranda işaretleniyor). Bildirim fazına aday.
+**Dördü de yapıldı (2026-09-19, aynı gün):**
+1. **Üst sınır kondu:** takip listesi en fazla 200 kanun
+   (`app.enforce_watch_limit`). Pakete bağlı bir sınır değil, bir korkuluk:
+   her şeyi takip etmek hiçbir şeyi takip etmemekle aynı kapıya çıkar.
+2. **Kanun adı artık atfın kendi cümlesinden okunuyor** (çıkarıcı `l3`,
+   `document_law_refs.name_tr`). Ekranda gösterilen ad, o kanunu en çok belgenin
+   yazdığı biçim; katalogdaki 64 kanun için küratörlü ad önceliklidir. Arşiv
+   yeniden okundu: 91 atfın 55'i adlı. Örnekler gerçek belgelerden — "Sermaye
+   Piyasası Kanunu", "Anayasa Mahkemesinin Kuruluşu ve Yargılama Usulleri
+   Hakkında Kanun". Hiçbir ad elle yazılmadı; yanlış ad, numaradan beterdir.
+3. **Ekleme ve çıkarma denetim kaydına yazılıyor**
+   (`org.watched_laws_changed`): kim, hangi kanunu, ne zaman. "6102'deki
+   değişikliği neden görmedik?" sorusunun aylar sonra bir cevabı olsun diye.
+4. **Konsolide metin güncellemesi takip listesinde görünüyor:** her kanun için
+   son 30 günde metninin kaç kez değiştiği ve son değişiklik tarihi. Bildirimin
+   **gönderilmesi** bildirim fazına kalıyor — SMTP bilinçli olarak kapalı, TR'de
+   sağlayıcı seçilmedi; veri hazır, kanal hazır değil.
 
 ---
 

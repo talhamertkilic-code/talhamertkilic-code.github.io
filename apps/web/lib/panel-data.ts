@@ -124,7 +124,7 @@ export interface PublishedChange {
    * The laws the text cites or amends - what `extractLawReferences` reads out
    * of `fullText` (`watch.test.ts` checks it does).
    */
-  lawRefs: { number: number; relation: 'amends' | 'mentions' }[];
+  lawRefs: { number: number; relation: 'amends' | 'mentions'; nameTr: string | null }[];
   /**
    * Where `fullText` came from.
    *
@@ -240,7 +240,14 @@ export const CHANGES: PublishedChange[] = [
     licenses: ['payment_institution', 'e_money_institution'],
     practiceRelevant: false,
     fullText: RG_33364_TEXT,
-    lawRefs: [{ number: 6493, relation: 'mentions' }],
+    lawRefs: [
+      {
+        number: 6493,
+        relation: 'mentions',
+        nameTr:
+          'Ödeme ve Menkul Kıymet Mutabakat Sistemleri, Ödeme Hizmetleri ve Elektronik Para Kuruluşları Hakkında Kanun',
+      },
+    ],
     bodySource: 'published',
     flash: flash(
       'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu',
@@ -303,7 +310,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: false,
     fullText: KVKK_TEXT,
-    lawRefs: [{ number: 6698, relation: 'mentions' }],
+    lawRefs: [{ number: 6698, relation: 'mentions', nameTr: 'Kişisel Verilerin Korunması Kanunu' }],
     bodySource: 'ocr',
     flash: flash(
       'VERBİS kayıt istisnası: eşikler yeniden belirlendi',
@@ -353,7 +360,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: true,
     fullText: TBK_TEXT,
-    lawRefs: [{ number: 6098, relation: 'mentions' }],
+    lawRefs: [{ number: 6098, relation: 'mentions', nameTr: 'Türk Borçlar Kanunu' }],
     bodySource: 'published',
     flash: flash(
       'Kira artış tavanında hesaplama esası netleşti',
@@ -405,7 +412,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: true,
     fullText: ARB_TEXT,
-    lawRefs: [{ number: 6325, relation: 'mentions' }],
+    lawRefs: [{ number: 6325, relation: 'mentions', nameTr: 'Hukuk Uyuşmazlıklarında Arabuluculuk Kanunu' }],
     bodySource: 'published',
     flash: flash(
       'Arabuluculuk ücretleri 1 Ocak 2027’den itibaren artıyor',
