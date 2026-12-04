@@ -67,6 +67,23 @@ export interface ChannelFinding {
   serverTextLength: number;
   homeStatus: number | null;
   notes: string[];
+
+  /**
+   * The list page itself, fetched and measured.
+   *
+   * The answer that actually decides whether a parser can be written. Absent
+   * when the homepage named no candidate, or when robots.txt closed the door.
+   */
+  list?: {
+    url: string;
+    status: number | null;
+    textLength: number;
+    dates: number;
+    linkedTitles: number;
+    repeats: number;
+    /** Our verdict on the page, not on the site. */
+    rendered: boolean;
+  };
 }
 
 /* ------------------------------------------------------------------ *
@@ -106,6 +123,97 @@ const LIST_WORDS = [
   'yonetmelik',
   'yönetmelik',
 ];
+
+/**
+ * How promising a candidate is, highest first.
+ *
+ * `mevzuat` ranks last on purpose. It is usually a static index of legislation
+ * in force - valuable to read once, but it does not change when something is
+ * published, and a change feed that never changes teaches us nothing about when
+ * this institution publishes. `duyuru` and `karar` are the pages that move.
+ */
+const LIST_RANK: readonly string[] = [
+  'duyuru', 'karar', 'ilke', 'bulten', 'bülten', 'ilan', 'basin', 'basın',
+  'tebli', 'genelge', 'sirküler', 'sirkuler', 'haber', 'yönetmelik', 'yonetmelik', 'mevzuat',
+];
+
+function candidateRank(candidate: { url: string; label: string }): number {
+  const hay = `${candidate.url} ${candidate.label}`.toLocaleLowerCase('tr');
+
+  let rank = LIST_RANK.length;
+  for (let i = 0; i < LIST_RANK.length; i += 1) {
+    if (hay.includes(LIST_RANK[i]!)) {
+      rank = i;
+      break;
+    }
+  }
+
+  // A detail page is not a list, and homepages link to far more detail pages
+  // than list pages. Measured: the first version of this picked
+  // `/Detay/Icerik/4-16381/zorunlu-petrol-stoku-hakkinda-duyuru-` for EPDK and a
+  // single announcement for TÜRKPATENT, then judged both by the sidebar that
+  // happened to be on them.
+  //
+  // The tell is the slug. `/duyurular` is a list; `/duyurular/bir-seyin-uzun-
+  // adi-20102024` is one of its entries. Pushed behind every genuine candidate
+  // rather than dropped, because on a site whose list page we never find, a
+  // detail page still answers the one question that matters here: does this
+  // server render content at all.
+  const path = pathOf(candidate.url);
+  const segments = path.split('/').filter(Boolean);
+  const last = segments.at(-1) ?? '';
+  const looksLikeDetail =
+    segments.length >= 2 && (last.length > 30 || /\d{6,}/.test(last) || last.split('-').length >= 4);
+
+  return looksLikeDetail ? rank + LIST_RANK.length : rank;
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Is this page a list of published things?
+ *
+ * The question the first version of this probe never asked, and the reason it
+ * was wrong about eleven sources. It measured homepages, and a homepage being
+ * server-rendered says nothing about the list page: measured 2026-09-11, KVKK,
+ * SPK, SGK and TCMB all serve a server-rendered homepage, and three of the four
+ * serve a server-rendered list. TCMB does not. Only fetching the list page
+ * separates them.
+ *
+ * Three signals together, because each alone has a cheap false positive: dates
+ * appear in footers, links appear in menus, and repeated markup appears in every
+ * navigation bar ever written.
+ */
+function listSignals(html: string): { dates: number; linkedTitles: number; repeats: number } {
+  const text = textOf(html);
+  const dates =
+    (text.match(/\b\d{1,2}[./]\d{1,2}[./]\d{4}\b/g) ?? []).length +
+    (text.match(/\b\d{1,2}\s+(?:Ocak|Şubat|Mart|Nisan|Mayıs|Haziran|Temmuz|Ağustos|Eylül|Ekim|Kasım|Aralık)\s+\d{4}\b/gi) ?? []).length;
+
+  let linkedTitles = 0;
+  ANCHOR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ANCHOR_RE.exec(html)) !== null) {
+    // A list entry's link text is a sentence. A menu item's is one or two words.
+    if (textOf(match[2] ?? '').length >= 30) linkedTitles += 1;
+  }
+
+  // The same class name used many times over is what a rendered list looks like.
+  const classes = new Map<string, number>();
+  for (const m of html.matchAll(/class="([^"]{4,60})"/g)) {
+    const key = m[1]!.trim();
+    classes.set(key, (classes.get(key) ?? 0) + 1);
+  }
+  const repeats = Math.max(0, ...classes.values());
+
+  return { dates, linkedTitles, repeats };
+}
 
 function textOf(html: string): string {
   return html
@@ -270,6 +378,37 @@ async function probe(source: SourceRow, identity: CrawlerIdentity): Promise<Chan
     }
   }
 
+  // 4. The list page. The step whose absence made the first run of this tool
+  //    wrong about eleven sources.
+  const best = [...finding.listCandidates].sort((a, b) => candidateRank(a) - candidateRank(b))[0];
+  if (best) {
+    await sleep(MIN_GAP_MS);
+    const listPage = await fetchOnce(best.url, { identity, timeoutMs: REQUEST_TIMEOUT_MS });
+    if (listPage.ok && listPage.body) {
+      const listHtml = new TextDecoder('utf-8').decode(listPage.body);
+      const signals = listSignals(listHtml);
+      finding.list = {
+        url: best.url,
+        status: listPage.status ?? null,
+        textLength: textOf(listHtml).length,
+        ...signals,
+        // Two of the three signals, and never on text alone. A page with eight
+        // linked sentences and six dates is a list; a page with a repeated
+        // class and nothing else is a navigation bar.
+        rendered:
+          [signals.dates >= 3, signals.linkedTitles >= 5, signals.repeats >= 5].filter(Boolean)
+            .length >= 2,
+      };
+    } else {
+      finding.list = {
+        url: best.url,
+        status: listPage.status ?? null,
+        textLength: 0, dates: 0, linkedTitles: 0, repeats: 0, rendered: false,
+      };
+      finding.notes.push(`liste sayfası alınamadı (${listPage.status ?? listPage.failureKind})`);
+    }
+  }
+
   return finding;
 }
 
@@ -285,6 +424,24 @@ export function verdictFor(finding: ChannelFinding): { channel: Channel; whyTr: 
   }
   if (finding.feeds.length > 0) {
     return { channel: 'structured', whyTr: `RSS/Atom var: ${finding.feeds[0]}` };
+  }
+  // The list page outranks everything below it, because it is the only thing
+  // here that was measured on the page a parser would actually read.
+  if (finding.list?.rendered) {
+    return {
+      channel: 'structured',
+      whyTr:
+        `Liste sayfası sunucu basımı: ${finding.list.url} ` +
+        `(${finding.list.dates} tarih, ${finding.list.linkedTitles} başlık bağlantısı)`,
+    };
+  }
+  if (finding.list && !finding.list.rendered) {
+    return {
+      channel: 'browser',
+      whyTr:
+        `Ana sayfa sunucu basımı olabilir ama LİSTE sayfası değil: ${finding.list.url} ` +
+        `(${finding.list.dates} tarih, ${finding.list.linkedTitles} başlık bağlantısı) — tarayıcı gerekir`,
+    };
   }
   if (finding.sitemaps.length > 0 && finding.spaShell) {
     return {
@@ -373,6 +530,17 @@ async function main(): Promise<void> {
     console.log(`   ana sayfa: ${finding.homeStatus ?? '-'} · ${finding.serverTextLength} karakter metin · ${finding.spaShell ? 'JS KABUĞU' : 'sunucu basımı'}`);
     if (finding.feeds.length) console.log(`   feed: ${finding.feeds.join(', ')}`);
     if (finding.sitemaps.length) console.log(`   sitemap: ${finding.sitemaps.join(', ')}`);
+    if (finding.list) {
+      console.log(
+        `   LİSTE ${finding.list.rendered ? '✓ sunucu basımı' : '✗ sayfada liste yok'}: ` +
+        `${finding.list.url}`,
+      );
+      console.log(
+        `         ${finding.list.status} · ${finding.list.textLength} karakter · ` +
+        `${finding.list.dates} tarih · ${finding.list.linkedTitles} başlık · ` +
+        `${finding.list.repeats} tekrarlı sınıf`,
+      );
+    }
     for (const candidate of finding.listCandidates.slice(0, 5)) {
       console.log(`   aday: ${candidate.url}  [${candidate.label}]`);
     }
