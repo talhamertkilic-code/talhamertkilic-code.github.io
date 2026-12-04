@@ -189,9 +189,27 @@ describe('the crawl cadence', () => {
     expect(liveDefinitionOf('app.due_sources')).toContain('local_hour >= 6');
   });
 
+  /**
+   * The scheduler must not queue work the politeness lease will refuse.
+   *
+   * The budget was checked for the off-window probe and not for the in-window
+   * poll, so a spent budget meant cron enqueued a job every five minutes that
+   * could only fail. Measured before the fix: 21 requests against a budget of
+   * 10, a queue depth of 27, and four politeness refusals in one worker pass.
+   */
+  it('respects the daily budget in both tiers, not just the probe', () => {
+    const fn = liveDefinitionOf('app.due_sources');
+    const budgetChecks = fn.match(/requests_today < domain_budget/g);
+    expect(budgetChecks, 'both tiers must check the domain budget').toHaveLength(2);
+  });
+
+  it('measures the budget against the domain rather than the source', () => {
+    expect(liveDefinitionOf('app.due_sources')).toContain('app.domain_daily_budget(c.domain)');
+  });
+
   it('never lets the probe eat the budget the real window needs', () => {
     expect(liveDefinitionOf('app.due_sources')).toContain(
-      'requests_today < floor(daily_request_budget * off_window_budget_share)',
+      'requests_today < floor(domain_budget * off_window_budget_share)',
     );
     expect(migration).toMatch(/off_window_budget_share\s+BETWEEN 0 AND 0\.5/);
   });
