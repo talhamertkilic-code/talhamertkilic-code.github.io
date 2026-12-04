@@ -1,5 +1,7 @@
+import { lookup as lookupCallback, type LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import { isIP, type LookupFunction } from 'node:net';
+import { Agent, type Dispatcher } from 'undici';
 
 /**
  * Where the crawler may send a request: the public internet, and nowhere else.
@@ -18,10 +20,14 @@ import { isIP } from 'node:net';
  * public URL that answers "302 → http://169.254.169.254" is the usual form of
  * this attack, and automatic redirect-following was how it would have worked.
  *
- * What this does not stop: a DNS answer that changes between this check and the
- * connection (rebinding). Closing that needs the check inside the socket's own
- * lookup; this closes the literal, the resolved and the redirected cases, which
- * are the ones that need no control over a DNS server.
+ * And checked a third time where it cannot be raced: inside the socket's own
+ * address lookup, at the moment the connection opens (`publicOnlyDispatcher`).
+ * Without that, a name that answers "public" to the check and "private" to the
+ * connection - DNS rebinding - walks straight through. That was the audit's own
+ * first version, which called rebinding an exotic case needing control of a DNS
+ * server; it needs nothing of the kind. Whoever can put a link on a defaced page
+ * owns the domain it points to, public rebinding services alternate the answer
+ * for free, and the retry rule would have given them a dozen tries.
  */
 
 export class BlockedAddressError extends Error {
@@ -147,4 +153,68 @@ export async function assertPublicUrl(url: string, resolve: ResolveHost = resolv
   if (addresses.length === 0) throw new UnresolvableHostError(url);
   const inner = addresses.find((a) => isNonPublicAddress(a));
   if (inner) throw new BlockedAddressError(url, `${host} iç ağ adresine çözülüyor: ${inner}`);
+}
+
+/**
+ * A socket lookup that refuses non-public addresses.
+ *
+ * Runs where the connection is actually made, so the address it approves is the
+ * address the socket uses - there is no second resolution to race. Every address
+ * the name resolves to must be public, as in `assertPublicUrl`, whether the
+ * socket asked for one address or all of them (Node asks for all when it races
+ * IPv4 against IPv6).
+ */
+export function publicOnlyLookup(
+  base: LookupFunction = lookupCallback as unknown as LookupFunction,
+  blocked: (address: string) => boolean = isNonPublicAddress,
+): LookupFunction {
+  return (hostname, options, callback) => {
+    base(hostname, { ...options, all: true }, (error, addresses) => {
+      if (error) {
+        callback(error, '');
+        return;
+      }
+      const list: LookupAddress[] = Array.isArray(addresses)
+        ? addresses
+        : [{ address: addresses, family: isIP(addresses) === 6 ? 6 : 4 }];
+      if (list.length === 0) {
+        callback(Object.assign(new Error(`host did not resolve: ${hostname}`), { code: 'ENOTFOUND' }), '');
+        return;
+      }
+      const inner = list.find((entry) => blocked(entry.address));
+      if (inner) {
+        callback(new BlockedAddressError(`//${hostname}`, `${hostname} bağlantı anında iç ağ adresine çözüldü: ${inner.address}`), '');
+        return;
+      }
+      if (options.all) {
+        callback(null, list);
+      } else {
+        callback(null, list[0]!.address, list[0]!.family);
+      }
+    });
+  };
+}
+
+/** A connection pool whose every socket goes through `publicOnlyLookup`. */
+export function createPublicOnlyDispatcher(lookupFn: LookupFunction = publicOnlyLookup()): Dispatcher {
+  return new Agent({ connect: { lookup: lookupFn } });
+}
+
+let sharedPublicOnly: Dispatcher | null = null;
+
+/** The process-wide pool for guarded requests, created on first use. */
+export function publicOnlyDispatcher(): Dispatcher {
+  sharedPublicOnly ??= createPublicOnlyDispatcher();
+  return sharedPublicOnly;
+}
+
+/** Whether an error, or anything in its cause chain, is a refused address. */
+export function isBlockedAddressError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current; depth += 1) {
+    if (current instanceof BlockedAddressError) return true;
+    if (current instanceof Error && current.name === 'BlockedAddressError') return true;
+    current = current instanceof Error ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
 }

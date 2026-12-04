@@ -1,5 +1,12 @@
 import { classifyStatus, parseRetryAfter, type FailureKind } from './failure.js';
-import { assertPublicUrl, BlockedAddressError, UnresolvableHostError } from './address-guard.js';
+import type { Dispatcher } from 'undici';
+import {
+  assertPublicUrl,
+  BlockedAddressError,
+  isBlockedAddressError,
+  publicOnlyDispatcher,
+  UnresolvableHostError,
+} from './address-guard.js';
 
 /**
  * Polite HTTP fetching.
@@ -133,6 +140,12 @@ export interface PoliteFetchOptions {
    */
   addressGuard?: ((url: string) => Promise<void>) | false;
   /**
+   * The connection pool. Whenever the address guard is on, requests go through
+   * one whose sockets refuse private addresses at connect time - the check a DNS
+   * answer cannot change between checking and connecting. Injected in tests.
+   */
+  dispatcher?: Dispatcher;
+  /**
    * The most we will read from one response. 50 MB by default.
    *
    * Nothing an institution publishes for us is near it - the largest seen is a
@@ -161,6 +174,7 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
       ? null
       : options.addressGuard ?? (options.fetchImpl ? null : (u: string) => assertPublicUrl(u));
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
+  const dispatcher = options.dispatcher ?? (guard ? publicOnlyDispatcher() : undefined);
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
@@ -199,13 +213,16 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
     for (let hop = 0; ; hop += 1) {
       if (guard) await guard(currentUrl);
 
-      const response = await doFetch(currentUrl, {
+      const init: RequestInit = {
         method,
         headers: headersFor(contentType),
         ...(body !== undefined ? { body } : {}),
         signal: controller.signal,
         redirect: 'manual',
-      });
+      };
+      // Node's fetch takes the pool as `dispatcher`; the DOM type does not know it.
+      if (dispatcher) (init as unknown as { dispatcher?: Dispatcher }).dispatcher = dispatcher;
+      const response = await doFetch(currentUrl, init);
 
       if (REDIRECT_STATUSES.has(response.status)) {
         const location = response.headers.get('location');
@@ -268,8 +285,10 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
       };
     }
   } catch (error) {
-    // Refused before any request: our rule, not the institution's answer.
-    if (error instanceof BlockedAddressError) return failure('blocked_address');
+    // Refused before any request - by the check, or by the socket's own lookup
+    // when the name changed its answer in between: our rule, not the
+    // institution's answer.
+    if (error instanceof BlockedAddressError || isBlockedAddressError(error)) return failure('blocked_address');
     // Did not resolve when checked: a connection failure, with nothing sent.
     if (error instanceof UnresolvableHostError) return failure('connection');
     const aborted = error instanceof Error && error.name === 'AbortError';

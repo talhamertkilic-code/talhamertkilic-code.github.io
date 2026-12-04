@@ -12,7 +12,8 @@
     "build": "tsc --build"
   },
   "dependencies": {
-    "@mr/core": "0.1.0"
+    "@mr/core": "0.1.0",
+    "undici": "7.29.1"
   },
   "devDependencies": {
     "playwright": "1.58.2"

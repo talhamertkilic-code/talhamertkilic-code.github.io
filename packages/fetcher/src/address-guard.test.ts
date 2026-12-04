@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import type { LookupAddress } from 'node:dns';
+import type { LookupFunction } from 'node:net';
 import {
   assertPublicUrl,
   BlockedAddressError,
+  isBlockedAddressError,
   isNonPublicAddress,
+  publicOnlyLookup,
   UnresolvableHostError,
   type ResolveHost,
 } from './address-guard.js';
@@ -78,5 +82,63 @@ describe('assertPublicUrl', () => {
     // connection with a private address.
     await expect(assertPublicUrl('https://yok.kurum.example/', fails)).rejects.toBeInstanceOf(UnresolvableHostError);
     await expect(assertPublicUrl('https://bos.kurum.example/', resolvesTo())).rejects.toBeInstanceOf(UnresolvableHostError);
+  });
+});
+
+describe('publicOnlyLookup, the check a socket makes as it connects', () => {
+  const answering =
+    (...addresses: string[]): LookupFunction =>
+    (_hostname, _options, callback) =>
+      callback(null, addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 })));
+
+  function run(lookupFn: LookupFunction, all: boolean) {
+    return new Promise<{ error: Error | null; address: string | LookupAddress[]; family?: number | undefined }>((resolve) => {
+      lookupFn('kurum.example', { all }, (error, address, family) => resolve({ error, address, family }));
+    });
+  }
+
+  it('hands back a public address in the shape the socket asked for', async () => {
+    const one = await run(publicOnlyLookup(answering('185.193.16.10')), false);
+    expect(one.error).toBeNull();
+    expect(one.address).toBe('185.193.16.10');
+    expect(one.family).toBe(4);
+
+    const all = await run(publicOnlyLookup(answering('185.193.16.10', '2a02:4780::1')), true);
+    expect(all.error).toBeNull();
+    expect(all.address).toEqual([
+      { address: '185.193.16.10', family: 4 },
+      { address: '2a02:4780::1', family: 6 },
+    ]);
+  });
+
+  it('refuses a name that answers with a private address', async () => {
+    const out = await run(publicOnlyLookup(answering('169.254.169.254')), false);
+    expect(out.error).toBeInstanceOf(BlockedAddressError);
+  });
+
+  it('refuses a name with one public and one private answer, whichever the socket would pick', async () => {
+    const out = await run(publicOnlyLookup(answering('8.8.8.8', '10.0.0.1')), true);
+    expect(out.error).toBeInstanceOf(BlockedAddressError);
+  });
+
+  it('passes a resolution failure through unchanged', async () => {
+    const failing: LookupFunction = (_h, _o, callback) =>
+      callback(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }), '');
+    const out = await run(publicOnlyLookup(failing), false);
+    expect(out.error?.message).toContain('ENOTFOUND');
+  });
+
+  it('treats an empty answer as not found, never as permission', async () => {
+    const out = await run(publicOnlyLookup(answering()), false);
+    expect((out.error as NodeJS.ErrnoException | null)?.code).toBe('ENOTFOUND');
+  });
+});
+
+describe('recognising a refusal inside fetch’s error', () => {
+  it('finds it however deep fetch wrapped it', () => {
+    const refused = new BlockedAddressError('//x', 'test');
+    const wrapped = new TypeError('fetch failed', { cause: new Error('connect', { cause: refused }) });
+    expect(isBlockedAddressError(wrapped)).toBe(true);
+    expect(isBlockedAddressError(new TypeError('fetch failed', { cause: new Error('ECONNREFUSED') }))).toBe(false);
   });
 });

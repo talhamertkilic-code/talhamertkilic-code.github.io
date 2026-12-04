@@ -25,7 +25,7 @@ denetlenmedi.
 
 | # | Bulgu | Önem | Durum |
 |---|---|---|---|
-| 1 | Tarayıcı iç ağ adreslerine istek atabiliyordu (SSRF): sayfa bağlantıları, yönlendirmeler, render edilen sayfanın betikleri | **Orta** | Düzeltildi (`2eaf629`) |
+| 1 | Tarayıcı iç ağ adreslerine istek atabiliyordu (SSRF): sayfa bağlantıları, yönlendirmeler, render edilen sayfanın betikleri; ilk düzeltme DNS rebinding ile atlatılabiliyordu | **Orta** | Düzeltildi (`2eaf629` + bağlantı anı kontrolü) |
 | 2 | Yanıt boyutuna sınır yoktu; tek bir dev yanıt işçinin belleğini tüketebilirdi | Düşük | Düzeltildi (`2eaf629`) |
 | 3 | Vekil (proxy) arkasında istek sınırı, sahte `X-Forwarded-For` ile aşılabiliyordu | Düşük (`TRUST_PROXY=true` iken Orta) | Düzeltildi (`2eaf629`) |
 | 4 | Erişim token'ında yayıncı (`iss`) kontrol edilmiyordu | Düşük | Düzeltildi (`2eaf629`) |
@@ -79,6 +79,10 @@ bağlayamazdı — `092289d`.
 - **Supabase advisors.** Yalnızca bilgi seviyesinde bir uyarı var: 9 iç tabloda
   RLS açık ama politika yok. Bu bilinçli bir tasarım; o tablolara yalnızca işçi
   erişiyor ve politikasız RLS en kısıtlayıcı durum.
+- **Supabase depolama ve yönlendirme.** Depolama alanı (bucket), depolama
+  politikası ve dosya yok. Yönlendirme izin listesi boş, Site URL
+  `http://localhost:3000`. Joker karakterli izin olmadığı için giriş sonrası
+  token'ı başka bir alana yönlendirip çalma yolu açık değil. `auth.users` boş.
 
 ## Bulgu ayrıntıları
 
@@ -113,11 +117,29 @@ bulut kimlik bilgileri sızabilirdi.
 iç ağa yönlendirme reddi); `browser.server.test.ts` (gerçek Chromium, sayfa
 betiğinin metadata isteğini engelliyor).
 
-**Kalan risk:** DNS rebinding, yani DNS cevabının kontrol ile bağlantı
-arasında değişmesi. Kapatmak için kontrolün soket seviyesindeki DNS
-çözümlemesine yerleştirilmesi gerekir. Mevcut düzeltme; doğrudan yazılmış
-adres, çözülen adres ve yönlendirme durumlarını kapatıyor. Bunlar DNS
-sunucusunu kontrol etmeyi gerektirmeyen durumlar.
+**İlk düzeltmedeki açık — DNS rebinding (kapatıldı):** İlk sürüm adresi
+yalnızca bağlantıdan *önce* kontrol ediyordu. Kontrole "herkese açık",
+bağlantıya "127.0.0.1" diyen bir alan adı bu kontrolü atlatıyordu. Rapor bunu
+önce "DNS sunucusu kontrolü gerektiren nadir durum" diye yazmıştı; bu
+değerlendirme yanlıştı:
+- Tahrif edilmiş bir sayfaya bağlantı koyabilen kişi, bağlantının gittiği alan
+  adının sahibidir.
+- Herkese açık rebinding servisleri cevabı ücretsiz olarak değiştirir.
+- Tekrar deneme kuralı saldırgana bir düzine şans verirdi.
+
+Artık adres üçüncü kez, soketin kendi DNS çözümlemesinde, bağlantının açıldığı
+anda kontrol ediliyor (`publicOnlyLookup` + undici `Agent`); arada ikinci bir
+çözümleme olmadığı için yarış da yok. Sınandı:
+- Gerçek Node `fetch`, kontrole "herkese açık", bağlantıya "127.0.0.1" diyen
+  bir adla çağrıldı: `blocked_address`, sunucuya istek ulaşmadı.
+- Tesisatın kendisi ayrıca doğrulandı: aynı havuz izin verildiğinde bağlantıyı
+  gerçekten kuruyor.
+- Canlı: `resmigazete.gov.tr/robots.txt` korumalı havuzdan 200 döndü;
+  `169.254.169.254` ve `localhost` reddedildi.
+
+**Kalan risk:** Tarayıcı kanalında (yalnızca TCMB) Chromium DNS'i kendi
+çözüyor; sayfa içi istekler ad bazında kontrol ediliyor ama bağlantı anı
+kontrolü yok. Bunu atlatmak için TCMB sayfasının ele geçirilmesi gerekir.
 
 ### 2. Yanıt boyutu sınırsızdı — Düşük, düzeltildi
 
@@ -178,8 +200,8 @@ uygulanmadı. drizzle-kit güncellendiğinde yeniden bakılmalı.
 
 ## Kalan riskler ve öneriler
 
-- **DNS rebinding** (bkz. bulgu 1). Tam kapatmak için soket seviyesinde
-  lookup kancası gerekiyor.
+- **Tarayıcı kanalında DNS rebinding** (bkz. bulgu 1). Düz isteklerde
+  kapatıldı; Chromium'da bağlantı anı kontrolü yok.
 - **Süreç içi istek sınırlayıcı.** Birden fazla API örneğinde etkin sınır
   katlanır. Bu tasarım gereği; hiçbir şey yalnızca bu sınıra güvenmiyor.
 - **İstem enjeksiyonu.** Kurum metinleri modele gidiyor. Özetler birebir

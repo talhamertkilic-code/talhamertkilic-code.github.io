@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fetchOnce as fetchGuarded, type CrawlerIdentity, type PoliteFetchOptions } from './http.js';
-import { assertPublicUrl } from './address-guard.js';
+import { assertPublicUrl, createPublicOnlyDispatcher, publicOnlyLookup } from './address-guard.js';
+import type { LookupFunction } from 'node:net';
 
 /**
  * The politeness layer against a real HTTP server, as the test rules require.
@@ -349,5 +350,63 @@ describe('how much we will read', () => {
 
     expect(outcome.ok).toBe(true);
     expect(outcome.body?.byteLength).toBe(1500);
+  });
+});
+
+describe('a name that changes its answer between check and connection', () => {
+  /** Every name resolves to the local test server; no real DNS is consulted. */
+  const toLocalServer: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) callback(null, [{ address: '127.0.0.1', family: 4 }]);
+    else callback(null, '127.0.0.1', 4);
+  };
+
+  /**
+   * The plumbing, proved on its own: a pool from the undici package, handed to
+   * Node's built-in fetch, really does resolve names through our lookup. Without
+   * this the rebinding test below could pass for the wrong reason.
+   */
+  it('routes the socket through our lookup', async () => {
+    const base = await serving((_req, res) => {
+      res.end('ulaştı');
+    });
+    const port = new URL(base).port;
+    const permissive = createPublicOnlyDispatcher(publicOnlyLookup(toLocalServer, () => false));
+    try {
+      const outcome = await fetchGuarded(`http://kurum.test:${port}/`, {
+        identity, addressGuard: async () => {}, dispatcher: permissive,
+      });
+      expect(outcome.ok).toBe(true);
+      expect(Buffer.from(outcome.body ?? new Uint8Array()).toString()).toBe('ulaştı');
+    } finally {
+      await permissive.close();
+    }
+  });
+
+  /**
+   * DNS rebinding: the check was told "public", the connection is told
+   * "127.0.0.1". Found in the audit's own first fix, which only checked before
+   * connecting - so a rebinding domain linked from a defaced page walked past it.
+   */
+  it('refuses at connect time, and the server never hears of it', async () => {
+    let hits = 0;
+    const base = await serving((_req, res) => {
+      hits += 1;
+      res.end('iç');
+    });
+    const port = new URL(base).port;
+    const guarded = createPublicOnlyDispatcher(publicOnlyLookup(toLocalServer));
+    try {
+      const outcome = await fetchGuarded(`http://rebind.test:${port}/`, {
+        identity,
+        // The pre-connection check was answered with a public address.
+        addressGuard: async () => {},
+        dispatcher: guarded,
+      });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.failureKind).toBe('blocked_address');
+      expect(hits).toBe(0);
+    } finally {
+      await guarded.close();
+    }
   });
 });
