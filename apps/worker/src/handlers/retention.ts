@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { raiseAlert, sweepAll, unimplementedDatasets, type Database, type SweepResult } from '@mr/db';
+import { raiseAlert, resolveAlert, sweepAll, unimplementedDatasets, type Database, type SweepResult } from '@mr/db';
 import type { Handler } from '../consumer.js';
 
 /**
@@ -70,7 +70,18 @@ export function createRetentionHandler(deps: RetentionDeps): Handler {
  */
 async function alertOnGaps(deps: RetentionDeps, results: readonly SweepResult[]): Promise<void> {
   const missing = unimplementedDatasets(results);
-  if (missing.length === 0) return;
+  // Closed by the run that finds nothing missing. An alert only a person can
+  // close stays open after the gap is filled - measured: the note about five
+  // datasets without code sat open for a day after all five had been written -
+  // and an operator who learns that these do not close stops reading them.
+  if (missing.length === 0) {
+    await resolveAlert(
+      deps.db,
+      'retention:unimplemented',
+      'Her saklama politikasının kodu var; süpürme hepsini çalıştırdı.',
+    );
+    return;
+  }
 
   deps.log({ event: 'retention_policy_without_code', datasets: missing });
   await raiseAlert(deps.db, {
@@ -94,6 +105,7 @@ async function alertOnGaps(deps: RetentionDeps, results: readonly SweepResult[])
 async function alertOnBacklog(deps: RetentionDeps, results: readonly SweepResult[]): Promise<void> {
   const capped = results.filter((r) => r.cappedOut).map((r) => r.dataset);
   if (capped.length === 0) {
+    await resolveAlert(deps.db, 'retention:capped', 'Süpürme tavana çarpmadan bitti.');
     return;
   }
 
