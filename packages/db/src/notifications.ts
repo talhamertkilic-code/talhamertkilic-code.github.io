@@ -79,6 +79,9 @@ export async function notificationLines(
       left join document_tags t on t.document_id = doc.id
       where d.org_id = ${orgId}::uuid
         and d.status in ('pending_review', 'edited')
+        -- The thirty days a new firm was given are shown, not announced; the
+        -- counts in app.due_notifications leave them out too.
+        and d.origin = 'live'
       -- Critical first, then newest: the order a lawyer would sort them in.
       order by (t.urgency = 'critical') desc nulls last, d.created_at desc
       limit ${limit}

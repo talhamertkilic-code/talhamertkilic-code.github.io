@@ -189,6 +189,14 @@ function ChangeRow({ change }: { change: PublishedChange }) {
               {TOPIC_LABELS_TR[topic]}
             </span>
           ))}
+          {change.origin === 'backfill' && (
+            <span
+              title="Hesabınız açılmadan önceki 30 gün içinde yayımlandı; ilk gününüz boş kalmasın diye kutunuza eklendi."
+              className="rounded-full border border-dashed border-black/20 px-2.5 py-1 text-[12px] text-text-on-paper-muted"
+            >
+              hesabınızdan önce · son 30 gün
+            </span>
+          )}
           <span
             className={`cite ml-auto rounded-full px-2.5 py-1 ${
               change.status === 'approved'

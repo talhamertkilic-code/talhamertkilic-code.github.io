@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { trialMailboxKey, type MembershipRole } from '@mr/core';
 import type { Database } from './client.js';
@@ -58,147 +57,42 @@ export const TRIAL_DAYS = 5;
  * `app.org_has_entitlement` reads as no entitlements - a firm that signed up and
  * silently cannot use the product.
  *
- * Runs on the owner connection. RLS is scoped by `app.current_org_id()`, and the
- * org whose rows these are does not exist yet when the first of them is written;
- * there is no tenant context to set. Nothing here takes an org id from the
- * caller, so there is no tenant to confuse: the org is the one being created.
+ * Through `app.sign_up`, a SECURITY DEFINER function, because this runs on the
+ * API's connection and that connection is mr_app in production. The statements
+ * used to be written here; measured on 2026-09-14, the first of them failed as
+ * mr_app with "permission denied for table users" - signing up worked only in
+ * development, where the app connection falls back to the owner. The function
+ * takes the two facts the verified token gives and the mailbox key computed
+ * from one of them, and decides the rest itself (20260914120000).
  */
 export async function signUp(db: Database, input: SignUpInput): Promise<Membership> {
-  return db.transaction(async (tx) => {
-    // The local projection of the identity. Upserted on the auth subject rather
-    // than the email: a person may change the address on their account, and the
-    // subject is the thing the provider promises is stable.
-    const users = await tx.execute<{ id: string }>(sql`
-      insert into users (auth_subject, email)
-      values (${input.authSubject}, ${input.email})
-      on conflict (auth_subject) do update
-        set email = excluded.email,
-            updated_at = now()
-      returning id
-    `);
-    const userId = users[0]?.id;
-    if (userId === undefined) throw new Error('user row was not written');
+  // An address we cannot normalise gets no trial rather than a free one: the
+  // only way to reach this is a provider that verified something that is not an
+  // address, and the safe direction is the closed one.
+  const mailboxKey = trialMailboxKey(input.email);
 
-    // Signing up twice is a double-submitted form, not a second firm. Returning
-    // what they already have is the only answer that does not leave somebody
-    // owning two organizations they did not mean to create.
-    const existing = await tx.execute<{
-      org_id: string;
-      slug: string;
-      role: MembershipRole;
-      plan_key: string | null;
-    }>(sql`
-      select m.org_id, o.slug, m.role, p.key as plan_key
-      from memberships m
-      join organizations o on o.id = m.org_id
-      left join subscriptions s on s.org_id = m.org_id
-      left join plans p on p.id = s.plan_id
-      where m.user_id = ${userId}::uuid
-      order by m.created_at
-      limit 1
-    `);
-    const already = existing[0];
-    if (already) {
-      // A double-submitted form, not a second firm. Whatever trial they have is
-      // the one they already had; claiming again here would consume a mailbox's
-      // one shot on a form they pressed twice.
-      const trialRows = await tx.execute<{ ends_at: Date | null }>(sql`
-        select current_period_end as ends_at from subscriptions
-         where org_id = ${already.org_id}::uuid and status = 'trialing'
-      `);
-      const endsAt = trialRows[0]?.ends_at ?? null;
-      return {
-        trialGranted: endsAt !== null && endsAt > new Date(),
-        trialEndsAt: endsAt,
-        userId,
-        orgId: already.org_id,
-        orgSlug: already.slug,
-        role: already.role,
-        planKey: already.plan_key ?? 'solo',
-      };
-    }
+  const rows = await db.execute<{
+    user_id: string;
+    org_id: string;
+    org_slug: string;
+    role: MembershipRole;
+    plan_key: string;
+    trial_granted: boolean;
+    trial_ends_at: string | null;
+  }>(sql`select * from app.sign_up(${input.authSubject}, ${input.email}, ${mailboxKey})`);
 
-    // The slug is also the sending subdomain, so it has to be a free DNS label -
-    // and it is random, because there is no name to make it from and a slug
-    // made from one would be the name again. Read inside the transaction so two
-    // signups at once cannot both take the same one.
-    const takenRows = await tx.execute<{ slug: string }>(sql`select slug from organizations`);
-    const slug = freeSlug(new Set(takenRows.map((r) => r.slug)));
+  const row = rows[0];
+  if (!row) throw new Error('sign_up returned no firm');
 
-    const orgs = await tx.execute<{ id: string }>(sql`
-      insert into organizations (slug) values (${slug})
-      returning id
-    `);
-    const orgId = orgs[0]?.id;
-    if (orgId === undefined) throw new Error('organization row was not written');
-
-    // Owner: the person who created the firm. There is nobody else to be it, and
-    // somebody has to be able to connect a mailbox and accept the DPA.
-    await tx.execute(sql`
-      insert into memberships (org_id, user_id, role)
-      values (${orgId}::uuid, ${userId}::uuid, 'owner')
-    `);
-
-    // The trial, claimed against the mailbox rather than against the address.
-    //
-    // One per mailbox, permanently - a deleted account does not return it, which
-    // is the only version of the rule that means anything. The claim is made on
-    // the normalised form, because `a.h.m.e.t+deneme@gmail.com` and
-    // `ahmet@gmail.com` are one inbox and a guard that cannot see that stops
-    // nobody.
-    //
-    // An address we cannot normalise gets no trial rather than a free one: the
-    // only way to reach this is a provider that verified something that is not
-    // an address, and the safe direction is the closed one.
-    const mailboxKey = trialMailboxKey(input.email);
-    const trialGranted =
-      mailboxKey === null
-        ? false
-        : (
-            await tx.execute<{ ok: boolean }>(sql`
-              select app.claim_trial(${mailboxKey}, ${orgId}::uuid) as ok
-            `)
-          )[0]?.ok === true;
-
-    // Solo either way. Not Büro: client delivery makes the firm a data
-    // controller over other people's personal data, and that is a decision they
-    // have to make deliberately rather than one we make for them at signup.
-    //
-    // Without a subscription row `app.org_has_entitlement` finds no plan and
-    // grants nothing, so the firm would see an empty product and no reason why.
-    // `expired` is that same nothing, but with a reason the screen can state.
-    const subscriptionRows = await tx.execute<{ ends_at: Date | null }>(sql`
-      insert into subscriptions (org_id, plan_id, status, current_period_start, current_period_end)
-      select
-        ${orgId}::uuid,
-        p.id,
-        ${trialGranted ? 'trialing' : 'expired'}::subscription_status,
-        now(),
-        ${trialGranted ? sql`now() + make_interval(days => ${TRIAL_DAYS})` : sql`now()`}
-      from plans p where p.key = 'solo'
-      returning current_period_end as ends_at
-    `);
-
-    // Every source that works, on by default. A firm that has to discover a
-    // catalogue before the product does anything is a firm that sees nothing on
-    // its first morning; the per-source switches are there to turn a noisy one
-    // off, not to have to turn the product on.
-    await tx.execute(sql`
-      insert into org_sources (org_id, source_id)
-      select ${orgId}::uuid, s.id from sources s where s.status = 'active'
-      on conflict (org_id, source_id) do nothing
-    `);
-
-    return {
-      userId,
-      orgId,
-      orgSlug: slug,
-      role: 'owner',
-      planKey: 'solo',
-      trialGranted,
-      trialEndsAt: trialGranted ? (subscriptionRows[0]?.ends_at ?? null) : null,
-    };
-  });
+  return {
+    userId: row.user_id,
+    orgId: row.org_id,
+    orgSlug: row.org_slug,
+    role: row.role,
+    planKey: row.plan_key,
+    trialGranted: row.trial_granted,
+    trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at) : null,
+  };
 }
 
 export interface CurrentContext {
@@ -222,6 +116,11 @@ export interface CurrentContext {
   seatLimit: number | null;
   /** Members plus outstanding invitations. */
   seatsUsed: number;
+  /**
+   * When the firm was given the last thirty days. Null for the first minute or
+   * so after signing up, while the drafts are being made.
+   */
+  backfilledAt: Date | null;
 }
 
 /**
@@ -236,6 +135,10 @@ export async function currentContext(
   db: Database,
   authSubject: string,
 ): Promise<CurrentContext | null> {
+  // Through app.current_context: before the firm is known there is no tenant
+  // context, and memberships and organizations are invisible to mr_app without
+  // one - the query that used to be here returned nothing for a real member on
+  // the production connection (found 2026-09-14, 20260914120000).
   const rows = await db.execute<{
     user_id: string;
     email: string;
@@ -247,40 +150,13 @@ export async function currentContext(
     pricing_mode: string | null;
     subscription_status: string | null;
     client_delivery: boolean;
-    dpa_accepted_at: Date | null;
+    dpa_accepted_at: string | null;
     active_sources: number;
     available_sources: number;
     seat_limit: number | null;
     seats_used: number;
-  }>(sql`
-    select
-      u.id as user_id, u.email,
-      o.id as org_id, o.slug as org_slug,
-      m.role,
-      p.key as plan_key, p.name_tr as plan_name_tr, p.pricing_mode::text as pricing_mode,
-      s.status::text as subscription_status,
-      app.org_has_entitlement(o.id, 'client_delivery.enabled') as client_delivery,
-      o.dpa_accepted_at,
-      (
-        select count(*)::int from org_sources os
-        join sources src on src.id = os.source_id
-        where os.org_id = o.id and os.is_enabled and src.status = 'active'
-      ) as active_sources,
-      (select count(*)::int from sources where status = 'active') as available_sources,
-      -- From app.seat_limit rather than from the plan key, because it does one
-      -- thing the key alone cannot: a firm with no live subscription falls back
-      -- to the Solo ceiling rather than to unlimited.
-      app.seat_limit(o.id) as seat_limit,
-      app.seats_in_use(o.id) as seats_used
-    from users u
-    join memberships m on m.user_id = u.id
-    join organizations o on o.id = m.org_id
-    left join subscriptions s on s.org_id = o.id
-    left join plans p on p.id = s.plan_id
-    where u.auth_subject = ${authSubject}
-    order by m.created_at
-    limit 1
-  `);
+    backfilled_at: string | null;
+  }>(sql`select * from app.current_context(${authSubject})`);
 
   const row = rows[0];
   if (!row) return null;
@@ -296,11 +172,12 @@ export async function currentContext(
     pricingMode: row.pricing_mode ?? 'unpriced',
     subscriptionStatus: row.subscription_status ?? 'expired',
     clientDeliveryEnabled: row.client_delivery,
-    dpaAcceptedAt: row.dpa_accepted_at,
+    dpaAcceptedAt: row.dpa_accepted_at ? new Date(row.dpa_accepted_at) : null,
     activeSourceCount: Number(row.active_sources),
     availableSourceCount: Number(row.available_sources),
     seatLimit: row.seat_limit ?? null,
     seatsUsed: Number(row.seats_used),
+    backfilledAt: row.backfilled_at ? new Date(row.backfilled_at) : null,
   };
 }
 
@@ -347,16 +224,3 @@ export async function orgsSubscribedTo(
   }));
 }
 
-/**
- * A random DNS label for a new firm: `b` and ten hex characters, e.g.
- * `b3f9a1c2d7e`. Starts with a letter so it is a valid hostname label on its
- * own, and says nothing about who the firm is.
- */
-export function freeSlug(taken: ReadonlySet<string>): string {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const candidate = `b${randomBytes(5).toString('hex')}`;
-    if (!taken.has(candidate)) return candidate;
-  }
-  // Twenty collisions in a 2^40 space is a broken random source, not bad luck.
-  throw new Error('could not find a free organization slug');
-}

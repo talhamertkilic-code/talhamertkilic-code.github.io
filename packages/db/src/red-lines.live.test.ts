@@ -707,6 +707,9 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     const of = (table: string) => columns.filter((c) => c['table_name'] === table).map((c) => c['column_name']);
 
     expect(of('organizations')).toEqual([
+      // When the firm was given the thirty days before it signed up (20260914120000):
+      // a timestamp about the firm, not about a person.
+      'backfilled_at',
       'client_delivery_frozen_at',
       'created_at',
       'dpa_accepted_at',

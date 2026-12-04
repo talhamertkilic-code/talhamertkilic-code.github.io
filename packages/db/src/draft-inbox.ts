@@ -39,6 +39,8 @@ export interface DraftSummaryRow {
   /** How many clients this is currently addressed to. */
   recipientCount: number;
   isEdited: boolean;
+  /** `backfill` for the thirty days before the firm signed up; shown, never announced. */
+  origin: 'live' | 'backfill';
   createdAt: Date;
   approvedAt: Date | null;
 }
@@ -88,6 +90,7 @@ export async function listDrafts(
         d.status::text as status,
         coalesce(d.subject_tr, s.subject_tr, doc.title) as subject_tr,
         (d.body_tr is not null) as is_edited,
+        d.origin,
         d.created_at,
         d.approved_at,
         doc.title as document_title,
@@ -125,7 +128,7 @@ export async function listDrafts(
       where org_id = ${orgId}::uuid and status in ('pending_review', 'edited')
     `);
 
-    const drafts = page.map((r) => ({
+    const drafts = page.map((r): DraftSummaryRow => ({
       id: String(r.id),
       status: String(r.status) as DraftStatus,
       subjectTr: String(r.subject_tr),
@@ -138,6 +141,7 @@ export async function listDrafts(
       topics: (r.topics as string[]) ?? [],
       recipientCount: Number(r.recipient_count ?? 0),
       isEdited: r.is_edited === true,
+      origin: r.origin === 'backfill' ? 'backfill' : 'live',
       createdAt: new Date(String(r.created_at)),
       approvedAt: r.approved_at ? new Date(String(r.approved_at)) : null,
     }));

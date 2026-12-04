@@ -8,7 +8,9 @@ import {
   type PublicationWindow,
 } from '@mr/core';
 import {
+  backfillFirm,
   documentsToScan,
+  firmsAwaitingBackfill,
   listActiveSources,
   pendingDsrRequests,
   publicationObservations,
@@ -35,7 +37,10 @@ import type { Handler } from '../consumer.js';
  */
 
 export const maintenancePayloadSchema = z.object({
-  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials', 'extract-deadlines']),
+  job: z.enum([
+    'learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials', 'extract-deadlines',
+    'backfill-new-firms',
+  ]),
 });
 
 export interface MaintenanceDeps {
@@ -254,6 +259,24 @@ export function createExtractDeadlinesHandler(deps: MaintenanceDeps, maxPerRun =
   };
 }
 
+/**
+ * Give every firm that has just signed up its last thirty days.
+ *
+ * Queued by app.sign_up the moment a firm is created, and every ten minutes by
+ * the scheduler as a safety net. Reads which firms are waiting from the table,
+ * so a lost message costs ten minutes rather than a firm's first day.
+ */
+export function createBackfillHandler(deps: MaintenanceDeps): Handler {
+  return async () => {
+    const firms = await firmsAwaitingBackfill(deps.db);
+    for (const orgId of firms) {
+      const result = await backfillFirm(deps.db, orgId);
+      deps.log({ event: 'firm_backfilled', orgId, documents: result.documents, created: result.created });
+    }
+    return { ok: true };
+  };
+}
+
 /** Routes the shared queue payload to whichever job it names. */
 export function createMaintenanceHandler(
   deps: MaintenanceDeps,
@@ -265,6 +288,7 @@ export function createMaintenanceHandler(
     'dsr-deadlines': createDsrDeadlineHandler(deps),
     'expire-trials': createExpireTrialsHandler(deps),
     'extract-deadlines': createExtractDeadlinesHandler(deps),
+    'backfill-new-firms': createBackfillHandler(deps),
   };
 
   return async (message) => {

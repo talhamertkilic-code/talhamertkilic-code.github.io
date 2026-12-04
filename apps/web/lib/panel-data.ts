@@ -80,6 +80,12 @@ export interface ClientRecord {
 export interface PublishedChange {
   id: string;
   status: DraftStatus;
+  /**
+   * `backfill`: published in the thirty days before the firm signed up, and
+   * given to it on the first day so the inbox is not empty. Shown with a note,
+   * and not counted in the "waiting for you" email.
+   */
+  origin: 'live' | 'backfill';
   title: string;
   sourceNameTr: string;
   sourceDomain: string;
@@ -189,6 +195,7 @@ export const CHANGES: PublishedChange[] = [
   {
     id: 'd-1',
     status: 'pending_review',
+    origin: 'backfill',
     title:
       'Ödeme Hizmetleri ve Elektronik Para İhracı ile Ödeme Hizmeti Sağlayıcıları Hakkında Yönetmelikte Değişiklik Yapılmasına Dair Yönetmelik',
     sourceNameTr: 'Resmî Gazete',
@@ -249,6 +256,7 @@ export const CHANGES: PublishedChange[] = [
   {
     id: 'd-2',
     status: 'pending_review',
+    origin: 'live',
     title:
       'Veri Sorumluları Siciline Kayıt Yükümlülüğüne İlişkin İstisna Kriterlerinin Belirlenmesi Hakkında Kurul Kararı',
     sourceNameTr: 'Mevzuat Bilgi Sistemi',
@@ -298,6 +306,7 @@ export const CHANGES: PublishedChange[] = [
   {
     id: 'd-3',
     status: 'edited',
+    origin: 'backfill',
     title: 'Konut ve Çatılı İşyeri Kiralarında Kira Bedelinin Belirlenmesine İlişkin Tebliğ',
     sourceNameTr: 'Resmî Gazete',
     sourceDomain: 'resmigazete.gov.tr',
@@ -346,6 +355,7 @@ export const CHANGES: PublishedChange[] = [
   {
     id: 'd-4',
     status: 'pending_review',
+    origin: 'live',
     title: 'Arabuluculuk Asgari Ücret Tarifesinde Değişiklik Yapılmasına Dair Tebliğ',
     sourceNameTr: 'Resmî Gazete',
     sourceDomain: 'resmigazete.gov.tr',

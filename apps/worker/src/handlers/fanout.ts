@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { runFanout, type Database } from '@mr/db';
+import { openDraftIds, runFanout, type Database } from '@mr/db';
 import type { Handler } from '../consumer.js';
 
 /**
@@ -20,10 +20,17 @@ import type { Handler } from '../consumer.js';
  * Ids only: pgmq archives rather than deletes, so anything personal written into
  * a message outlives the row it came from (red line #9).
  */
-const fanoutPayloadSchema = z.object({
-  orgId: z.uuid(),
-  draftId: z.uuid(),
-});
+const fanoutPayloadSchema = z.union([
+  z.object({
+    orgId: z.uuid(),
+    draftId: z.uuid(),
+  }),
+  // The client list changed: every open draft of the firm is targeted again, so
+  // a client added today is suggested for what is already waiting.
+  z.object({
+    retargetOrgId: z.uuid(),
+  }),
+]);
 
 export function createFanoutHandler(
   db: Database,
@@ -35,10 +42,22 @@ export function createFanoutHandler(
       return {
         ok: false,
         permanent: true,
-        error: `fanout payload is not {orgId, draftId}: ${parsed.error.issues
+        error: `fanout payload is not {orgId, draftId} or {retargetOrgId}: ${parsed.error.issues
           .map((i) => `${i.path.join('.')} ${i.message}`)
           .join('; ')}`,
       };
+    }
+
+    if ('retargetOrgId' in parsed.data) {
+      const orgId = parsed.data.retargetOrgId;
+      const drafts = await openDraftIds(db, orgId);
+      let suggested = 0;
+      for (const id of drafts) {
+        const result = await runFanout(db, orgId, id);
+        suggested += result.suggested;
+      }
+      log({ event: 'fanout_retargeted', orgId, drafts: drafts.length, suggested });
+      return { ok: true };
     }
 
     const { orgId, draftId } = parsed.data;

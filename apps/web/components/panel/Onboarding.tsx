@@ -37,7 +37,7 @@ export function Onboarding() {
     {
       key: 'buro',
       title: 'Büronuz açıldı',
-      body: 'Google hesabınızla girdiniz; ayrı bir şifre yok. Kaynaklar ertesi yayından itibaren sizin için okunuyor.',
+      body: 'Google hesabınızla girdiniz; ayrı bir şifre yok. Son 30 günün yayınları kutunuzda; yenileri yayımlandıkça gelir.',
       done: true,
     },
     {

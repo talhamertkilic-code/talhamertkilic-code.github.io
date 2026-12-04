@@ -11,6 +11,7 @@ export * from './clients.js';
 export * from './client-import.js';
 export * from './calendar.js';
 export * from './translations.js';
+export * from './backfill.js';
 export * from './notifications.js';
 export * from './sending-domain.js';
 export * from './targeting.js';

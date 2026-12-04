@@ -207,6 +207,13 @@ export async function addClient(
       )
     `);
 
+    // Open drafts are re-targeted for the new list: a client added today is
+    // suggested for what is already waiting, and one removed is withdrawn from
+    // it. Queued, once per burst; approved drafts keep their pinned list.
+    await tx.execute(sql`
+      select app.enqueue_from_app('fanout', jsonb_build_object('retargetOrgId', ${orgId}::text))
+    `);
+
     return toClientRow(row, false);
   });
 }
@@ -340,6 +347,13 @@ export async function updateClient(
       )
     `);
 
+    // Open drafts are re-targeted for the new list: a client added today is
+    // suggested for what is already waiting, and one removed is withdrawn from
+    // it. Queued, once per burst; approved drafts keep their pinned list.
+    await tx.execute(sql`
+      select app.enqueue_from_app('fanout', jsonb_build_object('retargetOrgId', ${orgId}::text))
+    `);
+
     return toClientRow(row, false);
   });
 }
@@ -384,6 +398,13 @@ export async function removeClient(
         ${orgId}::uuid, ${input.userId}::uuid, 'recipient.deleted', 'recipients',
         ${input.clientId}::uuid, '{"soft":true}'::jsonb
       )
+    `);
+
+    // Open drafts are re-targeted for the new list: a client added today is
+    // suggested for what is already waiting, and one removed is withdrawn from
+    // it. Queued, once per burst; approved drafts keep their pinned list.
+    await tx.execute(sql`
+      select app.enqueue_from_app('fanout', jsonb_build_object('retargetOrgId', ${orgId}::text))
     `);
 
     return { removed: true };

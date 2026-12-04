@@ -171,5 +171,8 @@ export async function getMe(
       acik: context.activeSourceCount,
       toplam: context.availableSourceCount,
     },
+    // The last thirty days, given to a new firm so its first morning is not an
+    // empty inbox. False for the minute or so it takes after signing up.
+    ilkGun: { gecmisHazir: context.backfilledAt !== null },
   });
 }

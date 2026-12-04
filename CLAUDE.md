@@ -217,6 +217,12 @@ Supabase ile başlıyoruz ama kişisel veri TR'ye taşınabilmeli.
 - Hedefleme (§7.2) için zorunlu regresyon testi: yatırımcı belgesi girişimci
   alıcının listesinde çıkmamalı.
 - Alıntı doğrulaması başarısız olan özet üretime çıkamaz.
+- **API'nin veri yolları üretimdeki rolle test edilir.** Diğer canlı testler owner
+  bağlantısıyla koşar; o bağlantı RLS'yi atlar ve her yetkiye sahiptir, dolayısıyla
+  mr_app'te patlayacak bir fonksiyonu yakalamaz. 2026-09-14'te üçü böyleydi:
+  kayıt olma, `GET /ben` ve kritik taslağın onayı. `app-role.live.test.ts` bir
+  büronun ilk gününü mr_app olarak yürütür; API'ye yeni bir veri fonksiyonu
+  eklenince oraya da eklenir.
 
 ---
 
