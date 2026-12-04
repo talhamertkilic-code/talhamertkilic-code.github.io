@@ -166,6 +166,24 @@ export function parseFihrist(html: string, requestedDate: string): Fihrist {
 }
 
 /**
+ * Did we actually reach the gazette index, or something pretending to be it?
+ *
+ * HTTP 200 is not evidence that a page is the page we asked for. A WAF
+ * interstitial, a maintenance notice and a login wall all return 200, and all of
+ * them parse to an empty `Fihrist`. Without this check the crawler records a
+ * successful pass over an empty gazette and keeps requesting at full rate
+ * against a host that has already decided to block it - which is precisely how a
+ * crawler earns a permanent ban.
+ *
+ * The issue heading is the discriminator: a genuine page carries it even on a
+ * day that indexes nothing, and no challenge page carries it. Items alone would
+ * be a worse test, because a quiet issue would then trip the circuit breaker.
+ */
+export function looksLikeFihrist(fihrist: Fihrist): boolean {
+  return fihrist.issueNumber !== null || fihrist.items.length > 0;
+}
+
+/**
  * Items worth sending downstream.
  *
  * Structural filtering only. The classifier still decides audience and topic;

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { normalise, parseFihrist, relevantItems } from './parse-fihrist.js';
+import { looksLikeFihrist, normalise, parseFihrist, relevantItems } from './parse-fihrist.js';
 
 /**
  * Parsed from a recorded copy of the real page, never from the live site
@@ -96,5 +96,45 @@ describe('normalise', () => {
   it('folds the Turkish dotted and dotless i, which are typed inconsistently', () => {
     expect(normalise('İLÂN BÖLÜMÜ')).toContain('ilan');
     expect(normalise('YÜRÜTME VE İDARE BÖLÜMÜ')).toContain('yurutme');
+  });
+});
+
+describe('looksLikeFihrist', () => {
+  it('accepts the real page', () => {
+    expect(looksLikeFihrist(fihrist)).toBe(true);
+  });
+
+  /**
+   * The failure this guards against is the dangerous one: a WAF interstitial
+   * returns HTTP 200, so every status check passes, the parser finds nothing,
+   * and a naive crawler records a successful pass over an empty gazette. It then
+   * keeps requesting at full rate against a host that is already blocking it.
+   */
+  it('rejects a challenge page that returned 200 with no gazette in it', () => {
+    const waf = parseFihrist(
+      '<html><body><h1>Checking your browser</h1><div id="cf-wrapper"></div></body></html>',
+      '2026-09-04',
+    );
+    expect(looksLikeFihrist(waf)).toBe(false);
+  });
+
+  it('rejects an empty body', () => {
+    expect(looksLikeFihrist(parseFihrist('', '2026-09-04'))).toBe(false);
+  });
+
+  /**
+   * An issue whose index we could read but which lists nothing is still a real
+   * gazette - the heading proves we reached the right page. Treating that as a
+   * parser failure would trip the circuit breaker on a quiet day and stop the
+   * source for 24 hours over nothing.
+   */
+  it('accepts a real page that happens to list no items', () => {
+    const quiet = parseFihrist(
+      '<html><body><div class="preview-title">04 Eylül 2026 Tarihli ve 33360 Sayılı Resmî Gazete</div>' +
+        '<div id="html-content"></div></body></html>',
+      '2026-09-04',
+    );
+    expect(quiet.items).toHaveLength(0);
+    expect(looksLikeFihrist(quiet)).toBe(true);
   });
 });

@@ -14,6 +14,7 @@ import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
 import {
   extractItem,
   looksExtracted,
+  looksLikeFihrist,
   parseFihrist,
   relevantItems,
   type FihristItem,
@@ -68,19 +69,40 @@ export interface PipelineDeps {
 }
 
 /**
- * Take the politeness lease, run one request, release it with the outcome.
+ * Why a polite fetch produced nothing. The caller needs the distinction: a
+ * refused lease is "not now", a failed fetch is "this route is unwell", and an
+ * empty parse is "we were served something that is not the page we asked for".
+ */
+export type PoliteFailure = 'politeness' | 'fetch' | 'empty_parse';
+
+export type PoliteResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: PoliteFailure };
+
+/**
+ * Take the politeness lease, run one request, parse it, release the lease with
+ * the *real* outcome.
  *
  * The lease and the audit row are written in the same transaction as the fetch
  * decision, which is what makes "we never fetched without recording it" a
  * property of the system rather than a promise.
+ *
+ * `parse` is a required parameter rather than something the caller does
+ * afterwards, and that is the point. HTTP 200 is not evidence that we got the
+ * page we asked for: a WAF interstitial, a maintenance notice and a login wall
+ * all return 200 and all extract to nothing. Releasing the lease on the HTTP
+ * status alone means a blocked crawler records success and keeps hammering the
+ * host that is blocking it. Making parsing part of the fetch means the circuit
+ * breaker sees what actually happened, and it cannot be forgotten at a call site.
  */
-async function politeFetch(
+async function politeFetch<T>(
   deps: PipelineDeps,
   url: string,
   sourceId: string | null,
   crawlRunId: string | null,
+  parse: (body: Uint8Array) => T | null,
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
-): Promise<Uint8Array | null> {
+): Promise<PoliteResult<T>> {
   const domain = domainOf(url);
 
   // A refused lease usually means "not yet", not "never": the minimum delay
@@ -112,10 +134,26 @@ async function politeFetch(
 
   if (!claimed) {
     deps.log({ event: 'politeness_refused', domain, url, attempts: maxAttempts });
-    return null;
+    return { ok: false, reason: 'politeness' };
   }
 
   const outcome = await fetchOnce(url, { identity: deps.identity, timeoutMs: 30_000 });
+
+  // Parse before releasing the lease, so the breaker judges the content rather
+  // than the status line. A parser that throws is an unusable response too, not
+  // a crash: whatever came back was not the page we asked for.
+  let parsed: T | null = null;
+  if (outcome.ok && outcome.body) {
+    try {
+      parsed = parse(outcome.body);
+    } catch (error) {
+      deps.log({ event: 'parse_threw', url, error: String(error) });
+      parsed = null;
+    }
+  }
+
+  const emptyParse = outcome.ok && outcome.body != null && parsed === null;
+  const succeeded = outcome.ok && parsed !== null;
 
   await deps.db.execute(sql`
     insert into fetch_attempts
@@ -125,7 +163,7 @@ async function politeFetch(
     values (
       ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${url}, ${plan}::fallback_plan,
       ${'structured'}, ${outcome.status ?? null},
-      ${outcome.failureKind ?? null}::fetch_failure_kind,
+      ${outcome.failureKind ?? (emptyParse ? 'empty_parse' : null)}::fetch_failure_kind,
       ${outcome.durationMs}, ${outcome.body?.byteLength ?? null},
       ${outcome.body ? contentHash(new TextDecoder('latin1').decode(outcome.body)) : null},
       true, ${outcome.retryAfterMs ?? null}
@@ -134,16 +172,22 @@ async function politeFetch(
 
   await deps.db.execute(sql`
     select app.release_domain_lease(
-      ${domain}, ${outcome.ok},
+      ${domain}, ${succeeded},
       ${outcome.retryAfterMs ? `${Math.ceil(outcome.retryAfterMs / 1000)} seconds` : null}::interval
     )
   `);
 
-  if (!outcome.ok || !outcome.body) {
-    deps.log({ event: 'fetch_failed', url, status: outcome.status, kind: outcome.failureKind });
-    return null;
+  if (emptyParse) {
+    // Loud on purpose. This is the failure mode that looks like success, and the
+    // only way anyone finds out is if we say so.
+    deps.log({ event: 'empty_parse', url, status: outcome.status, bytes: outcome.body?.byteLength });
+    return { ok: false, reason: 'empty_parse' };
   }
-  return outcome.body;
+  if (!succeeded) {
+    deps.log({ event: 'fetch_failed', url, status: outcome.status, kind: outcome.failureKind });
+    return { ok: false, reason: 'fetch' };
+  }
+  return { ok: true, value: parsed as T };
 }
 
 export interface ProcessedItem {
@@ -185,17 +229,34 @@ export async function runResmiGazete(
   `);
   const crawlRunId = run[0]?.id ?? null;
 
-  const indexBytes = await politeFetch(deps, `${RG_BASE}/fihrist?tarih=${date}`, sourceId, crawlRunId);
-  if (!indexBytes) {
+  // The index is UTF-8 even though the item pages are Windows-1254. Parsing runs
+  // inside the polite fetch so that a challenge page - 200 OK, no gazette in it -
+  // is recorded as a failure and counts towards the circuit breaker.
+  const indexResult = await politeFetch(
+    deps,
+    `${RG_BASE}/fihrist?tarih=${date}`,
+    sourceId,
+    crawlRunId,
+    (body) => {
+      const parsed = parseFihrist(new TextDecoder('utf-8').decode(body), date);
+      return looksLikeFihrist(parsed) ? parsed : null;
+    },
+  );
+
+  if (!indexResult.ok) {
+    const notes: Record<PoliteFailure, string> = {
+      politeness: 'Fihrist çekilemedi: nezaket katmanı izin vermedi (bütçe, pencere veya devre kesici).',
+      fetch: 'Fihrist çekilemedi: istek başarısız.',
+      empty_parse: 'Fihrist çekildi ama içinde gazete yok — engelleme sayfası olabilir.',
+    };
     await deps.db.execute(sql`
       update crawl_runs set finished_at = now(), outcome = 'exhausted',
-        notes_tr = 'Fihrist çekilemedi' where id = ${crawlRunId}::uuid
+        notes_tr = ${notes[indexResult.reason]} where id = ${crawlRunId}::uuid
     `);
-    throw new Error('fihrist could not be fetched');
+    throw new Error(`fihrist could not be fetched: ${indexResult.reason}`);
   }
 
-  // The index is UTF-8 even though the item pages are Windows-1254.
-  const fihrist = parseFihrist(new TextDecoder('utf-8').decode(indexBytes), date);
+  const fihrist = indexResult.value;
   const candidates = relevantItems(fihrist).slice(0, options.maxItems ?? 3);
 
   const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });
@@ -214,24 +275,31 @@ export async function runResmiGazete(
       continue;
     }
 
-    const itemBytes = await politeFetch(deps, item.url, sourceId, crawlRunId);
-    if (!itemBytes) {
+    // Extraction is the fetch's success test, not a step after it. HTTP said 200
+    // but nothing came out is the quiet failure, and it must reach the breaker.
+    const itemResult = await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
+      const candidate = extractItem(body);
+      return looksExtracted(candidate) ? candidate : null;
+    });
+
+    if (!itemResult.ok) {
+      const notes: Record<PoliteFailure, string> = {
+        politeness: 'Nezaket katmanı izin vermedi',
+        fetch: 'Çekilemedi',
+        empty_parse: 'Boş ayrıştırma (empty_parse) — sayfa geldi, içerik çıkmadı',
+      };
       processed.push({
-        item, classification: null, dropped: false, needsTriage: false,
-        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'Çekilemedi',
+        item, classification: null, dropped: false,
+        // Only an empty parse means a human should look: the other two are the
+        // system correctly declining or a route being unwell, both self-healing.
+        needsTriage: itemResult.reason === 'empty_parse',
+        summaries: [], citations: [], costUsd: 0, draftIds: [],
+        note: notes[itemResult.reason],
       });
       continue;
     }
 
-    const extracted = extractItem(itemBytes);
-    if (!looksExtracted(extracted)) {
-      // HTTP said 200 but nothing came out - the quiet failure.
-      processed.push({
-        item, classification: null, dropped: false, needsTriage: true,
-        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'Boş ayrıştırma (empty_parse)',
-      });
-      continue;
-    }
+    const extracted = itemResult.value;
 
     // Already summarised on an earlier run? Then neither model is called again.
     //
