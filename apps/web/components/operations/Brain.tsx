@@ -1,27 +1,41 @@
 'use client';
 
-import { useState } from 'react';
-import { ago, clock, type OperationsSnapshot, type ProcessReport } from '@/lib/operations';
-import { briefFor, type Problem, type Severity } from '@/lib/ops-brain';
+import { useState, type ReactNode } from 'react';
+import { VERDICT_TR, ago, clock, verdict, type OperationsSnapshot } from '@/lib/operations';
+import { SEVERITY_WORD, briefFor, type Health, type Problem, type Severity, type Tile } from '@/lib/ops-brain';
 
 /**
- * The operations brain, drawn: what is wrong first, then the system as a whole.
+ * The operations brain, drawn for the person who owns the firm, not the one
+ * who wrote the code.
  *
- * Each problem is a card with the three things a person needs at two in the
- * morning - what it means, where to look, what can be done - and two buttons
- * that copy: the intervention's exact command, and a brief to paste to Claude.
- * The panel itself changes nothing (the hands are the terminal, see ops:act);
- * it hands over everything needed to decide.
+ * Read top to bottom it answers three questions in order: is everything all
+ * right (six tiles, one word each), what needs doing (a to-do list in plain
+ * Turkish, each item with "what happened" and "what to do"), and - only for
+ * whoever wants it - the evidence, folded away at the bottom. The first version
+ * led with the evidence, and its owner said looking at it told him very little.
+ *
+ * "Claude'a gönder" copies the problem to the clipboard and nothing else: no
+ * request leaves the browser. The fix happens in the operator's own terminal,
+ * with Claude, on the operator's word.
  */
 
-const SEVERITY_TR: Record<Severity, { label: string; card: string; text: string }> = {
-  p1: { label: 'ACİL', card: 'border-seal-500/50 bg-seal-900/25', text: 'text-seal-300' },
-  p2: { label: 'BUGÜN', card: 'border-amber-400/40 bg-amber-400/[0.07]', text: 'text-amber-300' },
-  p3: { label: 'BİLGİ', card: 'border-white/15 bg-white/[0.03]', text: 'text-text-on-ink-muted' },
+// ------------------------------------------------------------------ bits
+
+const HEALTH_STYLE: Record<Health, { word: string; dot: string; pill: string }> = {
+  iyi: { word: 'İyi', dot: 'bg-verdict-500', pill: 'bg-verdict-500/10 text-verdict-600' },
+  dikkat: { word: 'Dikkat', dot: 'bg-brass-400', pill: 'bg-brass-400/15 text-brass-500' },
+  sorun: { word: 'Sorun', dot: 'bg-seal-500', pill: 'bg-seal-500/10 text-seal-600' },
+  bekleniyor: { word: 'Bekleniyor', dot: 'bg-black/25', pill: 'bg-black/[0.05] text-text-on-paper-muted' },
 };
 
-/** Copies, and says so for two seconds; shows the text when the browser refuses. */
-function CopyButton({ text, label }: { text: string; label: string }) {
+const SEVERITY_STYLE: Record<Severity, { stripe: string; pill: string }> = {
+  p1: { stripe: 'bg-seal-500', pill: 'bg-seal-500/10 text-seal-600' },
+  p2: { stripe: 'bg-brass-400', pill: 'bg-brass-400/15 text-brass-500' },
+  p3: { stripe: 'bg-black/15', pill: 'bg-black/[0.05] text-text-on-paper-muted' },
+};
+
+/** Copies, and says so; shows the text to copy by hand when the browser refuses. */
+function CopyButton({ text, label, primary = false }: { text: string; label: string; primary?: boolean }) {
   const [state, setState] = useState<'idle' | 'done' | 'manual'>('idle');
   return (
     <span className="inline-flex flex-col gap-2">
@@ -36,16 +50,21 @@ function CopyButton({ text, label }: { text: string; label: string }) {
             () => setState('manual'),
           );
         }}
-        className="rounded-full border border-white/20 px-3.5 py-1.5 text-[12.5px] text-text-on-ink transition-colors duration-300 hover:bg-white/[0.07]"
+        className={
+          primary
+            ? 'rounded-full bg-ink-900 px-4 py-2 text-[13px] font-semibold text-text-on-ink transition-colors duration-200 hover:bg-ink-800'
+            : 'rounded-full border border-black/15 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:bg-black/[0.04]'
+        }
       >
-        {state === 'done' ? 'Kopyalandı' : label}
+        {state === 'done' ? 'Kopyalandı ✓' : label}
       </button>
       {state === 'manual' && (
         <textarea
           readOnly
           value={text}
           rows={6}
-          className="w-full rounded-lg border border-white/15 bg-ink-900 p-2 font-mono text-[11.5px] text-text-on-ink"
+          aria-label="Kopyalanacak metin"
+          className="w-full rounded-lg border border-black/15 bg-white p-2 font-mono text-[11.5px] text-text-on-paper"
           onFocus={(e) => e.currentTarget.select()}
         />
       )}
@@ -53,249 +72,328 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function Problems({ problems, snapshot, now }: { problems: Problem[]; snapshot: OperationsSnapshot; now: Date }) {
-  if (problems.length === 0) return null;
+// ------------------------------------------------------------------ health
+
+export function HealthGrid({ tiles }: { tiles: Tile[] }) {
   return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Sorunlar · en acili önce</h2>
-      <ul className="mt-3 space-y-3">
-        {problems.map((problem) => {
-          const tone = SEVERITY_TR[problem.severity];
-          return (
-            <li key={problem.id} className={`rounded-card border p-5 ${tone.card}`}>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-[15px] font-semibold leading-snug text-text-on-ink">{problem.titleTr}</p>
-                <span className={`cite ${tone.text}`}>
-                  {tone.label} · {problem.area}
-                </span>
-              </div>
-
-              <details className="mt-2">
-                <summary className="cursor-pointer text-[13px] text-text-on-ink-muted hover:text-text-on-ink">
-                  Ne görüyoruz, ne demek, ne yapılır
-                </summary>
-                <ul className="mt-2 space-y-1 text-[13px] leading-[1.6] text-text-on-ink-muted">
-                  {problem.facts.map((fact) => (
-                    <li key={fact}>• {fact}</li>
-                  ))}
-                </ul>
-                <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-ink">{problem.runbook.meaningTr}</p>
-                {problem.runbook.firstChecksTr.length > 0 && (
-                  <>
-                    <p className="eyebrow mt-3 text-text-on-ink-muted">İlk bakılacaklar</p>
-                    <ul className="mt-1.5 space-y-1 text-[13px] leading-[1.6] text-text-on-ink-muted">
-                      {problem.runbook.firstChecksTr.map((check) => (
-                        <li key={check}>• {check}</li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-                {problem.runbook.actions.length > 0 && (
-                  <>
-                    <p className="eyebrow mt-3 text-text-on-ink-muted">Müdahaleler (terminalden, onayla)</p>
-                    <ul className="mt-1.5 space-y-2">
-                      {problem.runbook.actions.map((action) => (
-                        <li key={action.command} className="flex flex-wrap items-center gap-2">
-                          <code className="rounded bg-ink-900/80 px-2 py-1 font-mono text-[11.5px] text-text-on-ink">
-                            {action.command}
-                          </code>
-                          <CopyButton text={action.command} label="Komutu kopyala" />
-                          <span className="w-full text-[12.5px] text-text-on-ink-muted">{action.whenTr}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </details>
-
-              <div className="mt-3">
-                <CopyButton text={briefFor(problem, snapshot, now)} label="Claude’a gönder" />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <section aria-label="Genel durum" className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {tiles.map((tile) => {
+        const style = HEALTH_STYLE[tile.health];
+        return (
+          <div key={tile.key} className="rounded-card border border-black/8 bg-white p-5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[13px] font-medium text-text-on-paper-muted">{tile.labelTr}</p>
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${style.pill}`}>
+                <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${style.dot}`} />
+                {style.word}
+              </span>
+            </div>
+            <p className="mt-2.5 text-[14.5px] leading-[1.55] text-text-on-paper">{tile.sayTr}</p>
+          </div>
+        );
+      })}
     </section>
   );
 }
 
-function Flag({ label, on, good = true }: { label: string; on: boolean | undefined; good?: boolean }) {
-  const known = on !== undefined;
-  const fine = known && on === good;
+// ------------------------------------------------------------------- to-do
+
+export function TodoList({ problems, snapshot, now }: { problems: Problem[]; snapshot: OperationsSnapshot; now: Date }) {
   return (
-    <li className="flex items-center justify-between gap-3 text-[13px]">
-      <span className="text-text-on-ink-muted">{label}</span>
-      <span className={known ? (fine ? 'text-verdict-500' : 'text-amber-300') : 'text-text-on-ink-muted/60'}>
-        {known ? (on ? 'açık' : 'kapalı') : '—'}
-      </span>
+    <section className="mt-10">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="display text-[22px] text-text-on-paper">Yapılacaklar</h2>
+        <p className="text-[13px] text-text-on-paper-muted">
+          En acili üstte · “Claude’a gönder” sorunu panoya kopyalar, bu terminale yapıştırın
+        </p>
+      </div>
+
+      {problems.length === 0 ? (
+        <p className="mt-4 rounded-card border border-black/8 bg-white p-5 text-[14.5px] text-text-on-paper">
+          Yapılacak bir şey yok.
+        </p>
+      ) : (
+        <ol className="mt-4 space-y-3">
+          {problems.map((problem) => {
+            const style = SEVERITY_STYLE[problem.severity];
+            return (
+              <li key={problem.id} className="relative overflow-hidden rounded-card border border-black/8 bg-white">
+                <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${style.stripe}`} />
+                <div className="p-5 pl-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <p className="text-[16px] font-semibold leading-snug text-text-on-paper">{problem.titleTr}</p>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${style.pill}`}>
+                      {SEVERITY_WORD[problem.severity]}
+                    </span>
+                  </div>
+
+                  <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-[14px] leading-[1.6] sm:grid-cols-[110px_minmax(0,1fr)]">
+                    <dt className="font-medium text-text-on-paper-muted">Ne oldu?</dt>
+                    <dd className="text-text-on-paper">{problem.whatTr}</dd>
+                    <dt className="font-medium text-text-on-paper-muted">Ne yapmalı?</dt>
+                    <dd className="text-text-on-paper">{problem.todoTr}</dd>
+                  </dl>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <CopyButton text={briefFor(problem, snapshot, now)} label="Claude’a gönder" primary />
+                    <details className="group w-full sm:w-auto">
+                      <summary className="cursor-pointer list-none text-[13px] text-text-on-paper-muted underline underline-offset-4 hover:text-text-on-paper">
+                        Teknik ayrıntı
+                      </summary>
+                      <TechnicalDetail problem={problem} />
+                    </details>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function TechnicalDetail({ problem }: { problem: Problem }) {
+  return (
+    <div className="mt-3 w-full rounded-lg bg-paper-100 p-4 text-[13px] leading-[1.6] text-text-on-paper">
+      <p className="font-medium text-text-on-paper-muted">Sistemin söylediği</p>
+      <ul className="mt-1 space-y-1">
+        {problem.facts.map((fact) => (
+          <li key={fact} className="break-words">• {fact}</li>
+        ))}
+      </ul>
+      <p className="mt-3 font-medium text-text-on-paper-muted">Ne demek</p>
+      <p className="mt-1">{problem.runbook.meaningTr}</p>
+      {problem.runbook.firstChecksTr.length > 0 && (
+        <>
+          <p className="mt-3 font-medium text-text-on-paper-muted">İlk bakılacaklar</p>
+          <ul className="mt-1 space-y-1">
+            {problem.runbook.firstChecksTr.map((check) => (
+              <li key={check}>• {check}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {problem.runbook.actions.length > 0 && (
+        <>
+          <p className="mt-3 font-medium text-text-on-paper-muted">Müdahale komutları (terminalden, onayınızla)</p>
+          <ul className="mt-1.5 space-y-2.5">
+            {problem.runbook.actions.map((action) => (
+              <li key={action.command}>
+                <p>{action.whenTr}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <code className="break-all rounded bg-white px-2 py-1 font-mono text-[11.5px]">{action.command}</code>
+                  <CopyButton text={action.command} label="Komutu kopyala" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- details
+
+/** A folded section: a line that says what is inside, and the inside. */
+function Fold({ title, summary, children }: { title: string; summary: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-card border border-black/8 bg-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5">
+        <span>
+          <span className="block text-[15px] font-semibold text-text-on-paper">{title}</span>
+          <span className="mt-0.5 block text-[13px] text-text-on-paper-muted">{summary}</span>
+        </span>
+        <span aria-hidden className="text-[18px] text-text-on-paper-muted transition-transform duration-200 group-open:rotate-45">
+          +
+        </span>
+      </summary>
+      <div className="border-t border-black/8 p-5">{children}</div>
+    </details>
+  );
+}
+
+function Row({ label, value, tone = 'plain' }: { label: string; value: string; tone?: 'plain' | 'good' | 'warn' | 'bad' }) {
+  const color =
+    tone === 'good' ? 'text-verdict-600' : tone === 'warn' ? 'text-brass-500' : tone === 'bad' ? 'text-seal-600' : 'text-text-on-paper';
+  return (
+    <li className="flex items-baseline justify-between gap-4 py-1.5 text-[14px]">
+      <span className="text-text-on-paper-muted">{label}</span>
+      <span className={`text-right font-medium ${color}`}>{value}</span>
     </li>
   );
 }
 
-function uptime(report: ProcessReport, now: Date): string {
-  return report.startedAt ? `${ago(report.startedAt, now)} başladı` : 'bilinmiyor';
-}
+const SOURCE_TONE: Record<'good' | 'warn' | 'bad' | 'off', string> = {
+  good: 'text-verdict-600',
+  warn: 'text-brass-500',
+  bad: 'text-seal-600',
+  off: 'text-text-on-paper-muted',
+};
 
-export function SystemPanel({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
+export function Details({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
   const system = snapshot.system;
   const worker = system.worker.detail;
   const api = snapshot.api ?? {};
+  const t = snapshot.totals;
+  const verdicts = snapshot.sources.map((s) => verdict(s, now));
+  const working = verdicts.filter((v) => v === 'working').length;
+  const troubled = verdicts.filter((v) => v === 'failing' || v === 'frozen' || v === 'quiet').length;
   const ours = system.database.sessions
     .filter((s) => s.role === 'postgres' || s.role === 'mr_app')
     .reduce((sum, s) => sum + s.count, 0);
-  const gaps = worker.sleep?.gaps24h ?? [];
+  const c = system.customers;
+  const d = system.deliveries;
+  const k = system.kvkk;
 
   return (
-    <section className="mt-8 grid grid-cols-1 gap-3 lg:grid-cols-3">
-      <div className="rounded-card border border-white/10 bg-ink-850/60 p-5">
-        <p className="eyebrow text-text-on-ink-muted">İşçi</p>
-        <p className="cite mt-1 text-text-on-ink-muted">
-          rapor {system.worker.reportedAt ? ago(system.worker.reportedAt, now) : 'yok'} · {uptime(worker, now)}
-        </p>
-        <ul className="mt-3 space-y-1.5">
-          <Flag label="Para harcayan işler" on={worker.paidWorkPaused === undefined ? undefined : !worker.paidWorkPaused} />
-          <Flag label="Hukukçu e-postası (SMTP)" on={worker.smtp} />
-          <Flag label="Telegram alarmları" on={worker.telegram} />
-          <Flag label="Ölü adam düğmesi" on={worker.deadMansSwitch} />
+    <section className="mt-10 space-y-3 pb-16">
+      <h2 className="display text-[22px] text-text-on-paper">Ayrıntılar</h2>
+
+      <Fold
+        title="Kurumlar"
+        summary={`${snapshot.sources.length} kurum · ${working} düzenli okunuyor${troubled ? ` · ${troubled} tanesinde sorun var` : ''}`}
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[560px] border-collapse text-left text-[13.5px]">
+            <thead>
+              <tr className="text-text-on-paper-muted">
+                <th scope="col" className="pb-2 font-medium">Kurum</th>
+                <th scope="col" className="pb-2 font-medium">Durum</th>
+                <th scope="col" className="pb-2 font-medium">Son okuma</th>
+                <th scope="col" className="pb-2 font-medium">Son belge</th>
+                <th scope="col" className="pb-2 text-right font-medium">7 günde belge</th>
+              </tr>
+            </thead>
+            <tbody>
+              {snapshot.sources.map((source) => {
+                const said = VERDICT_TR[verdict(source, now)];
+                return (
+                  <tr key={source.key} className="border-t border-black/[0.06]">
+                    <th scope="row" className="py-2 pr-3 font-normal text-text-on-paper">{source.nameTr}</th>
+                    <td className={`py-2 pr-3 ${SOURCE_TONE[said.tone]}`}>{said.label}</td>
+                    <td className="py-2 pr-3 text-text-on-paper-muted">{ago(source.lastAttemptAt, now)}</td>
+                    <td className="py-2 pr-3 text-text-on-paper-muted">{ago(source.lastDocumentAt, now)}</td>
+                    <td className="py-2 text-right text-text-on-paper-muted">{source.documents7d}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Fold>
+
+      <Fold
+        title="Sistem"
+        summary={`İşçi ${system.worker.reportedAt ? `${ago(system.worker.reportedAt, now)} rapor verdi` : 'rapor vermiyor'} · veritabanı bağlantısı ${ours}/${system.database.sessionLimit}`}
+      >
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
+          <div>
+            <p className="text-[13px] font-semibold text-text-on-paper">Arka plan işçisi</p>
+            <ul className="mt-2 divide-y divide-black/[0.06]">
+              <Row label="Durum" value={system.worker.reportedAt ? `Çalışıyor, ${ago(worker.startedAt ?? null, now)} başladı` : 'Rapor yok'} tone={system.worker.reportedAt ? 'good' : 'bad'} />
+              <Row label="Yapay zekâ özetleri" value={worker.paidWorkPaused ? 'Durduruldu (bilerek)' : 'Çalışıyor'} tone={worker.paidWorkPaused ? 'warn' : 'good'} />
+              <Row label="Avukat bildirimleri" value={worker.smtp ? 'Çalışıyor' : 'Kurulmadı'} tone={worker.smtp ? 'good' : 'warn'} />
+              <Row label="Telegram alarmları" value={worker.telegram ? 'Çalışıyor' : 'Kurulmadı'} tone={worker.telegram ? 'good' : 'bad'} />
+              <Row label="Dış izleme" value={worker.deadMansSwitch ? 'Var' : 'Kurulmadı'} tone={worker.deadMansSwitch ? 'good' : 'warn'} />
+              <Row
+                label="Uyku (24 saat)"
+                value={(worker.sleep?.gaps24h.length ?? 0) === 0 ? 'Uyumadı' : `${worker.sleep?.gaps24h.length} kez uyudu`}
+                tone={(worker.sleep?.gaps24h.length ?? 0) === 0 ? 'good' : 'warn'}
+              />
+            </ul>
+          </div>
+          <div>
+            <p className="text-[13px] font-semibold text-text-on-paper">Site ve API</p>
+            <ul className="mt-2 divide-y divide-black/[0.06]">
+              <Row label="Durum" value={`Çalışıyor, ${ago(api.startedAt ?? null, now)} başladı`} tone="good" />
+              <Row label="Google ile giriş" value={api.googleOAuth ? 'Çalışıyor' : 'Çalışmıyor'} tone={api.googleOAuth ? 'good' : 'bad'} />
+              <Row label="Outlook / Microsoft 365" value="Yakında" />
+              <Row label="Büro verisi ayrımı" value={api.separateAppRole ? 'Açık' : 'Kapalı'} tone={api.separateAppRole ? 'good' : 'bad'} />
+              <Row label="Ortam" value={api.nodeEnv === 'production' ? 'Canlı' : 'Geliştirme'} />
+            </ul>
+          </div>
+          <div>
+            <p className="text-[13px] font-semibold text-text-on-paper">Veritabanı</p>
+            <ul className="mt-2 divide-y divide-black/[0.06]">
+              <Row
+                label="Bağlantılar"
+                value={`${ours} / ${system.database.sessionLimit}`}
+                tone={ours >= system.database.sessionLimit - 3 ? 'warn' : 'good'}
+              />
+              <Row label="Güvenlik denetimi" value={system.security.length ? `${system.security.length} bulgu` : 'Temiz'} tone={system.security.length ? 'bad' : 'good'} />
+              <Row label="Boyut" value={`${system.database.sizeMb} MB`} />
+              <Row label="Son değişiklik" value={system.database.lastMigrationAt ? clock(system.database.lastMigrationAt) : '—'} />
+            </ul>
+            <p className="mt-2 break-all text-[11.5px] text-text-on-paper-muted">{system.database.lastMigration ?? ''}</p>
+          </div>
+        </div>
+        <ul className="mt-6 grid grid-cols-2 gap-x-8 divide-black/[0.06] sm:grid-cols-4">
+          <Row label="Son tarama" value={ago(t.lastAttemptAt, now)} />
+          <Row label="Son belge" value={ago(t.lastDocumentAt, now)} />
+          <Row label="24 saatte istek" value={`${t.attempts24h}${t.failures24h ? ` (${t.failures24h} hatalı)` : ''}`} />
+          <Row label="24 saatte belge" value={`${t.documents24h}`} />
         </ul>
-        <p className="eyebrow mt-4 text-text-on-ink-muted">Uyku (24 saat)</p>
-        {gaps.length === 0 ? (
-          <p className="mt-1.5 text-[13px] text-verdict-500">Donma yok</p>
+      </Fold>
+
+      <Fold title="Bürolar ve gönderim" summary={`${c.firms} büro · ${c.clients} müvekkil · son 24 saatte ${d.sent24h} e-posta`}>
+        <ul className="grid grid-cols-1 gap-x-10 sm:grid-cols-2">
+          <Row label="Bürolar (yeni, 7 gün)" value={`${c.firms} (${c.signups7d})`} />
+          <Row label="Denemede" value={`${c.trialing}${c.trialsEndingIn48h ? ` · ${c.trialsEndingIn48h} tanesi 48 saatte bitiyor` : ''}`} />
+          <Row label="Ödeyen" value={`${c.active}${c.pastDue ? ` · ${c.pastDue} gecikmiş` : ''}`} />
+          <Row label="Aboneliği bitmiş" value={`${c.lapsed}`} />
+          <Row label="Kullanıcı / müvekkil" value={`${c.users} / ${c.clients}`} />
+          <Row label="Onay bekleyen özet" value={`${system.drafts.awaitingReview}`} />
+          <Row label="Gönderilen e-posta (24 sa)" value={`${d.sent24h}`} />
+          <Row label="Gönderilemeyen / yarıda kalan" value={`${d.failed24h} / ${d.stuck}`} tone={d.failed24h || d.stuck ? 'warn' : 'plain'} />
+          <Row label="KVKK başvurusu (açık)" value={`${k.open}${k.overdue ? ` · ${k.overdue} süresi geçti` : ''}`} tone={k.overdue ? 'bad' : 'plain'} />
+        </ul>
+      </Fold>
+
+      <Fold
+        title="Müdahale geçmişi"
+        summary={system.interventions.length ? `${system.interventions.length} kayıt · en sonuncusu ${ago(system.interventions[0]?.happenedAt ?? null, now)}` : 'Henüz müdahale yok'}
+      >
+        {system.interventions.length === 0 ? (
+          <p className="text-[14px] text-text-on-paper-muted">
+            Müdahaleler terminalden yapılır ve burada görünür. Liste için:{' '}
+            <code className="font-mono text-[12.5px]">npm run ops:act -- list</code>
+          </p>
         ) : (
-          <ul className="mt-1.5 space-y-1 text-[13px] text-amber-300">
-            {gaps.map((g) => (
-              <li key={g.endedAt}>
-                {Math.floor(g.minutes / 60)} sa {g.minutes % 60} dk · {clock(g.endedAt)}’de uyandı
+          <ul className="divide-y divide-black/[0.06]">
+            {system.interventions.map((row) => (
+              <li key={`${row.happenedAt}-${row.action}`} className="py-3 text-[14px]">
+                <p className="text-text-on-paper">
+                  <span className="font-semibold">{row.actor === 'claude' ? 'Claude' : row.actor === 'telegram' ? 'Telegram' : 'Siz'}</span>{' '}
+                  · {row.messageTr || `${row.action} ${row.target}`}
+                </p>
+                <p className="mt-0.5 text-[13px] text-text-on-paper-muted">
+                  {ago(row.happenedAt, now)} · sebep: {row.reason} ·{' '}
+                  {row.outcome === 'done' ? 'yapıldı' : row.outcome === 'refused' ? 'reddedildi' : 'başarısız'}
+                </p>
               </li>
             ))}
           </ul>
         )}
-      </div>
+      </Fold>
 
-      <div className="rounded-card border border-white/10 bg-ink-850/60 p-5">
-        <p className="eyebrow text-text-on-ink-muted">API</p>
-        <p className="cite mt-1 text-text-on-ink-muted">
-          {api.nodeEnv ?? '—'} · {uptime(api, now)}
-        </p>
-        <ul className="mt-3 space-y-1.5">
-          <Flag label="Google girişi ve Gmail" on={api.googleOAuth} />
-          <Flag label="Outlook / Microsoft 365 (yakında)" on={api.microsoftOAuth} good={false} />
-          <Flag label="Ayrı API rolü (RLS)" on={api.separateAppRole} />
-          <Flag label="Vekil sunucuya güven" on={api.trustProxy} good={false} />
-        </ul>
-      </div>
-
-      <div className="rounded-card border border-white/10 bg-ink-850/60 p-5">
-        <p className="eyebrow text-text-on-ink-muted">Veritabanı</p>
-        <ul className="mt-3 space-y-1.5 text-[13px]">
-          <li className="flex justify-between gap-3">
-            <span className="text-text-on-ink-muted">Bizim oturumlar</span>
-            <span className={ours >= system.database.sessionLimit - 3 ? 'text-amber-300' : 'text-text-on-ink'}>
-              {ours} / {system.database.sessionLimit}
-            </span>
-          </li>
-          <li className="flex justify-between gap-3">
-            <span className="text-text-on-ink-muted">Boyut</span>
-            <span className="text-text-on-ink">{system.database.sizeMb} MB</span>
-          </li>
-          <li className="flex justify-between gap-3">
-            <span className="text-text-on-ink-muted">Migration</span>
-            <span className="text-text-on-ink">{system.database.migrations}</span>
-          </li>
-          <li className="flex justify-between gap-3">
-            <span className="text-text-on-ink-muted">Güvenlik bulgusu</span>
-            <span className={system.security.length ? 'text-seal-400' : 'text-verdict-500'}>
-              {system.security.length || 'yok'}
-            </span>
-          </li>
-        </ul>
-        <p className="cite mt-3 break-all text-text-on-ink-muted">{system.database.lastMigration ?? '—'}</p>
-      </div>
-    </section>
-  );
-}
-
-export function BusinessPanel({ snapshot }: { snapshot: OperationsSnapshot }) {
-  const { customers, drafts, deliveries, kvkk } = snapshot.system;
-  const cells: { label: string; value: string; note: string }[] = [
-    { label: 'Bürolar', value: String(customers.firms), note: `${customers.signups7d} yeni (7 gün)` },
-    {
-      label: 'Denemede',
-      value: String(customers.trialing),
-      note: customers.trialsEndingIn48h ? `${customers.trialsEndingIn48h} tanesi 48 saatte bitiyor` : 'yakın biten yok',
-    },
-    { label: 'Ödeyen', value: String(customers.active), note: customers.pastDue ? `${customers.pastDue} ödemesi gecikmiş` : 'gecikme yok' },
-    { label: 'Müvekkil', value: String(customers.clients), note: `${customers.users} kullanıcı` },
-    {
-      label: 'İnceleme bekleyen',
-      value: String(drafts.awaitingReview),
-      note: drafts.oldestAwaitingHours === null ? '—' : `en eskisi ${drafts.oldestAwaitingHours} sa`,
-    },
-    {
-      label: 'Gönderim (24 sa)',
-      value: String(deliveries.sent24h),
-      note: `${deliveries.failed24h} başarısız · ${deliveries.stuck} takılı · ${deliveries.unsent} kuyruk dışı`,
-    },
-    {
-      label: 'KVKK başvurusu',
-      value: String(kvkk.open),
-      note: kvkk.overdue ? `${kvkk.overdue} tanesinin süresi geçti` : kvkk.nextDueAt ? `en yakını ${clock(kvkk.nextDueAt)}` : 'açık yok',
-    },
-  ];
-
-  return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Bürolar ve gönderim · yalnızca sayılar</h2>
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        {cells.map((cell) => (
-          <div key={cell.label} className="rounded-card border border-white/10 bg-ink-850/60 p-4">
-            <p className="eyebrow text-text-on-ink-muted">{cell.label}</p>
-            <p className="display mt-2 text-[22px] text-text-on-ink">{cell.value}</p>
-            <p className="cite mt-1 text-text-on-ink-muted">{cell.note}</p>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-const ACTOR_TR = { operator: 'operatör', claude: 'Claude', telegram: 'Telegram' } as const;
-const OUTCOME_TR = {
-  done: { label: 'yapıldı', tone: 'text-verdict-500' },
-  refused: { label: 'reddedildi', tone: 'text-amber-300' },
-  failed: { label: 'başarısız', tone: 'text-seal-400' },
-} as const;
-
-export function Interventions({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  const rows = snapshot.system.interventions;
-  return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Müdahale günlüğü</h2>
-      {rows.length === 0 ? (
-        <p className="mt-3 text-[13.5px] text-text-on-ink-muted">
-          Henüz müdahale yok. Müdahaleler terminalden yapılır:{' '}
-          <code className="font-mono text-[12px] text-text-on-ink">npm run ops:act -- list</code>
-        </p>
-      ) : (
-        <ul className="mt-3 divide-y divide-white/8 rounded-card border border-white/10 bg-ink-850/60">
-          {rows.map((row) => (
-            <li key={`${row.happenedAt}-${row.action}`} className="p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-[13.5px] text-text-on-ink">
-                  <span className="font-semibold">{ACTOR_TR[row.actor]}</span> · {row.action}{' '}
-                  {row.target !== '-' && <code className="font-mono text-[12px]">{row.target}</code>}
-                </span>
-                <span className="cite text-text-on-ink-muted">
-                  <span className={OUTCOME_TR[row.outcome].tone}>{OUTCOME_TR[row.outcome].label}</span> ·{' '}
-                  {ago(row.happenedAt, now)}
-                </span>
-              </div>
-              <p className="mt-1 text-[13px] text-text-on-ink-muted">Sebep: {row.reason}</p>
-              {row.messageTr && <p className="mt-0.5 text-[13px] text-text-on-ink-muted">Sonuç: {row.messageTr}</p>}
-            </li>
+      <Fold
+        title="Arka plan işleri"
+        summary={`${snapshot.queues.reduce((n, q) => n + q.waiting, 0)} iş sırada · ${system.deadLetters.length} başarısız iş (7 gün)`}
+      >
+        <ul className="divide-y divide-black/[0.06]">
+          {snapshot.workers.map((w) => (
+            <Row key={w.role} label={`İşçi: ${w.role}`} value={ago(w.lastSeenAt, now)} tone={w.minutesAgo > 20 ? 'bad' : 'plain'} />
+          ))}
+          {snapshot.queues.map((q) => (
+            <Row key={q.queue} label={`Sırada: ${q.queue}`} value={`${q.waiting}${q.oldestMinutes !== null ? ` · en eskisi ${q.oldestMinutes} dk` : ''}`} />
+          ))}
+          {system.deadLetters.map((l) => (
+            <Row key={`${l.queue}:${l.msgId}`} label={`Başarısız iş ${l.queue}:${l.msgId}`} value={clock(l.archivedAt)} tone="warn" />
           ))}
         </ul>
-      )}
+      </Fold>
     </section>
   );
 }

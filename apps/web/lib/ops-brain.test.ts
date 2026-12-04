@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { briefFor, problemsFrom, verdictFrom } from './ops-brain';
+import { briefFor, healthFrom, problemsFrom, verdictFrom } from './ops-brain';
 import type { OperationsSnapshot } from './operations';
 
 const NOW = new Date('2026-09-21T12:00:00Z');
+
+function source(key: string, nameTr: string) {
+  return {
+    key,
+    nameTr,
+    status: 'active',
+    lastAttemptAt: NOW.toISOString(),
+    lastDocumentAt: NOW.toISOString(),
+    attempts24h: 10,
+    failures24h: 0,
+    documents7d: 3,
+    frozenUntil: null,
+  };
+}
 
 /** A system with nothing wrong: every rule below starts from this and breaks one thing. */
 function healthy(): OperationsSnapshot {
@@ -31,7 +45,7 @@ function healthy(): OperationsSnapshot {
       interventions: [],
     },
     findings: [],
-    sources: [],
+    sources: [source('hmb', 'Hazine ve Maliye Bakanlığı'), source('sgk', 'Sosyal Güvenlik Kurumu')],
     queues: [],
     workers: [],
     alerts: [],
@@ -66,25 +80,31 @@ describe('the operations brain', () => {
     const problems = problemsFrom(healthy(), NOW);
     expect(problems).toEqual([]);
     expect(verdictFrom(problems)).toEqual({ tone: 'good', sentence: 'Her şey çalışıyor.' });
+    expect(healthFrom(healthy(), problems, NOW).map((t) => t.health)).toEqual(['iyi', 'iyi', 'iyi', 'iyi', 'iyi', 'iyi']);
   });
 
-  it('turns a silent source into the two things that can be done about it', () => {
+  it('names the institution the way a person does, and says what happened and what to do', () => {
     const snapshot = healthy();
-    snapshot.alerts = [alert('sgk:silence', 'SGK: 5 gündür bakıyoruz, yeni bir şey yok.')];
+    snapshot.alerts = [alert('sgk:silence', 'SGK: 5 gündür bakıyoruz, yeni bir şey yok (normal aralık ~1.2 gün).')];
     const [problem] = problemsFrom(snapshot, NOW);
-    expect(problem?.area).toBe('veri');
+
+    expect(problem?.titleTr).toBe('Sosyal Güvenlik Kurumu: yeni belge gelmiyor');
+    expect(problem?.whatTr).toContain('5 gündür');
+    expect(problem?.whatTr).toContain('~1.2 günde bir');
+    expect(problem?.todoTr).toContain('Kurumun sitesine göz atın');
     expect(problem?.runbook.actions.map((a) => a.command)).toEqual([
       'npm run ops:act -- source-crawl sgk --as claude --why "<talimatınız>"',
       'npm run ops:act -- alert-resolve sgk:silence --as claude --why "<talimatınız>"',
     ]);
   });
 
-  it('names the dead message in the retry it proposes', () => {
+  it('says which kind of job died, and names the message in the retry it proposes', () => {
     const snapshot = healthy();
     snapshot.alerts = [
       alert('queue:crawl:dead_letter', 'Kuyruk "crawl": bir iş kalıcı olarak başarısız oldu (crawl:652). Sebep: handler not implemented.'),
     ];
     const [problem] = problemsFrom(snapshot, NOW);
+    expect(problem?.titleTr).toBe('Bir kaynak taraması işi 5 denemede başarısız oldu');
     expect(problem?.runbook.actions[0]?.command).toContain('dead-letter-retry crawl:652');
   });
 
@@ -101,16 +121,28 @@ describe('the operations brain', () => {
     expect(problems[0]?.severity).toBe('p1');
     const slept = problems.find((p) => p.id === 'worker:slept');
     expect(slept?.severity).toBe('p2');
-    expect(slept?.titleTr).toContain('4 sa 32 dk');
+    expect(slept?.whatTr).toContain('4 sa 32 dk');
     expect(verdictFrom(problems).tone).toBe('bad');
+    expect(healthFrom(snapshot, problems, NOW).find((t) => t.key === 'server')?.health).toBe('dikkat');
   });
 
   it('knows a worker that stopped reporting is the most urgent thing on the page', () => {
     const snapshot = healthy();
     snapshot.system.worker.reportedAt = new Date(NOW.getTime() - 40 * 60_000).toISOString();
-    const [problem] = problemsFrom(snapshot, NOW);
-    expect(problem?.id).toBe('worker:silent');
-    expect(problem?.severity).toBe('p1');
+    const problems = problemsFrom(snapshot, NOW);
+    expect(problems[0]?.id).toBe('worker:silent');
+    expect(problems[0]?.severity).toBe('p1');
+    expect(healthFrom(snapshot, problems, NOW).find((t) => t.key === 'server')?.health).toBe('sorun');
+  });
+
+  it('calls a deliberate pause a pause, and no firms yet "not started" rather than fine', () => {
+    const snapshot = healthy();
+    snapshot.system.worker.detail.paidWorkPaused = true;
+    snapshot.system.customers.firms = 0;
+    const tiles = healthFrom(snapshot, problemsFrom(snapshot, NOW), NOW);
+    expect(tiles.find((t) => t.key === 'flow')?.health).toBe('bekleniyor');
+    expect(tiles.find((t) => t.key === 'mail')?.health).toBe('bekleniyor');
+    expect(tiles.find((t) => t.key === 'cost')?.sayTr).toContain('şu an harcama yok');
   });
 
   it('writes a brief that asks for a diagnosis first and an intervention only on the operator’s word', () => {
@@ -119,7 +151,7 @@ describe('the operations brain', () => {
     const [problem] = problemsFrom(snapshot, NOW);
     const brief = briefFor(problem!, snapshot, NOW);
 
-    expect(brief).toContain('hmb: kaynak sustu');
+    expect(brief).toContain('Hazine ve Maliye Bakanlığı: yeni belge gelmiyor');
     expect(brief).toContain('source-crawl hmb');
     expect(brief).toContain('yalnızca onayımla');
     expect(brief).toContain('Para harcayan hiçbir şey yapma');

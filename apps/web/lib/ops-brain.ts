@@ -2,25 +2,30 @@ import type { OperationsSnapshot } from './operations';
 
 /**
  * The operations brain: from what the system says to what is wrong, what it
- * means, and what can be done about it.
+ * means, and what to do about it - in words a firm's owner reads, not a
+ * developer's.
  *
- * The snapshot is evidence; this turns it into problems, each one carrying its
- * runbook entry - what it means, where to look first, which intervention fits -
- * and a brief that can be handed to Claude word for word. The panel draws these;
- * nothing here renders anything, so every rule is a function a test can call.
+ * The first version spoke in the system's own names ("mevzuat-bilgi-sistemi:
+ * kaynak sustu", "Kuyruk crawl: bir iş beş denemede öldü", "p2") and its owner
+ * said, fairly, that looking at it told him very little. So every problem now
+ * carries a plain title with the institution's real name, one sentence for
+ * "what happened" and one for "what to do", and keeps the technical evidence -
+ * keys, commands, runbook - one click further down, where Claude and the
+ * terminal need it.
  *
- * Severity is how soon a person must act, not how alarming it sounds:
- *   p1 - now: something is broken or a legal clock has run out
- *   p2 - today: it will break, or it is broken quietly
- *   p3 - know: worth a look, costs nothing to wait
+ * Severity is how soon somebody must act:
+ *   p1 (Hemen) - something is broken, or a legal clock has run out
+ *   p2 (Bugün) - it will break, or it is broken quietly
+ *   p3 (Bilgi) - worth knowing; costs nothing to wait
  *
- * Deliberately no model call anywhere in this: the brain's judgment is the
- * operator's and Claude's, in the operator's own session. The panel costs
- * nothing to run and can advise nothing it has not been told.
+ * No model call anywhere in this: the panel costs nothing to run, and the
+ * judgment is the operator's and Claude's, in the operator's own session.
  */
 
 export type Severity = 'p1' | 'p2' | 'p3';
 export type Area = 'veri' | 'sistem' | 'gönderim' | 'kvkk' | 'güvenlik' | 'yapılandırma' | 'müşteri';
+
+export const SEVERITY_WORD: Record<Severity, string> = { p1: 'Hemen', p2: 'Bugün', p3: 'Bilgi' };
 
 export interface Action {
   /** The exact command, with the target filled in where the panel knows it. */
@@ -38,8 +43,13 @@ export interface Problem {
   id: string;
   severity: Severity;
   area: Area;
+  /** What a person reads first: plain Turkish, real names. */
   titleTr: string;
-  /** What we see, as facts - the lines a brief carries. */
+  /** Ne oldu? One sentence. */
+  whatTr: string;
+  /** Ne yapmalı? One sentence. */
+  todoTr: string;
+  /** The evidence, as the system states it - for the brief and the details. */
   facts: string[];
   runbook: RunbookEntry;
 }
@@ -52,20 +62,48 @@ function act(action: string, target: string, whenTr: string): Action {
   return { command: `${ACT} ${action}${aim} --as claude --why "<talimatınız>"`, whenTr };
 }
 
+/** What each queue does, in the words of the person reading the panel. */
+const QUEUE_TR: Record<string, string> = {
+  crawl: 'kaynak taraması',
+  deliver: 'müvekkil e-postası',
+  fanout: 'bürolara dağıtım',
+  notify: 'bildirim ve bakım',
+  retention: 'eski kayıtları temizleme',
+  summarise: 'çeviri',
+};
+
+type Names = (sourceKey: string) => string;
+
 // ------------------------------------------------------------------ runbook
 
-function alertEntry(key: string, messageTr: string): { area: Area; titleTr: string; runbook: RunbookEntry } {
+interface Explained {
+  area: Area;
+  titleTr: string;
+  whatTr: string;
+  todoTr: string;
+  runbook: RunbookEntry;
+}
+
+function explainAlert(key: string, messageTr: string, nameOf: Names): Explained {
   if (key.endsWith(':silence')) {
     const source = key.slice(0, -':silence'.length);
+    const name = nameOf(source);
+    const days = /(\d+) gündür/.exec(messageTr)?.[1];
+    const usual = /~([\d.,]+) gün/.exec(messageTr)?.[1];
     return {
       area: 'veri',
-      titleTr: `${source}: kaynak sustu`,
+      titleTr: `${name}: yeni belge gelmiyor`,
+      whatTr:
+        `Kurumun sitesine düzenli bakıyoruz ama ${days ? `${days} gündür` : 'bir süredir'} yeni bir şey okumadık` +
+        (usual ? ` (bu kurum normalde ~${usual} günde bir yayımlıyor).` : '.'),
+      todoTr:
+        'Kurumun sitesine göz atın: yeni duyuru varsa okuyucumuz bozulmuştur, Claude’a gönderin. Yoksa kurum sadece sessizdir.',
       runbook: {
         meaningTr:
           'Bu kaynaktan, kendi yayın ritminin birkaç katı süredir yeni belge gelmiyor. Ya kurum gerçekten yayımlamıyor (tatil, dönem sonu) ya da ayrıştırıcı sayfanın değişen yapısını okuyamıyor — ikincisi hatasız susar, bu yüzden bu alarm var.',
         firstChecksTr: [
           'Kurumun sitesini tarayıcıda açın: son duyuru tarihi bizim son belgemizden yeni mi?',
-          'Panodaki "Kaynaklar" satırı: istekler hatasız mı (200) yoksa hata mı veriyor?',
+          'Ayrıntılardaki kaynak tablosu: istekler hatasız mı yoksa hata mı veriyor?',
           'Yeni duyuru varsa ayrıştırıcı bozuk demektir: kaydedilmiş bir örnek sayfayla adaptör testi yazılır.',
         ],
         actions: [
@@ -82,18 +120,20 @@ function alertEntry(key: string, messageTr: string): { area: Area; titleTr: stri
     const msg = /\(([a-z]+:\d+)\)/.exec(messageTr)?.[1];
     return {
       area: queue === 'deliver' ? 'gönderim' : 'veri',
-      titleTr: `Kuyruk ${queue}: bir iş beş denemede öldü`,
+      titleTr: `Bir ${QUEUE_TR[queue] ?? queue} işi 5 denemede başarısız oldu`,
+      whatTr: 'Sistem bir arka plan işini beş kez denedi, olmadı; kendiliğinden bir daha denemeyecek.',
+      todoTr: 'Çoğu zaman eski ya da deneme amaçlı bir iştir. Claude’a gönderin; sebebine bakıp ya yeniden deneriz ya kapatırız.',
       runbook: {
         meaningTr:
-          'Bir iş beş kez denendi ve her seferinde başarısız oldu; kendiliğinden bir daha denenmeyecek. Sebep düzelmeden yeniden denemek aynı hatayı üretir.',
+          'Bir iş beş kez denendi ve her seferinde başarısız oldu. Sebep düzelmeden yeniden denemek aynı hatayı üretir.',
         firstChecksTr: [
-          'Alarm metnindeki "Sebep" satırı: geçici mi (bağlantı, zaman aşımı) yoksa kalıcı mı (işleyici yok, veri hatalı)?',
-          'Tarama kuyruğundaysa: eski bir zamanlama tiki olabilir; kaynağı yeniden taratmak daha doğrudur.',
-          'Gönderim kuyruğundaysa: büronun posta kutusu bağlantısı ve müvekkilin çıkış durumu.',
+          'Alarm metnindeki "Sebep": geçici mi (bağlantı, zaman aşımı) yoksa kalıcı mı (işleyici yok, veri hatalı)?',
+          'Tarama işiyse eski bir zamanlama tiki olabilir; kaynağı yeniden taratmak daha doğrudur.',
+          'E-posta işiyse: büronun posta kutusu bağlantısı ve müvekkilin abonelikten çıkıp çıkmadığı.',
         ],
         actions: [
           ...(msg ? [act('dead-letter-retry', msg, 'Sebep giderildiyse, aynı işi bir kez daha denemek için.')] : []),
-          act('alert-resolve', key, 'İş artık gereksizse (ör. bayat bir tarama tiki ya da test mesajı).'),
+          act('alert-resolve', key, 'İş artık gereksizse (bayat bir tarama tiki ya da test mesajı).'),
         ],
       },
     };
@@ -102,10 +142,12 @@ function alertEntry(key: string, messageTr: string): { area: Area; titleTr: stri
   if (key.startsWith('partner:inquiry:')) {
     return {
       area: 'müşteri',
-      titleTr: 'Partner görüşme talebi',
+      titleTr: 'Bir büro Partner paketi için görüşme istiyor',
+      whatTr: 'Bu bir arıza değil, satış talebi.',
+      todoTr: 'Büroya dönün. Görüşme yapıldıysa alarmı kapatabiliriz.',
       runbook: {
-        meaningTr: 'Bir büro Partner paketi için görüşme istedi. Bu bir arıza değil, satış: aynı gün dönülmesi beklenir.',
-        firstChecksTr: ['Talep kaydındaki kullanıcı sayısı ve iletişim tercihi (panel → Üyeler → Partner talebi).'],
+        meaningTr: 'Bir büro Partner paketi için görüşme istedi; aynı gün dönülmesi beklenir.',
+        firstChecksTr: ['Talep kaydındaki kullanıcı sayısı ve iletişim tercihi.'],
         actions: [act('alert-resolve', key, 'Büroyla iletişime geçildiyse.')],
       },
     };
@@ -114,10 +156,12 @@ function alertEntry(key: string, messageTr: string): { area: Area; titleTr: stri
   if (key === 'notify:not-configured') {
     return {
       area: 'yapılandırma',
-      titleTr: 'Hukukçu bildirimleri gönderilemiyor (SMTP yok)',
+      titleTr: 'Avukatlara e-posta bildirimi henüz kurulmadı',
+      whatTr: 'Onay bekleyen taslak, süre hatırlatması ve davet e-postaları gönderilemiyor.',
+      todoTr: 'Bildirim fazında kurulacak; şimdilik bir şey yapmanız gerekmiyor.',
       runbook: {
         meaningTr:
-          'Avukatlara giden bildirimler (onay bekleyen taslak, süre hatırlatması, davet) için e-posta sunucusu tanımlı değil. Bildirim fazına kadar bilinçli olarak böyle.',
+          'Avukatlara giden bildirimler için e-posta sunucusu (SMTP) tanımlı değil. Bildirim fazına kadar bilinçli olarak böyle.',
         firstChecksTr: ['SMTP_URL ve NOTIFY_FROM_ADDRESS .env’de dolu mu? Türkiye’de bir sağlayıcı seçilmesi bekleniyor.'],
         actions: [],
       },
@@ -127,8 +171,10 @@ function alertEntry(key: string, messageTr: string): { area: Area; titleTr: stri
   return {
     area: 'sistem',
     titleTr: messageTr.split(/[.:]/)[0]?.slice(0, 80) || key,
+    whatTr: messageTr,
+    todoTr: 'Bu tür bir alarm için henüz hazır bir açıklama yok; Claude’a gönderin.',
     runbook: {
-      meaningTr: 'Bu alarm türü için henüz bir rehber yazılmadı; metni aşağıda.',
+      meaningTr: 'Bu alarm türü için henüz bir rehber yazılmadı.',
       firstChecksTr: ['Alarm metni ve ne zamandan beri sürdüğü.', '`npm run ops:status` çıktısı.'],
       actions: [act('alert-resolve', key, 'Sebep bilinip giderildiyse.')],
     },
@@ -148,25 +194,36 @@ function minutesSince(iso: string | null | undefined, now: Date): number | null 
   return Math.round((now.getTime() - new Date(iso).getTime()) / 60_000);
 }
 
-function hours(minutes: number): string {
+export function duration(minutes: number): string {
   if (minutes < 90) return `${minutes} dk`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m === 0 ? `${h} sa` : `${h} sa ${m} dk`;
 }
 
+function trTime(iso: string): string {
+  return new Date(iso).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Names as the reader knows them: "Mevzuat Bilgi Sistemi", not "mevzuat-bilgi-sistemi". */
+export function sourceNames(snapshot: OperationsSnapshot): Names {
+  const byKey = new Map(snapshot.sources.map((s) => [s.key, s.nameTr]));
+  return (key) => byKey.get(key) ?? key;
+}
+
 /**
  * Everything the operator should know about, most urgent first.
  *
- * Built from four kinds of evidence: the watchman's findings (the system says
- * it is not working), open alerts (a person has been told), what the processes
- * report about themselves (a setting, a freeze), and counts that cross a line
- * (a stuck delivery, a legal deadline passed).
+ * Four kinds of evidence: the watchman's findings (the system says it is not
+ * working), open alerts (a person has been told), what the processes report
+ * about themselves (a setting, a freeze), and counts that cross a line (a stuck
+ * delivery, a legal deadline passed).
  */
 export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date()): Problem[] {
   const out: Problem[] = [];
   const system = snapshot.system;
   const worker = system?.worker?.detail ?? {};
+  const nameOf = sourceNames(snapshot);
 
   for (const finding of snapshot.findings) {
     out.push({
@@ -174,33 +231,35 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       severity: 'p1',
       area: 'sistem',
       titleTr: finding,
+      whatTr: 'Nöbetçi, sistemin bir parçasının çalışmadığını söylüyor.',
+      todoTr: 'Claude’a gönderin; birlikte bakalım.',
       facts: [finding],
       runbook: {
         meaningTr:
           'Nöbetçi (app.watchdog_findings) sistemin bir parçasının çalışmadığını söylüyor: işçi haber vermiyor, kuyruk birikiyor ya da gece sessiz kalması gerekirken istek atılıyor.',
-        firstChecksTr: [
-          'İşçi süreci çalışıyor mu? Bilgisayar uyudu mu? (Panodaki "Sistem" bölümü: uyku kesintileri.)',
-          '`npm run ops:status` — kuyruklar ve işçiler bölümü.',
-        ],
+        firstChecksTr: ['İşçi süreci çalışıyor mu? Bilgisayar uyudu mu?', '`npm run ops:status` — kuyruklar ve işçiler bölümü.'],
         actions: [act('watchdog-run', '-', 'Durumu düzelttikten sonra nöbetçinin yeniden bakması için.')],
       },
     });
   }
 
   for (const alert of snapshot.alerts) {
-    const entry = alertEntry(alert.dedupeKey ?? alert.id, alert.messageTr);
+    const key = alert.dedupeKey ?? alert.id;
+    const explained = explainAlert(key, alert.messageTr, nameOf);
     out.push({
-      id: `alert:${alert.dedupeKey ?? alert.id}`,
+      id: `alert:${key}`,
       severity: severityOf(alert.severity),
-      area: entry.area,
-      titleTr: entry.titleTr,
+      area: explained.area,
+      titleTr: explained.titleTr,
+      whatTr: explained.whatTr,
+      todoTr: explained.todoTr,
       facts: [
         alert.messageTr,
-        `İlk görülme: ${new Date(alert.firstSeenAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })} · ${alert.occurrenceCount}. kez`,
-        `Alarm anahtarı: ${alert.dedupeKey ?? alert.id}`,
+        `İlk görülme: ${trTime(alert.firstSeenAt)} · ${alert.occurrenceCount}. kez`,
+        `Alarm anahtarı: ${key}`,
         ...(alert.notified ? [] : ['Bu alarm hiç kimseye gönderilmedi (Telegram tanımlı mı?).']),
       ],
-      runbook: entry.runbook,
+      runbook: explained.runbook,
     });
   }
 
@@ -209,12 +268,14 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: `security:${finding}`,
       severity: 'p1',
       area: 'güvenlik',
-      titleTr: finding,
+      titleTr: 'Bir güvenlik kuralı delinmiş',
+      whatTr: finding,
+      todoTr: 'Bekletmeyin: hemen Claude’a gönderin.',
       facts: [finding],
       runbook: {
         meaningTr:
-          'Şemada bir güvenlik kuralı delinmiş: kiracı ayrımı, API rolünün erişimi ya da herkese açık bir fonksiyon. Bunlar düzeltilmeden bekletilmez.',
-        firstChecksTr: ['`npm run db:audit` — ayrıntı ve kabul listesi.', 'Son uygulanan migration (Sistem bölümünde).'],
+          'Şemada bir güvenlik kuralı delinmiş: kiracı ayrımı, API rolünün erişimi ya da herkese açık bir fonksiyon.',
+        firstChecksTr: ['`npm run db:audit` — ayrıntı ve kabul listesi.', 'Son uygulanan migration.'],
         actions: [],
       },
     });
@@ -227,15 +288,17 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'worker:silent',
       severity: 'p1',
       area: 'sistem',
-      titleTr: reportedAgo === null ? 'İşçi hiç rapor vermedi' : `İşçi ${hours(reportedAgo)}dır rapor vermiyor`,
-      facts: [reportedAgo === null ? 'worker_heartbeats’te yapılandırma raporu yok.' : `Son rapor ${hours(reportedAgo)} önce.`],
+      titleTr: 'Arka plan işçisi çalışmıyor',
+      whatTr:
+        reportedAgo === null
+          ? 'İşçi hiç rapor vermedi.'
+          : `İşçi ${duration(reportedAgo)}dır haber vermiyor: kaynak taraması, e-postalar ve alarmlar durmuş olabilir.`,
+      todoTr: 'Bilgisayar uyku modunda mı bakın; değilse işçiyi yeniden başlatın ya da Claude’a gönderin.',
+      facts: [reportedAgo === null ? 'worker_heartbeats’te yapılandırma raporu yok.' : `Son rapor ${duration(reportedAgo)} önce.`],
       runbook: {
         meaningTr:
-          'İşçi süreci ya çalışmıyor ya da veritabanına ulaşamıyor. İşçi yoksa hiçbir kaynak taranmaz, hiçbir e-posta gitmez, nöbetçinin alarmları Telegram’a iletilmez.',
-        firstChecksTr: [
-          'Süreç çalışıyor mu? (Yerelde: `npm run worker:dev`; sunucuda: servis durumu.)',
-          'Bilgisayar uyku modunda mı? Bu makine sunucu değil (kontrol listesi §3.6).',
-        ],
+          'İşçi süreci ya çalışmıyor ya da veritabanına ulaşamıyor. İşçi yoksa hiçbir kaynak taranmaz, hiçbir e-posta gitmez, alarmlar Telegram’a iletilmez.',
+        firstChecksTr: ['Süreç çalışıyor mu? (Yerelde: `npm run worker:dev`.)', 'Bilgisayar uyku modunda mı? Bu makine sunucu değil (§3.6).'],
         actions: [],
       },
     });
@@ -248,15 +311,14 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'worker:slept',
       severity: 'p2',
       area: 'sistem',
-      titleTr: `İşçi son 24 saatte ${gaps.length} kez uyutuldu${longest ? `, en uzunu ${hours(longest.minutes)}` : ''}`,
-      facts: gaps.map(
-        (g) =>
-          `${hours(g.minutes)} donuk kaldı, ${new Date(g.endedAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}’de uyandı`,
-      ),
+      titleTr: `Bilgisayar son 24 saatte ${gaps.length} kez uyudu`,
+      whatTr: `Uyurken sistem dondu${longest ? `; en uzunu ${duration(longest.minutes)}` : ''}. O sürede kurumların yayın saatleri kaçtı.`,
+      todoTr: 'Güç ayarlarında uykuyu kapatın. Kalıcı çözüm, uyumayan bir sunucuya taşımak (sunucu fazı).',
+      facts: gaps.map((g) => `${duration(g.minutes)} donuk kaldı, ${trTime(g.endedAt)}’de uyandı`),
       runbook: {
         meaningTr:
           'Süreç ölmedi ama dondu: makine uyudu. Donukken yayın pencereleri kaçar ve uyanınca zamanlama tikleri bayat diye atılır. Ölü adam düğmesi bunu görmez, çünkü süreç canlı görünür.',
-        firstChecksTr: ['Makinenin güç ayarları (uyku kapalı mı?).', 'Kalıcı çözüm: uyumayan bir sunucu (kontrol listesi §3.6, sunucu fazı).'],
+        firstChecksTr: ['Makinenin güç ayarları.', 'Kontrol listesi §3.6.'],
         actions: [],
       },
     });
@@ -267,12 +329,14 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'config:paid-work-paused',
       severity: 'p3',
       area: 'yapılandırma',
-      titleTr: 'Para harcayan işler durdurulmuş (PAID_WORK_PAUSED)',
-      facts: ['Tarama ve çeviri çalışmıyor; kuyruklar, saklama ve nöbetçi çalışıyor.'],
+      titleTr: 'Yapay zekâ özetleri durduruldu (bilerek)',
+      whatTr: 'Lansmana kadar para harcanmasın diye kaynak taraması ve çeviri kapalı; geri kalan her şey çalışıyor.',
+      todoTr: 'Şimdilik bir şey yapmayın. Canlıya çıkış günü açılacak.',
+      facts: ['PAID_WORK_PAUSED=true: tarama ve çeviri çalışmıyor; kuyruklar, saklama ve nöbetçi çalışıyor.'],
       runbook: {
         meaningTr:
           'Lansmana kadar bilerek açık: model çağrısı yapılmaz. Canlıya çıkış günü kaldırılmazsa hiçbir kaynak taranmaz ve ürün sessizce çalışmaz (kontrol listesi §3.7).',
-        firstChecksTr: ['Canlıya çıkıldı mı? Çıkıldıysa .env’den kaldırılıp işçi yeniden başlatılır.'],
+        firstChecksTr: ['Canlıya çıkıldıysa .env’den kaldırılıp işçi yeniden başlatılır.'],
         actions: [],
       },
     });
@@ -283,7 +347,9 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'config:no-telegram',
       severity: 'p1',
       area: 'yapılandırma',
-      titleTr: 'Alarmların gideceği yer yok (Telegram tanımsız)',
+      titleTr: 'Alarmlar hiçbir yere gitmiyor',
+      whatTr: 'Telegram bağlantısı tanımlı değil: bir arıza olursa kimseye haber verilmez.',
+      todoTr: 'Telegram’ı yeniden kurun (`npm run telegram:kur`) ya da Claude’a gönderin.',
       facts: ['TELEGRAM_BOT_TOKEN ya da TELEGRAM_CHAT_IDS boş.'],
       runbook: {
         meaningTr: 'Nöbetçi alarm yazmaya devam eder ama kimse duymaz. Bu panoya bakılmadıkça hiçbir arıza fark edilmez.',
@@ -298,11 +364,13 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'config:no-dead-mans-switch',
       severity: 'p2',
       area: 'yapılandırma',
-      titleTr: 'Ölü adam düğmesi yok (HEALTHCHECK_PING_URL)',
-      facts: ['İşçi tümden ölürse bunu dışarıdan haber verecek bir şey yok.'],
+      titleTr: 'Dış izleme henüz kurulmadı',
+      whatTr: 'Sistem tamamen çökerse (elektrik, internet, bilgisayar kapalı) bize haber verecek dışarıda bir şey yok.',
+      todoTr: 'Sunucu fazında kurulacak; şimdilik bu panoya ve Telegram’a bakın.',
+      facts: ['HEALTHCHECK_PING_URL tanımlı değil.'],
       runbook: {
         meaningTr:
-          'Nöbetçi sistemin içinde çalışır; sistem ölürse kendi ölümünü bildiremez. Dışarıdaki bir izleme servisi düzenli sinyal bekler, gelmeyince haber verir. Sunucu fazının parçası.',
+          'Nöbetçi sistemin içinde çalışır; sistem ölürse kendi ölümünü bildiremez. Dışarıdaki bir izleme servisi düzenli sinyal bekler, gelmeyince haber verir.',
         firstChecksTr: ['healthchecks.io benzeri bir servis ve .env’de HEALTHCHECK_PING_URL.'],
         actions: [],
       },
@@ -310,13 +378,16 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
   }
 
   if (worker.smtp === false && !snapshot.alerts.some((a) => a.dedupeKey === 'notify:not-configured')) {
+    const explained = explainAlert('notify:not-configured', '', nameOf);
     out.push({
       id: 'config:no-smtp',
       severity: 'p3',
       area: 'yapılandırma',
-      titleTr: 'Hukukçu bildirimleri kapalı (SMTP yok)',
-      facts: ['Taslak bildirimi, süre hatırlatması ve davet e-postası gitmiyor.'],
-      runbook: alertEntry('notify:not-configured', '').runbook,
+      titleTr: explained.titleTr,
+      whatTr: explained.whatTr,
+      todoTr: explained.todoTr,
+      facts: ['SMTP_URL / NOTIFY_FROM_ADDRESS tanımlı değil.'],
+      runbook: explained.runbook,
     });
   }
 
@@ -325,10 +396,12 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'config:no-google',
       severity: 'p1',
       area: 'yapılandırma',
-      titleTr: 'Google girişi ve Gmail bağlantısı kapalı',
+      titleTr: 'Google ile giriş çalışmıyor',
+      whatTr: 'Kimse kaydolamaz, giremez ve büro Gmail’ini bağlayamaz.',
+      todoTr: 'Hemen Claude’a gönderin.',
       facts: ['API’de GOOGLE_OAUTH_CLIENT_ID / SECRET ya da TOKEN_ENCRYPTION_KEY eksik.'],
       runbook: {
-        meaningTr: 'Kimse kaydolamaz, giremez ve büro Gmail’ini bağlayamaz.',
+        meaningTr: 'Google OAuth yapılandırması eksik.',
         firstChecksTr: ['API’nin .env’i ve API başlarken yazdığı uyarı satırları.'],
         actions: [],
       },
@@ -345,11 +418,13 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'db:sessions',
       severity: ours >= limit ? 'p1' : 'p2',
       area: 'sistem',
-      titleTr: `Veritabanı oturumları sınıra yakın: ${ours}/${limit}`,
+      titleTr: `Veritabanı bağlantıları dolmak üzere (${ours}/${limit})`,
+      whatTr: 'Bağlantı sınırı dolarsa işler rastgele hata vermeye başlar.',
+      todoTr: 'Açık kalmış fazla süreçleri (eski test ya da sunucu pencereleri) kapatın.',
       facts: (system?.database?.sessions ?? []).map((s) => `${s.role}: ${s.count}`),
       runbook: {
         meaningTr:
-          'Oturum havuzu on beş bağlantıya izin veriyor; aşılınca yeni bağlantı EMAXCONNSESSION ile reddedilir ve işler rastgele başarısız olur.',
+          'Oturum havuzu on beş bağlantıya izin veriyor; aşılınca yeni bağlantı EMAXCONNSESSION ile reddedilir.',
         firstChecksTr: ['Aynı anda çalışan işçi/API/test süreçleri (Windows’ta kapanmamış eski node süreçleri dahil).'],
         actions: [],
       },
@@ -363,11 +438,13 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'deliveries:stuck',
       severity: 'p1',
       area: 'gönderim',
-      titleTr: `${deliveries.stuck} gönderim yarım kaldı (30 dakikadır "gönderiliyor")`,
-      facts: [`Takılan: ${deliveries.stuck}`],
+      titleTr: `${deliveries.stuck} müvekkil e-postası yarıda kaldı`,
+      whatTr: 'Gönderim başladı ama bitmedi; müvekkile gidip gitmediği belirsiz.',
+      todoTr: 'Körlemesine yeniden göndermeyin (iki kez gidebilir). Claude’a gönderin.',
+      facts: [`30 dakikadır "gönderiliyor" durumunda: ${deliveries.stuck}`],
       runbook: {
         meaningTr:
-          'Bir gönderim üstlenildi ama bitmedi: işçi gönderirken öldü ya da sağlayıcı cevap vermedi. Müvekkile gidip gitmediği belirsizdir; körlemesine yeniden göndermek iki kez yazmak olabilir.',
+          'Bir gönderim üstlenildi ama bitmedi: işçi gönderirken öldü ya da sağlayıcı cevap vermedi.',
         firstChecksTr: ['Büronun posta kutusundaki "Gönderilmiş" klasörü.', 'İşçi günlüğünde deliver satırları.'],
         actions: [],
       },
@@ -378,7 +455,9 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'deliveries:unsent',
       severity: 'p2',
       area: 'gönderim',
-      titleTr: `${deliveries.unsent} onaylı gönderim kuyruğa yazılamamış`,
+      titleTr: `${deliveries.unsent} onaylı e-posta sırada bekliyor`,
+      whatTr: 'Avukatın onayladığı e-postalar gönderim sırasına girememiş.',
+      todoTr: 'Sistem on dakikada bir kendisi dener. Birikiyorsa Claude’a gönderin.',
       facts: [`Kuyruğa girmeyi bekleyen: ${deliveries.unsent}`],
       runbook: {
         meaningTr: 'On dakikalık süpürme bunları kendiliğinden kuyruğa alır; birikiyorsa süpürme ya da işçi çalışmıyor.',
@@ -392,10 +471,12 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'deliveries:failed',
       severity: 'p2',
       area: 'gönderim',
-      titleTr: `Son 24 saatte ${deliveries.failed24h} gönderim başarısız`,
+      titleTr: `Son 24 saatte ${deliveries.failed24h} müvekkil e-postası gönderilemedi`,
+      whatTr: 'E-posta sağlayıcısı reddetti ya da adres geri döndü.',
+      todoTr: 'Claude’a gönderin; sebebine bakalım.',
       facts: [`Başarısız ya da geri dönen: ${deliveries.failed24h}`],
       runbook: {
-        meaningTr: 'Sağlayıcı reddetti ya da adres geri döndü. Geri dönen adres bastırma listesine girer ve bir daha yazılmaz.',
+        meaningTr: 'Geri dönen adres bastırma listesine girer ve bir daha yazılmaz.',
         firstChecksTr: ['deliveries.failure_reason; büronun posta kutusu bağlantısı hâlâ geçerli mi?'],
         actions: [],
       },
@@ -410,10 +491,12 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       severity: 'p1',
       area: 'kvkk',
       titleTr: `${kvkk.overdue} KVKK başvurusunun yasal süresi geçti`,
+      whatTr: 'Bir müvekkilin "verimi verin / silin" başvurusu 30 günde cevaplanmadı.',
+      todoTr: 'Hemen ilgili büroya haber verin.',
       facts: [`Açık başvuru: ${kvkk.open}, süresi geçen: ${kvkk.overdue}`],
       runbook: {
-        meaningTr: 'KVKK m.13: başvuru otuz gün içinde cevaplanır. Süre geçtiyse büro (veri sorumlusu) yükümlülüğünü aşmıştır; büroya hemen haber verilir.',
-        firstChecksTr: ['Hangi büronun başvurusu (panelde büro kendi başvurularını görür).'],
+        meaningTr: 'KVKK m.13: başvuru otuz gün içinde cevaplanır. Süre geçtiyse büro (veri sorumlusu) yükümlülüğünü aşmıştır.',
+        firstChecksTr: ['Hangi büronun başvurusu.'],
         actions: [],
       },
     });
@@ -424,31 +507,36 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
         id: 'kvkk:due-soon',
         severity: 'p2',
         area: 'kvkk',
-        titleTr: 'Bir KVKK başvurusunun süresi üç günden az',
+        titleTr: 'Bir KVKK başvurusunun süresi dolmak üzere',
+        whatTr: 'Yasal 30 günlük sürenin bitmesine üç günden az kaldı.',
+        todoTr: 'İlgili büroya hatırlatın.',
         facts: [`Açık başvuru: ${kvkk.open}`],
         runbook: {
           meaningTr: 'Yasal otuz günlük süre dolmak üzere; büro henüz cevaplamadı.',
-          firstChecksTr: ['Büroya hatırlatma (bildirim fazında otomatik olacak).'],
+          firstChecksTr: [],
           actions: [],
         },
       });
     }
   }
 
-  // --- the dead, grouped per queue
+  // --- the dead, grouped per queue, when no alert already says so
   const byQueue = new Map<string, number[]>();
   for (const letter of system?.deadLetters ?? []) {
     byQueue.set(letter.queue, [...(byQueue.get(letter.queue) ?? []), letter.msgId]);
   }
   for (const [queue, ids] of byQueue) {
     if (snapshot.alerts.some((a) => a.dedupeKey === `queue:${queue}:dead_letter`)) continue;
+    const explained = explainAlert(`queue:${queue}:dead_letter`, `(${queue}:${ids[0] ?? 0})`, nameOf);
     out.push({
       id: `dead:${queue}`,
       severity: 'p3',
-      area: queue === 'deliver' ? 'gönderim' : 'veri',
-      titleTr: `Kuyruk ${queue}: son 7 günde ${ids.length} iş beş denemede öldü`,
+      area: explained.area,
+      titleTr: `Son 7 günde ${ids.length} ${QUEUE_TR[queue] ?? queue} işi başarısız oldu`,
+      whatTr: explained.whatTr,
+      todoTr: explained.todoTr,
       facts: ids.map((id) => `${queue}:${id}`),
-      runbook: alertEntry(`queue:${queue}:dead_letter`, `(${queue}:${ids[0] ?? 0})`).runbook,
+      runbook: explained.runbook,
     });
   }
 
@@ -459,11 +547,13 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'drafts:waiting',
       severity: 'p3',
       area: 'müşteri',
-      titleTr: `${drafts.awaitingReview} taslak incelenmeyi bekliyor; en eskisi ${Math.round(drafts.oldestAwaitingHours / 24)} gün`,
+      titleTr: `${drafts.awaitingReview} özet avukat onayı bekliyor`,
+      whatTr: `En eskisi ${Math.round(drafts.oldestAwaitingHours / 24)} gündür bekliyor: bürolar taslaklara bakmıyor.`,
+      todoTr: 'Arıza değil, sinyal. Bildirimler açık mı, büro ürünü kullanıyor mu — bakmaya değer.',
       facts: [`Bekleyen: ${drafts.awaitingReview}`],
       runbook: {
-        meaningTr: 'Bürolar taslaklara bakmıyor: ya bildirim gitmiyor (SMTP) ya da ürün kullanılmıyor. Arıza değil, sinyal.',
-        firstChecksTr: ['Hukukçu bildirimleri açık mı?', 'Hangi paket, hangi büro türü (sayılarla).'],
+        meaningTr: 'Ya bildirim gitmiyor (SMTP) ya da ürün kullanılmıyor.',
+        firstChecksTr: ['Hukukçu bildirimleri açık mı?'],
         actions: [],
       },
     });
@@ -474,13 +564,11 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
       id: 'customers:trials-ending',
       severity: 'p3',
       area: 'müşteri',
-      titleTr: `${customers.trialsEndingIn48h} denemenin süresi 48 saat içinde bitiyor`,
+      titleTr: `${customers.trialsEndingIn48h} büronun denemesi 48 saat içinde bitiyor`,
+      whatTr: 'Satın alma kararı anı.',
+      todoTr: 'İsterseniz bu bürolara ulaşın.',
       facts: [`Denemede: ${customers.trialing}, ödeyen: ${customers.active}`],
-      runbook: {
-        meaningTr: 'Satın alma kararı anı. Arıza değil; ödeme bağlandığında dönüşüm burada ölçülür.',
-        firstChecksTr: [],
-        actions: [],
-      },
+      runbook: { meaningTr: 'Arıza değil; dönüşüm burada ölçülür.', firstChecksTr: [], actions: [] },
     });
   }
 
@@ -491,9 +579,95 @@ export function problemsFrom(snapshot: OperationsSnapshot, now: Date = new Date(
 export function verdictFrom(problems: Problem[]): { tone: 'good' | 'warn' | 'bad'; sentence: string } {
   const urgent = problems.filter((p) => p.severity === 'p1').length;
   const today = problems.filter((p) => p.severity === 'p2').length;
-  if (urgent > 0) return { tone: 'bad', sentence: `${urgent} acil sorun var${today ? `, ${today} tanesi bugün bakılmalı` : ''}.` };
-  if (today > 0) return { tone: 'warn', sentence: `Acil bir şey yok; ${today} sorun bugün bakılmalı.` };
+  if (urgent > 0) return { tone: 'bad', sentence: `${urgent} konu hemen bakılmalı${today ? `, ${today} konu da bugün` : ''}.` };
+  if (today > 0) return { tone: 'warn', sentence: `Acil bir şey yok. Bugün bakılması gereken ${today} konu var.` };
   return { tone: 'good', sentence: problems.length ? 'Her şey çalışıyor; birkaç bilgi notu var.' : 'Her şey çalışıyor.' };
+}
+
+// ------------------------------------------------------------------ health
+
+export type Health = 'iyi' | 'dikkat' | 'sorun' | 'bekleniyor';
+
+export interface Tile {
+  key: string;
+  labelTr: string;
+  health: Health;
+  /** One sentence: the answer to the question the label asks. */
+  sayTr: string;
+}
+
+/**
+ * Six questions the owner asks, each answered in one word and one sentence.
+ *
+ * "bekleniyor" is its own state rather than a green light: nothing has gone
+ * wrong with client e-mail when there are no firms yet, but saying "iyi" would
+ * be claiming something nobody has seen work.
+ */
+export function healthFrom(snapshot: OperationsSnapshot, problems: Problem[], now: Date = new Date()): Tile[] {
+  const system = snapshot.system;
+  const worker = system?.worker?.detail ?? {};
+  const has = (prefix: string) => problems.some((p) => p.id.startsWith(prefix));
+
+  const site: Tile = snapshot.api?.googleOAuth === false
+    ? { key: 'site', labelTr: 'Site ve giriş', health: 'sorun', sayTr: 'Google ile giriş çalışmıyor.' }
+    : { key: 'site', labelTr: 'Site ve giriş', health: 'iyi', sayTr: 'Site açık, Google ile giriş çalışıyor.' };
+
+  const silent = problems.filter((p) => p.id.endsWith(':silence')).length;
+  const working = snapshot.sources.filter((s) => s.status === 'active').length;
+  const lastDoc = minutesSince(snapshot.totals.lastDocumentAt, now);
+  const flow: Tile = worker.paidWorkPaused
+    ? {
+        key: 'flow',
+        labelTr: 'Mevzuat akışı',
+        health: 'bekleniyor',
+        sayTr: `Lansmana kadar durduruldu. ${working} kurum hazır bekliyor${lastDoc !== null ? `; son belge ${duration(lastDoc)} önce geldi` : ''}.`,
+      }
+    : silent > 0
+      ? { key: 'flow', labelTr: 'Mevzuat akışı', health: 'dikkat', sayTr: `${working} kurumdan ${silent} tanesinden yeni belge gelmiyor.` }
+      : {
+          key: 'flow',
+          labelTr: 'Mevzuat akışı',
+          health: 'iyi',
+          sayTr: `${working} kurum okunuyor${lastDoc !== null ? `; son belge ${duration(lastDoc)} önce geldi` : ''}.`,
+        };
+
+  const d = system?.deliveries;
+  const firms = system?.customers?.firms ?? 0;
+  const mail: Tile =
+    d && d.stuck > 0
+      ? { key: 'mail', labelTr: 'Müvekkil e-postaları', health: 'sorun', sayTr: `${d.stuck} e-posta yarıda kaldı.` }
+      : d && (d.failed24h > 0 || d.unsent > 0)
+        ? { key: 'mail', labelTr: 'Müvekkil e-postaları', health: 'dikkat', sayTr: `${d.failed24h} gönderilemedi, ${d.unsent} sırada bekliyor.` }
+        : firms === 0
+          ? { key: 'mail', labelTr: 'Müvekkil e-postaları', health: 'bekleniyor', sayTr: 'Henüz büro yok; gönderim başlamadı.' }
+          : { key: 'mail', labelTr: 'Müvekkil e-postaları', health: 'iyi', sayTr: `Son 24 saatte ${d?.sent24h ?? 0} e-posta gitti.` };
+
+  const alerts: Tile =
+    worker.telegram === false
+      ? { key: 'alerts', labelTr: 'Alarmlar', health: 'sorun', sayTr: 'Alarmlar hiçbir yere gitmiyor.' }
+      : worker.deadMansSwitch === false
+        ? { key: 'alerts', labelTr: 'Alarmlar', health: 'dikkat', sayTr: 'Telegram’a düşüyor; dış izleme henüz yok.' }
+        : { key: 'alerts', labelTr: 'Alarmlar', health: 'iyi', sayTr: 'Telegram’a düşüyor, dış izleme var.' };
+
+  const server: Tile = has('worker:silent')
+    ? { key: 'server', labelTr: 'Sunucu', health: 'sorun', sayTr: 'Arka plan işçisi çalışmıyor.' }
+    : has('worker:slept') || has('db:sessions')
+      ? {
+          key: 'server',
+          labelTr: 'Sunucu',
+          health: 'dikkat',
+          sayTr: has('worker:slept') ? 'Bilgisayar son 24 saatte uyudu.' : 'Veritabanı bağlantıları dolmak üzere.',
+        }
+      : { key: 'server', labelTr: 'Sunucu', health: 'iyi', sayTr: 'İşçi çalışıyor, uyku yok.' };
+
+  const cost: Tile = {
+    key: 'cost',
+    labelTr: 'Yapay zekâ harcaması',
+    health: worker.paidWorkPaused ? 'bekleniyor' : 'iyi',
+    sayTr: `Bugün $${snapshot.totals.costUsd24h.toFixed(2)}, son 30 günde $${snapshot.totals.costUsd30d.toFixed(2)}${worker.paidWorkPaused ? ' — şu an harcama yok' : ''}.`,
+  };
+
+  return [site, flow, mail, alerts, server, cost];
 }
 
 /**
@@ -517,7 +691,9 @@ export function briefFor(problem: Problem, snapshot: OperationsSnapshot, now: Da
     `# Mevzudar arıza panosu — olay`,
     '',
     `**${problem.titleTr}**`,
-    `Önem: ${problem.severity.toUpperCase()} · Alan: ${problem.area} · Pano okundu: ${now.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}`,
+    `Önem: ${SEVERITY_WORD[problem.severity]} · Alan: ${problem.area} · Pano okundu: ${now.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}`,
+    '',
+    `Ne oldu: ${problem.whatTr}`,
     '',
     '## Ne görüyoruz',
     ...problem.facts.map((f) => `- ${f}`),

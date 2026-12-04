@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function OperationsPage() {
   return (
-    <main className="min-h-screen bg-ink-900 text-text-on-ink">
+    <main className="min-h-screen bg-paper-100 text-text-on-paper [color-scheme:light]">
       <OperationsBoard />
     </main>
   );

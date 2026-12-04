@@ -1,25 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import {
-  VERDICT_TR,
-  ago,
-  clock,
-  verdict,
-  type OperationsSnapshot,
-} from '@/lib/operations';
-import { problemsFrom, verdictFrom, type Problem } from '@/lib/ops-brain';
-import { BusinessPanel, Interventions, Problems, SystemPanel } from './Brain';
+import { ago, clock, type OperationsSnapshot } from '@/lib/operations';
+import { healthFrom, problemsFrom, verdictFrom, type Problem } from '@/lib/ops-brain';
+import { Details, HealthGrid, TodoList } from './Brain';
 
 /**
- * The operations brain, on one screen: the whole site, not only the robots.
+ * The operations brain, on one screen.
  *
- * Built for the question actually asked - "is anything wrong, and what do I do
- * about it?" - so the first thing on the page is a sentence answering it, then
- * the problems most urgent first, each with what it means and what can be done,
- * then the evidence: the system, the firms as numbers, the robots source by
- * source, and the log of every intervention. A dashboard that opens with a
- * chart makes you hunt for the fault.
+ * Built for the person who owns the firm: first a sentence (is anything
+ * wrong?), then six tiles (the site, the legislation coming in, client e-mail,
+ * alarms, the machine, the AI bill - one word each), then a to-do list in
+ * plain Turkish, and only then, folded, the evidence. The first version led
+ * with tables and codes, and its owner said, fairly, that looking at it told
+ * him very little.
  *
  * The token lives in this browser and nowhere else. It is typed once, kept in
  * localStorage and sent as a bearer - which is why the page is worth deploying
@@ -126,203 +120,86 @@ export function OperationsBoard() {
   if (!token) return <Unlock onUnlock={remember} apiBase={apiBase} />;
 
   return (
-    <div className="mx-auto max-w-[1100px] px-5 py-10 sm:px-8">
-      <header className="flex flex-wrap items-baseline justify-between gap-3">
+    <div className="mx-auto max-w-[1080px] px-5 py-10 sm:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="eyebrow text-text-on-ink-muted">Operasyon</p>
-          <h1 className="display mt-1 text-[28px] text-text-on-ink">Arıza paneli</h1>
+          <p className="text-[13px] font-medium text-text-on-paper-muted">Mevzudar · operasyon</p>
+          <h1 className="display mt-1 text-[32px] text-text-on-paper">Arıza paneli</h1>
         </div>
-        <p className="cite text-text-on-ink-muted">
-          {snapshot ? `okundu ${clock(snapshot.takenAt)}` : loading ? 'okunuyor…' : '—'}
+        <p className="text-[13px] text-text-on-paper-muted">
+          {snapshot ? `Son okuma ${clock(snapshot.takenAt)}` : loading ? 'Okunuyor…' : '—'}
           {' · '}
-          <button type="button" onClick={() => void load()} className="underline underline-offset-4">
-            yenile
+          <button type="button" onClick={() => void load()} className="underline underline-offset-4 hover:text-text-on-paper">
+            Yenile
           </button>
         </p>
       </header>
 
       {error && (
-        <div className="mt-6 rounded-card border border-seal-500/40 bg-seal-900/20 p-4">
-          <p className="text-[14px] leading-[1.6] text-text-on-ink">{error}</p>
-          <p className="cite mt-2 text-text-on-ink-muted">API adresi: {apiBase || '—'}</p>
+        <div className="mt-6 rounded-card border border-seal-500/30 bg-seal-500/[0.06] p-5">
+          <p className="text-[14.5px] leading-[1.6] text-text-on-paper">{error}</p>
+          <p className="mt-1 text-[13px] text-text-on-paper-muted">API adresi: {apiBase || '—'}</p>
           <button
             type="button"
             onClick={forget}
-            className="mt-3 rounded-full border border-white/20 px-4 py-2 text-[13px] text-text-on-ink transition-colors duration-300 hover:bg-white/[0.06]"
+            className="mt-3 rounded-full border border-black/15 px-4 py-2 text-[13px] text-text-on-paper transition-colors duration-200 hover:bg-black/[0.04]"
           >
             Anahtarı ve adresi yeniden gir
           </button>
         </div>
       )}
 
-      {snapshot && (
-        <Board snapshot={snapshot} now={now} />
-      )}
+      {snapshot && <Board snapshot={snapshot} now={now} />}
     </div>
   );
 }
 
 /**
- * The page in order of urgency. A snapshot from an older API has no `system`;
- * the robots' view still draws, and the rest waits for the API to catch up.
+ * The page in reading order. A snapshot from an older API has no `system`; it
+ * gets a plain sentence rather than a page drawn from half the facts.
  */
 function Board({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  const problems = snapshot.system ? problemsFrom(snapshot, now) : [];
+  if (!snapshot.system) {
+    return (
+      <p className="mt-8 rounded-card border border-black/8 bg-white p-5 text-[14.5px] text-text-on-paper">
+        API bu panelin eski bir sürümü; yenisi yüklenince her şey burada görünecek.
+      </p>
+    );
+  }
+  const problems = problemsFrom(snapshot, now);
   return (
     <>
       <Verdict snapshot={snapshot} problems={problems} now={now} />
-      {snapshot.system && <Problems problems={problems} snapshot={snapshot} now={now} />}
-      {snapshot.system && <SystemPanel snapshot={snapshot} now={now} />}
-      <Totals snapshot={snapshot} now={now} />
-      {snapshot.system && <BusinessPanel snapshot={snapshot} />}
-      <Sources snapshot={snapshot} now={now} />
-      {snapshot.queues.length > 0 && <Queues snapshot={snapshot} />}
-      {snapshot.system && <Interventions snapshot={snapshot} now={now} />}
-      <Workers snapshot={snapshot} now={now} />
+      <HealthGrid tiles={healthFrom(snapshot, problems, now)} />
+      <TodoList problems={problems} snapshot={snapshot} now={now} />
+      <Details snapshot={snapshot} now={now} />
     </>
   );
 }
 
-const VERDICT_TONE = {
-  good: 'border-verdict-500/35 bg-verdict-500/[0.06]',
-  warn: 'border-amber-400/40 bg-amber-400/[0.06]',
-  bad: 'border-seal-500/45 bg-seal-900/20',
+const VERDICT_STYLE = {
+  good: { bar: 'bg-verdict-500', mark: '✓', markTone: 'bg-verdict-500 text-white' },
+  warn: { bar: 'bg-brass-400', mark: '!', markTone: 'bg-brass-400 text-ink-900' },
+  bad: { bar: 'bg-seal-500', mark: '!', markTone: 'bg-seal-500 text-white' },
 } as const;
 
 function Verdict({ snapshot, problems, now }: { snapshot: OperationsSnapshot; problems: Problem[]; now: Date }) {
   const { tone, sentence } = verdictFrom(problems);
+  const style = VERDICT_STYLE[tone];
   return (
-    <section className={`mt-8 rounded-card border p-6 ${VERDICT_TONE[tone]}`}>
-      <p className="display text-[22px] text-text-on-ink">{sentence}</p>
-      <p className="mt-2 text-[14px] text-text-on-ink-muted">
-        En son {ago(snapshot.totals.lastAttemptAt, now)} tarandı, en son belge{' '}
-        {ago(snapshot.totals.lastDocumentAt, now)} geldi.
-      </p>
-    </section>
-  );
-}
-
-function Totals({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  const t = snapshot.totals;
-  const cells: { label: string; value: string; note?: string }[] = [
-    { label: 'Son tarama', value: ago(t.lastAttemptAt, now), note: clock(t.lastAttemptAt) },
-    { label: 'Son belge', value: ago(t.lastDocumentAt, now), note: clock(t.lastDocumentAt) },
-    {
-      label: '24 saatte istek',
-      value: String(t.attempts24h),
-      note: t.failures24h > 0 ? `${t.failures24h} hatalı` : 'hatasız',
-    },
-    { label: '24 saatte belge', value: String(t.documents24h), note: `${t.summaries24h} özet` },
-    // Ours, not the firm's. The page is behind the operator token for exactly
-    // this reason, and the panel never imports this module.
-    {
-      label: 'Yapay zekâ (24 sa)',
-      value: `$${t.costUsd24h.toFixed(2)}`,
-      note: `30 günde $${t.costUsd30d.toFixed(2)}`,
-    },
-  ];
-
-  return (
-    <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      {cells.map((cell) => (
-        <div key={cell.label} className="rounded-card border border-white/10 bg-ink-850/60 p-4">
-          <p className="eyebrow text-text-on-ink-muted">{cell.label}</p>
-          <p className="display mt-2 text-[22px] text-text-on-ink">{cell.value}</p>
-          {cell.note && <p className="cite mt-1 text-text-on-ink-muted">{cell.note}</p>}
+    <section className="relative mt-6 overflow-hidden rounded-card border border-black/8 bg-white">
+      <span aria-hidden className={`absolute inset-y-0 left-0 w-1.5 ${style.bar}`} />
+      <div className="flex items-start gap-4 p-6 pl-7">
+        <span aria-hidden className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[16px] font-bold ${style.markTone}`}>
+          {style.mark}
+        </span>
+        <div>
+          <p className="display text-[24px] leading-tight text-text-on-paper">{sentence}</p>
+          <p className="mt-1.5 text-[14px] text-text-on-paper-muted">
+            Son tarama {ago(snapshot.totals.lastAttemptAt, now)}, son belge {ago(snapshot.totals.lastDocumentAt, now)} geldi.
+          </p>
         </div>
-      ))}
-    </section>
-  );
-}
-
-const TONE: Record<'good' | 'warn' | 'bad' | 'off', string> = {
-  good: 'text-verdict-500',
-  warn: 'text-amber-400',
-  bad: 'text-seal-400',
-  off: 'text-text-on-ink-muted/60',
-};
-
-function Sources({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Kaynaklar</h2>
-      <div className="mt-3 overflow-x-auto rounded-card border border-white/10 bg-ink-850">
-        <table className="w-full min-w-[640px] border-collapse text-left">
-          <thead>
-            <tr className="border-b border-white/10 text-[12.5px] text-text-on-ink-muted">
-              <th scope="col" className="p-3 font-normal sm:px-4">Kaynak</th>
-              <th scope="col" className="p-3 font-normal sm:px-4">Durum</th>
-              <th scope="col" className="p-3 font-normal sm:px-4">Son okuma</th>
-              <th scope="col" className="p-3 font-normal sm:px-4">Son belge</th>
-              <th scope="col" className="p-3 text-right font-normal sm:px-4">7 gün</th>
-            </tr>
-          </thead>
-          <tbody>
-            {snapshot.sources.map((source) => {
-              const v = verdict(source, now);
-              const said = VERDICT_TR[v];
-              return (
-                <tr key={source.key} className="border-t border-white/[0.06]">
-                  <th scope="row" className="p-3 text-[13.5px] font-normal text-text-on-ink sm:px-4">
-                    {source.key}
-                  </th>
-                  <td className={`p-3 text-[13px] sm:px-4 ${TONE[said.tone]}`}>{said.label}</td>
-                  <td className="p-3 text-[13px] text-text-on-ink-muted sm:px-4">
-                    {ago(source.lastAttemptAt, now)}
-                    <span className="cite ml-2 text-text-on-ink-muted/70">{clock(source.lastAttemptAt)}</span>
-                  </td>
-                  <td className="p-3 text-[13px] text-text-on-ink-muted sm:px-4">
-                    {ago(source.lastDocumentAt, now)}
-                  </td>
-                  <td className="p-3 text-right text-[13px] text-text-on-ink-muted sm:px-4">
-                    {source.documents7d}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
       </div>
-    </section>
-  );
-}
-
-function Queues({ snapshot }: { snapshot: OperationsSnapshot }) {
-  return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Kuyrukta bekleyen</h2>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {snapshot.queues.map((q) => (
-          <li key={q.queue} className="rounded-full border border-white/12 px-3.5 py-1.5 text-[13px] text-text-on-ink">
-            {q.queue}: {q.waiting}
-            {q.oldestMinutes !== null && (
-              <span className="cite ml-2 text-text-on-ink-muted">en eskisi {q.oldestMinutes} dk</span>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function Workers({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  return (
-    <section className="mt-8 mb-16">
-      <h2 className="eyebrow text-text-on-ink-muted">İşçiler</h2>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {snapshot.workers.map((w) => (
-          <li
-            key={w.role}
-            className={`rounded-full border px-3.5 py-1.5 text-[13px] ${
-              w.minutesAgo > 20
-                ? 'border-seal-500/40 text-seal-300'
-                : 'border-white/12 text-text-on-ink-muted'
-            }`}
-          >
-            {w.role} · {ago(w.lastSeenAt, now)}
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
@@ -344,8 +221,8 @@ function Unlock({
 
   return (
     <div className="mx-auto max-w-[460px] px-5 py-24">
-      <h1 className="display text-[26px] text-text-on-ink">Operasyon</h1>
-      <p className="mt-2 text-[14px] leading-[1.7] text-text-on-ink-muted">
+      <h1 className="display text-[28px] text-text-on-paper">Arıza paneli</h1>
+      <p className="mt-2 text-[14px] leading-[1.7] text-text-on-paper-muted">
         Operatör anahtarı bu tarayıcıda kalır, sunucuya gönderilmez — yalnızca
         isteğin başlığında taşınır.
       </p>
@@ -356,27 +233,27 @@ function Unlock({
           if (value.trim().length > 0) onUnlock(value.trim(), api.trim());
         }}
       >
-        <label className="block text-[13px] text-text-on-ink-muted">
+        <label className="block text-[13px] text-text-on-paper-muted">
           API adresi
           <input
             value={api}
             onChange={(event) => setTyped(event.target.value)}
             placeholder="https://api.mevzudar.com"
-            className="mt-1 w-full rounded-xl border border-white/12 bg-ink-850 px-4 py-3 text-[14px] text-text-on-ink"
+            className="mt-1 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-[14px] text-text-on-paper"
           />
         </label>
-        <label className="block text-[13px] text-text-on-ink-muted">
+        <label className="block text-[13px] text-text-on-paper-muted">
           Operatör anahtarı
           <input
             type="password"
             value={value}
             onChange={(event) => setValue(event.target.value)}
-            className="mt-1 w-full rounded-xl border border-white/12 bg-ink-850 px-4 py-3 text-[14px] text-text-on-ink"
+            className="mt-1 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-[14px] text-text-on-paper"
           />
         </label>
         <button
           type="submit"
-          className="w-full rounded-full bg-white px-5 py-3 text-[14.5px] font-semibold text-ink-900"
+          className="w-full rounded-full bg-ink-900 px-5 py-3 text-[14.5px] font-semibold text-text-on-ink transition-colors duration-200 hover:bg-ink-800"
         >
           Aç
         </button>
