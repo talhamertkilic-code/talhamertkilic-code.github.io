@@ -268,7 +268,7 @@ export async function importClients(
     `);
 
     return result;
-  });
+  }, input.userId);
 }
 
 /** One audit line. Metadata never carries an address - a pseudonym at most. */

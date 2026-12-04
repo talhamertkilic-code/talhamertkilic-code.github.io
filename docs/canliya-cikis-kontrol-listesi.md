@@ -257,6 +257,41 @@ Kalan tek iş: panelin Hesabım sayfasını bu uca bağlamak (panel ↔ API ile 
 
 ---
 
+## 6E. Veri İşleme Sözleşmesi kabulü — yazıldı, panele bağlanmadı
+
+`POST /ayarlar/veri-isleme-sozlesmesi` gövde `{"kabul": true}` (2026-09-19).
+Yalnızca büro sahibi, yalnızca kendi adına; ikinci kabul ilk tarihi korur.
+
+**Neden kritik:** veritabanı DPA kabul edilmeden ilk müvekkili reddeder (KVKK
+m.12/2, `recipients_require_dpa`). Bu uç yazılana kadar API'de kabulü
+kaydedecek hiçbir yol yoktu — yani Büro paketinin asıl sattığı şey (müvekkile
+e-posta) API üzerinden hiç açılamıyordu. Paneldeki `DpaDialog`'un "Kabul
+ediyorum" düğmesi bu uca bağlanmalı (panel ↔ API ile birlikte).
+
+---
+
+## 6F. Kim neyi yapabilir — veritabanında da (2026-09-19)
+
+Asistan olarak, API rolüyle ve kiracı bağlamıyla denendi; aşağıdakilerin hepsi
+**yapılabiliyordu**, şimdi veritabanı reddediyor (`red-lines.live.test.ts` →
+"who may do what"):
+
+- kendini sahip yapmak; yeni bir sahip üyeliği eklemek
+- ikinci hesabına avukat daveti kesip kabul ederek onay yetkisi kazanmak
+- posta kutusu bağlamak (gönderimi kendi kutusuna çevirmek)
+- müvekkil eklemek; müvekkil silmek — ve başka büronun müvekkilini silmek
+- sahibin kimliğini vererek büroyu kapatmak
+- sahibin kimliğini vererek DPA'yı "kabul etmek"
+- sahip olarak bile: aboneliği 2099'a uzatmak, DPA tarihini elle yazmak,
+  e-postayı durdurmuş müvekkili bastırma listesinden çıkarmak
+
+**Hâlâ yalnızca API'de duran rol kapıları** (bilinçli, düşük risk — hiçbiri
+gönderim, kişisel veri yazımı ya da ödeme durumu değil): taslak reddetme,
+takvim aboneliği, gönderim ayarları, öncelik kuralları, KVKK başvuru kaydı.
+Bunlardan birine yeni bir yol açılırsa önce buraya bakın.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve
@@ -272,6 +307,12 @@ turu).
 - **`current_period_end` her yenilemede ileri taşınır.** `app.subscription_is_live`
   `active` için de tarihe bakar; taşınmayan bir tarih, ödeme devam etse bile
   erişimi keser — ve taşınırken statü düşmezse tersi olur.
+- **Webhook `subscriptions`'a mr_app ile yazmaz.** 2026-09-19'dan beri API rolü
+  bu tabloya hiç yazamaz (`20260919150000`) — ölçüldü, önceden bir UPDATE ile
+  deneme 2099'a kadar aktif yapılabiliyordu. Webhook ya owner bağlantısıyla ya
+  da imzayı doğrulanmış olayı alan bir SECURITY DEFINER fonksiyonla
+  (`app.record_payment_event` gibi) yazar. "Çalışmıyor" diye mr_app'e yetki geri
+  vermek, bu açığı geri açmaktır.
 
 **Hız sınırı:** bugünkü sınırlayıcı süreç içi ve IP başına
 (`packages/core/src/util/rate-limit.ts`). Tek API örneğinde doğru çalışır; iki

@@ -338,7 +338,7 @@ export async function fulfilErasure(
             : 'Kimlik bilgileriniz silindi. Saklanan başka bir kaydınız bulunmamaktadır.',
       },
     };
-  });
+  }, input.actorUserId);
 }
 
 /**

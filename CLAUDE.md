@@ -116,6 +116,23 @@ ikinci bir yol açıldığı gün baypas edilir.
   `createDatabase` sessizce owner bağlantısına düşüyordu, owner'da `BYPASSRLS`
   vardı ve şemadaki bütün politikalar etkisizdi. Testte bir büro diğerinin
   müvekkilini dışa aktarabildi.
+- **Rol kararları da veritabanındadır, yalnızca route'ta değil.** `withTenant`
+  isteği yapan kullanıcıyı da taşır (`app.current_user_id`); `memberships`,
+  `invitations`, `email_accounts` (sahip) ve `recipients` (sahip/avukat)
+  tetikleyiciyle korunur ve kullanıcısı verilmemiş bir mr_app yazımı
+  **reddedilir** (`20260919130000`). Kimlik parametresi alan SECURITY DEFINER
+  fonksiyonlar (`close_account`, `accept_dpa`, `erase_recipient`) istekten
+  çağrıldığında parametreye değil oturumdaki kullanıcıya bakar
+  (`app.called_by_app()`, `20260919150000`). Faturalama ve KVKK durumu —
+  `subscriptions`, `organizations`, `suppression_list`, `usage_counters`,
+  `org_sources` — mr_app'e **hiç yazılamaz**; bunları yalnızca SECURITY DEFINER
+  fonksiyonlar ve worker yazar. Mühürlü posta kutusu token'ı mr_app'e okunamaz.
+
+  Ayrım bilinçli: bağlam değişkenlerini bağlantıyı tutan belirler, dolayısıyla
+  tetikleyici uygulama hatasına karşı korur (rol kontrolünü unutan bir route),
+  yetki ise kendi SQL'ini çalıştırabilen birine karşı. Bu tablolara mr_app
+  yazma yetkisi geri verilmez; bir şey kırıldıysa doğru yol bir SECURITY
+  DEFINER fonksiyondur. Kanıtlar: `red-lines.live.test.ts` → "who may do what".
 - **İstekten gelen her kimlik, sorguda kiracıya karşı da doğrulanır** — RLS
   birincil kontrol, açık `org_id` koşulu emniyet ağıdır. Worker zaten owner
   bağlantısıyla koşar ve orada RLS hiç devrede değildir, dolayısıyla `withTenant`

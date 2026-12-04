@@ -182,9 +182,31 @@ async function lawyer(tx: Tx, orgId: string): Promise<string> {
 }
 
 /** Becomes the application role, as the API does, for one firm. */
-async function asApp(tx: Tx, orgId: string): Promise<void> {
+/**
+ * Become the API for the rest of the transaction: its role, its firm and,
+ * when the write needs one, the person asking. Memberships, invitations,
+ * mailboxes and clients refuse a write from mr_app with no actor set
+ * (20260919130000), so passing one is not optional for those.
+ */
+async function asApp(tx: Tx, orgId: string, actorUserId?: string): Promise<void> {
   await tx`set local role mr_app`;
   await tx`select set_config('app.current_org_id', ${orgId}, true)`;
+  if (actorUserId) await tx`select set_config('app.current_user_id', ${actorUserId}, true)`;
+}
+
+/** A person in the firm with a given role. Written as the owner, before asApp. */
+async function member(tx: Tx, orgId: string, role: 'owner' | 'lawyer' | 'assistant'): Promise<string> {
+  const tag = Math.random().toString(36).slice(2, 10);
+  const [user] = await tx`
+    insert into users (auth_subject, email)
+    values (${`member-${role}-${tag}`}, ${`${role}-${tag}@probe.test`}) returning id
+  `;
+  const userId = String(user?.['id']);
+  await tx`
+    insert into memberships (org_id, user_id, role)
+    values (${orgId}::uuid, ${userId}::uuid, ${role}::membership_role)
+  `;
+  return userId;
 }
 
 /**
@@ -492,7 +514,10 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       `;
       expect(gate?.['ok']).toBe(true);
 
-      await asApp(tx, buro);
+      // Adding a client is a lawyer's decision, and the database now asks who is
+      // making it.
+      const lawyer = await member(tx, buro, 'lawyer');
+      await asApp(tx, buro, lawyer);
       await expect(recipient(tx, buro, 'client@probe.test')).resolves.toBeTruthy();
     });
   });
@@ -1707,4 +1732,289 @@ describe('who may sign', () => {
       expect(message).toMatch(/büronun üyesi değil/);
     });
   });
+});
+
+/**
+ * Who may do what - asked of the database, not of the routes.
+ *
+ * On 2026-09-19 a probe ran as mr_app inside a tenant and asked, one table and
+ * one function at a time, what an assistant could do that the API would not
+ * let them. The answers ran from making themselves owner to closing the firm in
+ * the owner's name. Each is closed in 20260919130000-20260919150000 and pinned
+ * here, because a rule that lives only in a route is the rule the next route
+ * forgets.
+ *
+ * Every refusal below names the actor. A refusal because nobody was named would
+ * prove that the context was missing, not that the role was wrong - and the
+ * second is the claim.
+ */
+describe('who may do what, asked of the database', () => {
+  const SEND_ONLY = ['https://www.googleapis.com/auth/gmail.send'];
+
+  it('will not let an assistant make themselves owner', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-promote-${Date.now()}`, 'buro');
+      await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+
+      await asApp(tx, org, assistant);
+      const message = await rejects(tx, (sp) => sp`
+        update memberships set role = 'owner'
+         where org_id = ${org}::uuid and user_id = ${assistant}::uuid
+      `);
+      // One UPDATE away from every permission there is: this is the hole the
+      // others would have stood on.
+      expect(message).toMatch(/Bu yetki sizde yok \(üyelik yönetimi\)/);
+    });
+  });
+
+  it('refuses a membership write that does not say who is asking', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-anon-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+
+      await asApp(tx, org);
+      const message = await rejects(tx, (sp) => sp`
+        update memberships set updated_at = now()
+         where org_id = ${org}::uuid and user_id = ${owner}::uuid
+      `);
+      // Fails closed: a code path that forgets to name the actor breaks here,
+      // in the suite, rather than quietly allowing the write in production.
+      expect(message).toMatch(/kimin yaptığı bilinmeli/);
+    });
+  });
+
+  it('lets the owner change what a member may do', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-role-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const lawyer = await member(tx, org, 'lawyer');
+
+      await asApp(tx, org, owner);
+      const rows = await tx`
+        update memberships set role = 'assistant'
+         where org_id = ${org}::uuid and user_id = ${lawyer}::uuid
+        returning role
+      `;
+      expect(rows[0]?.['role']).toBe('assistant');
+    });
+  });
+
+  it('will not let an assistant issue an invitation - the way round the rule above', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-invite-${Date.now()}`, 'buro');
+      await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+
+      await asApp(tx, org, assistant);
+      // app.accept_invitation turns any invitation row into a membership, so a
+      // lawyer invitation for a second account of their own was an assistant
+      // becoming an approver. Measured before the trigger: it worked.
+      const message = await rejects(tx, (sp) => sp`
+        insert into invitations (org_id, email, role, invited_by_user_id, token_hash)
+        values (${org}::uuid, 'second-account@probe.test', 'lawyer', ${assistant}::uuid,
+                encode(sha256('who-invite'::bytea), 'hex'))
+      `);
+      expect(message).toMatch(/Bu yetki sizde yok \(davet yönetimi\)/);
+    });
+  });
+
+  it('still admits somebody the owner invited', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-admit-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const invitee = `invitee-${Date.now()}@probe.test`;
+      const token = `who-admit-${Math.random().toString(36).slice(2)}`;
+
+      await asApp(tx, org, owner);
+      await tx`
+        insert into invitations (org_id, email, role, invited_by_user_id, token_hash)
+        values (${org}::uuid, ${invitee}, 'lawyer', ${owner}::uuid,
+                encode(sha256(${token}::bytea), 'hex'))
+      `;
+
+      // The invitee has no membership to name yet, which is exactly why
+      // app.accept_invitation is SECURITY DEFINER and exempt from the trigger
+      // it feeds.
+      await tx`select set_config('app.current_user_id', '', true)`;
+      const [joined] = await tx`
+        select * from app.accept_invitation(
+          encode(sha256(${token}::bytea), 'hex'), ${`auth-${invitee}`}, ${invitee})
+      `;
+      expect(joined?.['role']).toBe('lawyer');
+      expect(String(joined?.['org_id'])).toBe(org);
+    });
+  });
+
+  it('will not let an assistant connect the firm mailbox', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-mailbox-${Date.now()}`, 'buro');
+      await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+
+      await asApp(tx, org, assistant);
+      // A mailbox is the firm's identity to its clients. Sealing the token
+      // protects it from being read, not from being replaced.
+      const message = await rejects(tx, (sp) => sp`
+        insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                    refresh_token_ciphertext, connected_by_user_id)
+        values (${org}::uuid, 'gmail', 'attacker@probe.test', ${SEND_ONLY},
+                'sealed', ${assistant}::uuid)
+      `);
+      expect(message).toMatch(/Bu yetki sizde yok \(posta kutusu yönetimi\)/);
+    });
+  });
+
+  it('never shows the API the sealed mailbox token', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-token-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      await tx`
+        insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                    refresh_token_ciphertext, connected_by_user_id)
+        values (${org}::uuid, 'gmail', 'firm@probe.test', ${SEND_ONLY}, 'sealed', ${owner}::uuid)
+      `;
+
+      // Even as the owner. Only the worker's deliver handler reads it, on the
+      // owner connection; the API writes it once, at connect, and never looks.
+      await asApp(tx, org, owner);
+      const message = await rejects(tx, (sp) => sp`
+        select refresh_token_ciphertext from email_accounts where org_id = ${org}::uuid
+      `);
+      expect(message).toMatch(/permission denied/);
+
+      // And what the API does need is still there.
+      const rows = await tx`
+        select id, email_address, revoked_at from email_accounts where org_id = ${org}::uuid
+      `;
+      expect(rows).toHaveLength(1);
+    });
+  });
+
+  it('lets a lawyer record a client and not an assistant', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-client-${Date.now()}`, 'buro');
+      const lawyer = await member(tx, org, 'lawyer');
+      const assistant = await member(tx, org, 'assistant');
+
+      await asApp(tx, org, assistant);
+      const message = await rejects(tx, (sp) => recipient(sp, org, 'by-assistant@probe.test'));
+      expect(message).toMatch(/Bu yetki sizde yok \(müvekkil kaydı\)/);
+
+      await asApp(tx, org, lawyer);
+      await expect(recipient(tx, org, 'by-lawyer@probe.test')).resolves.toBeTruthy();
+    });
+  });
+
+  it("will not let anybody close the firm in the owner's name", async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-close-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const lawyer = await member(tx, org, 'lawyer');
+      const assistant = await member(tx, org, 'assistant');
+
+      for (const actor of [lawyer, assistant]) {
+        await asApp(tx, org, actor);
+        // Tried 2026-09-19 as the assistant, before the guard: the firm closed.
+        const message = await rejects(tx, (sp) => sp`select * from app.close_account(${owner}::uuid)`);
+        expect(message).toMatch(/yalnızca kişinin kendisi/);
+      }
+
+      const [still] = await tx`select closed_at from organizations where id = ${org}::uuid`;
+      expect(still?.['closed_at']).toBeNull();
+    });
+  });
+
+  it('lets an assistant leave the firm and the owner close it', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-leave-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+
+      await asApp(tx, org, assistant);
+      const [left] = await tx`select * from app.close_account(${assistant}::uuid)`;
+      expect(left?.['outcome']).toBe('left');
+
+      await asApp(tx, org, owner);
+      const [closed] = await tx`select * from app.close_account(${owner}::uuid)`;
+      expect(closed?.['outcome']).toBe('closed');
+    });
+  });
+
+  it("will not let the DPA be accepted in somebody else's name", async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-dpa-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+      await tx`update organizations set dpa_accepted_at = null, dpa_accepted_by_user_id = null
+                where id = ${org}::uuid`;
+
+      await asApp(tx, org, assistant);
+      // accept_dpa checked that p_user_id was an owner, and an assistant can
+      // name the owner. The contract was "signed" by somebody who never saw it.
+      const message = await rejects(tx, (sp) => sp`select app.accept_dpa(${org}::uuid, ${owner}::uuid)`);
+      expect(message).toMatch(/yalnızca kendi adına/);
+
+      const [row] = await tx`select dpa_accepted_at from organizations where id = ${org}::uuid`;
+      expect(row?.['dpa_accepted_at']).toBeNull();
+    });
+  });
+
+  it('lets the owner accept the DPA in their own name', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-dpa-own-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      await tx`update organizations set dpa_accepted_at = null, dpa_accepted_by_user_id = null
+                where id = ${org}::uuid`;
+
+      await asApp(tx, org, owner);
+      const [row] = await tx`select app.accept_dpa(${org}::uuid, ${owner}::uuid) as at`;
+      expect(row?.['at']).toBeTruthy();
+    });
+  });
+
+  it('erases a client only for a lawyer or the owner, and only in their own firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await firm(tx, `who-erase-a-${Date.now()}`, 'buro');
+      const theirs = await firm(tx, `who-erase-b-${Date.now()}`, 'buro');
+      const lawyer = await member(tx, mine, 'lawyer');
+      const assistant = await member(tx, mine, 'assistant');
+      const myClient = await recipient(tx, mine, `mine-${Date.now()}@probe.test`);
+      const theirClient = await recipient(tx, theirs, `theirs-${Date.now()}@probe.test`);
+
+      await asApp(tx, mine, assistant);
+      expect(await rejects(tx, (sp) => sp`select app.erase_recipient(${myClient}::uuid)`)).toMatch(
+        /yalnızca avukat ya da büro sahibi/,
+      );
+
+      // SECURITY DEFINER, so RLS was never going to stop this; before the guard
+      // the function erased whatever id it was handed, and only dsr.ts checked.
+      await asApp(tx, mine, lawyer);
+      expect(await rejects(tx, (sp) => sp`select app.erase_recipient(${theirClient}::uuid)`)).toMatch(
+        /bu büroya ait değil/,
+      );
+
+      const [done] = await tx`select app.erase_recipient(${myClient}::uuid) as ok`;
+      expect(done?.['ok']).toBe(true);
+    });
+  });
+
+  it.each(['subscriptions', 'organizations', 'suppression_list', 'usage_counters', 'org_sources'])(
+    'gives the API no way to write %s',
+    async (table) => {
+      await inRolledBackTx(async (tx) => {
+        const org = await firm(tx, `who-write-${table}-${Date.now()}`, 'buro');
+        const owner = await member(tx, org, 'owner');
+
+        // As the owner, named. These are privilege, not a trigger: a caller
+        // running SQL of their own choosing sets whatever context passes a
+        // trigger, and a revoked grant does not care. `update subscriptions set
+        // current_period_end = '2099-01-01'` was the version of this that
+        // mattered.
+        await asApp(tx, org, owner);
+        const message = await rejects(tx, (sp) => sp.unsafe(`delete from ${table} where false`));
+        expect(message).toMatch(/permission denied/);
+      });
+    },
+  );
 });

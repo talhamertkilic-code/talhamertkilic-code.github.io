@@ -109,7 +109,7 @@ export async function inviteMember(
     if (!row) throw new Error('invitation row was not written');
 
     return { id: row.id, email, role: input.role, expiresAt: asDate(row.expires_at), token };
-  });
+  }, invitedByUserId);
 }
 
 export interface PendingInvitation {
@@ -230,6 +230,7 @@ export async function revokeInvitation(
   db: Database,
   orgId: string,
   invitationId: string,
+  actorUserId: string,
 ): Promise<boolean> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
@@ -240,7 +241,7 @@ export async function revokeInvitation(
       returning id
     `);
     return rows.length > 0;
-  });
+  }, actorUserId);
 }
 
 export interface AcceptedMembership {
@@ -284,11 +285,17 @@ export async function acceptInvitation(
  * "Count the owners, then delete" is a race between two owners resigning at
  * once, and a firm with no owner is one nobody can administer - no mailbox, no
  * domain, no DPA, nobody else invited - while every row still sits there.
+ *
+ * `actorUserId` is whoever asked, and the database checks that they are an
+ * owner (20260919130000). `userId` is who is being removed; the two are
+ * separate arguments because confusing them is exactly how an assistant would
+ * end up authorising their own promotion.
  */
 export async function removeMember(
   db: Database,
   orgId: string,
   userId: string,
+  actorUserId: string,
 ): Promise<boolean> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ user_id: string }>(sql`
@@ -297,15 +304,19 @@ export async function removeMember(
       returning user_id
     `);
     return rows.length > 0;
-  });
+  }, actorUserId);
 }
 
-/** Change what somebody may do. The last owner cannot demote themselves. */
+/**
+ * Change what somebody may do. The last owner cannot demote themselves, and
+ * nobody but an owner can change anybody - the database checks `actorUserId`.
+ */
 export async function changeMemberRole(
   db: Database,
   orgId: string,
   userId: string,
   role: MembershipRole,
+  actorUserId: string,
 ): Promise<boolean> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ user_id: string }>(sql`
@@ -314,5 +325,5 @@ export async function changeMemberRole(
       returning user_id
     `);
     return rows.length > 0;
-  });
+  }, actorUserId);
 }

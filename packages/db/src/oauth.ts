@@ -196,7 +196,7 @@ export async function connectMailbox(
     `);
 
     return { emailAccountId: id, replaced: previous.length > 0 };
-  });
+  }, input.userId);
 }
 
 /**
@@ -260,5 +260,5 @@ export async function revokeMailbox(
     `);
 
     return { revoked: true };
-  });
+  }, userId);
 }

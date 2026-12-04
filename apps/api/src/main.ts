@@ -73,7 +73,7 @@ import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.j
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import { patchPlan } from './plan-routes.js';
-import { deleteAccount } from './account-routes.js';
+import { deleteAccount, postAcceptDpa } from './account-routes.js';
 import { getOperations, operationsPreflight } from './operations-routes.js';
 import {
   deleteInvitation,
@@ -752,6 +752,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // protected from being restarted.
       if (url.pathname === '/paket' && method === 'PATCH') {
         send(res, await patchPlan(product, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+
+      // The owner accepts the data processing agreement. Without it the database
+      // refuses every client (KVKK m.12/2), so this is what switches the Büro
+      // package's client email on.
+      if (url.pathname === '/ayarlar/veri-isleme-sozlesmesi' && method === 'POST') {
+        send(res, await postAcceptDpa(product, req.headers.authorization, await readJsonBody(req)));
         return;
       }
 

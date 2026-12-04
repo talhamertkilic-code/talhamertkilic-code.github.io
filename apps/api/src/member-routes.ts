@@ -223,7 +223,7 @@ export async function deleteInvitation(
   const user = await authenticate(deps, authorization);
   requireRole(user, MAILBOX_ADMIN_ROLES, 'davet iptali');
 
-  const revoked = await revokeInvitation(deps.db, user.orgId, invitationId);
+  const revoked = await revokeInvitation(deps.db, user.orgId, invitationId, user.userId);
   if (!revoked) {
     return json(404, { error: 'Bekleyen böyle bir davet bulunamadı.' });
   }
@@ -307,7 +307,7 @@ export async function deleteMember(
   requireRole(user, MAILBOX_ADMIN_ROLES, 'üye çıkarma');
 
   try {
-    const removed = await removeMember(deps.db, user.orgId, userId);
+    const removed = await removeMember(deps.db, user.orgId, userId, user.userId);
     if (!removed) return json(404, { error: 'Büronuzda böyle bir üye bulunamadı.' });
 
     deps.log?.({ event: 'member_removed', orgId: user.orgId, removedUserId: userId });
@@ -335,7 +335,7 @@ export async function patchMemberRole(
   if (!parsed.success) return invalid(parsed.error);
 
   try {
-    const changed = await changeMemberRole(deps.db, user.orgId, userId, parsed.data.rol);
+    const changed = await changeMemberRole(deps.db, user.orgId, userId, parsed.data.rol, user.userId);
     if (!changed) return json(404, { error: 'Büronuzda böyle bir üye bulunamadı.' });
 
     deps.log?.({

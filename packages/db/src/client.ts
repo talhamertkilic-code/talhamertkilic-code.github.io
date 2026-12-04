@@ -58,9 +58,19 @@ export async function withTenant<T>(
   db: Database,
   orgId: string,
   fn: (tx: Database) => Promise<T>,
+  actorUserId?: string,
 ): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.current_org_id', ${orgId}, true)`);
+    // Who is asking, when it matters. Three tables - memberships, email_accounts
+    // and recipients - carry a trigger that refuses a write from mr_app unless
+    // the acting user is set and holds the right role (20260919130000). It is
+    // optional here because most work needs only the firm: a draft is a draft
+    // whoever opens it, and passing an actor everywhere would make the argument
+    // ambient and therefore unread.
+    if (actorUserId !== undefined) {
+      await tx.execute(sql`select set_config('app.current_user_id', ${actorUserId}, true)`);
+    }
     return fn(tx as unknown as Database);
   });
 }

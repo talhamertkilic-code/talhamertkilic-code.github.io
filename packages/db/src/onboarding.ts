@@ -269,6 +269,30 @@ export interface AccountClosure {
 }
 
 /**
+ * Accept the data processing agreement, on the firm's behalf.
+ *
+ * KVKK m.12/2: the firm is the controller for its clients and we are the
+ * processor, and no client may be recorded until the two have a written
+ * contract - `recipients_require_dpa` refuses the first insert otherwise. The
+ * function behind this existed from the start and nothing in the API called it,
+ * so a Büro firm had no way to switch on the one thing it pays for.
+ *
+ * `app.accept_dpa` decides who may: the owner, and only in their own name
+ * (20260919150000). Accepting twice keeps the first date, which is the one that
+ * matters as evidence.
+ */
+export async function acceptDpa(db: Database, orgId: string, userId: string): Promise<Date> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ accepted_at: string | Date | null }>(sql`
+      select app.accept_dpa(${orgId}::uuid, ${userId}::uuid) as accepted_at
+    `);
+    const at = rows[0]?.accepted_at;
+    if (!at) throw new Error('accept_dpa returned no date');
+    return at instanceof Date ? at : new Date(at);
+  }, userId);
+}
+
+/**
  * Close the account.
  *
  * Everything the decision needs is in `app.close_account`: who may do it, what
@@ -291,5 +315,5 @@ export async function closeAccount(
       outcome: row.outcome === 'closed' ? 'closed' : 'left',
       erasedRecipients: Number(row.erased_recipients ?? 0),
     };
-  });
+  }, userId);
 }

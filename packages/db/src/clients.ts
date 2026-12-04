@@ -215,7 +215,7 @@ export async function addClient(
     `);
 
     return toClientRow(row, false);
-  });
+  }, input.userId);
 }
 
 export interface ListClientsOptions {
@@ -355,7 +355,7 @@ export async function updateClient(
     `);
 
     return toClientRow(row, false);
-  });
+  }, input.userId);
 }
 
 /**
@@ -408,7 +408,7 @@ export async function removeClient(
     `);
 
     return { removed: true };
-  });
+  }, input.userId);
 }
 
 /** Trimmed and de-duplicated, so `['bank', 'bank ']` is stored as one value. */
