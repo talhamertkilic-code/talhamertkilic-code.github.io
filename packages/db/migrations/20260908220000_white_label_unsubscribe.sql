@@ -2,7 +2,7 @@
 --
 -- The email is from the client's lawyer. Everything in it reads that way -
 -- the sender, the signature, the firm's name - except the opt-out link, which
--- said `mevzudar.com` and so announced a third party the client never
+-- said `mevzuatradar.com` and so announced a third party the client never
 -- engaged. For a law firm that is not a small blemish: the value they are paying
 -- for is that the alert comes from them.
 --

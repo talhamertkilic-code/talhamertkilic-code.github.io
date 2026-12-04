@@ -194,12 +194,20 @@ denetim veritabanının kendisini. Bilinçli kararlar `ACCEPTED` listesinde
 gerekçesiyle durur; denetim yalnızca **yeni** bulguyu gösterir, ki her koşuda
 yirmi satır üreten bir denetim kimsenin okumadığı bir denetimdir.
 
-### Migration yazarken iki tuzak (ikisi de ölçüldü)
+### Migration yazarken üç tuzak (üçü de ölçüldü)
 
 - **`SET search_path = ''` olan bir fonksiyonda özel tipler şema ile nitelenir.**
   Boş search_path fonksiyonun *imzasını* da kapsar, dolayısıyla `RETURNS TABLE
   (tier crawl_tier)` "type crawl_tier does not exist" der — tip az önce
   oluşturulmuş olsa bile. `public.crawl_tier` yazın.
+- **Uygulanmış bir migration'a hiç dokunulmaz — yorum satırına bile.** Depo
+  genelinde yapılan bir yeniden adlandırma (`mevzuatradar` → `mevzudar`)
+  uygulanmış bir migration'ın yorumundaki alan adını değiştirdi; şema aynı
+  kaldı ama checksum tutmadı ve `db:migrate` haklı olarak çalışmayı reddetti.
+  Toplu değiştirme yaparken `packages/db/migrations/` hariç tutulur; kural
+  dışında kalan bir dosya varsa çözüm yeni migration'dır, eskisini düzeltmek
+  değil. (Not: checksum artık satır sonlarını normalleştiriyor — aksi hâlde
+  Windows'ta taze bir clone her migration'ı "değiştirilmiş" sanıyordu.)
 - **Bir dosyadaki `CREATE TYPE`, aynı dosyanın devamında kullanılamaz.** Her
   migration tek bir batch olarak ayrıştırılır; tip, sonraki ifade *ayrıştırılırken*
   henüz yoktur. Yeni tip kendi migration dosyasına konur.

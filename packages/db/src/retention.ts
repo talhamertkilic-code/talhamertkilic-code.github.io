@@ -82,6 +82,23 @@ const SWEEPS: Record<string, Sweep> = {
       )`),
   },
 
+  /**
+   * The record of which consolidated instrument changed on which day.
+   *
+   * No personal data - an instrument number, a public title, a public URL - and
+   * tiny: single digits a day. It is swept anyway, because "small" is not a
+   * retention rule and a table with no rule is a table nobody decided about.
+   */
+  legislation_updates: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from legislation_updates
+      where observed_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from legislation_updates where id in (
+        select id from legislation_updates where observed_at < now() - ${ageInterval(days)} limit ${cap}
+      )`),
+  },
+
   /** The lawyer looked and said no. Never sent, so nothing to prove. */
   discarded_drafts: {
     count: async (db, days) => scalar(db, sql`

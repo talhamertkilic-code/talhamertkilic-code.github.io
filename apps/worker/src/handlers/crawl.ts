@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Handler } from '../consumer.js';
-import { runResmiGazete, type PipelineDeps } from '../pipeline.js';
+import { runMevzuat, runResmiGazete, type PipelineDeps } from '../pipeline.js';
 
 /**
  * One pass over one source.
@@ -31,9 +31,51 @@ export interface CrawlDeps {
   today?: () => string;
 }
 
-/** Adapters that exist. A source not named here cannot be fetched yet. */
-const ADAPTERS: Record<string, 'resmi-gazete'> = {
-  'resmi-gazete': 'resmi-gazete',
+/**
+ * One pass over one source, by source key.
+ *
+ * Adding the 24th institution is a row in `sources` and an entry here. A source
+ * not named in this table cannot be fetched: the catalogue keeps those `paused`,
+ * and un-pausing one is the last line of the commit that adds its adapter.
+ *
+ * The passes do not have a common return type and are not made to have one. The
+ * Gazette's produces documents, classifications and summaries; the Mevzuat Bilgi
+ * Sistemi's produces a list of instrument names and no text at all. Forcing them
+ * into one shape would mean inventing empty fields for whichever source lacks
+ * them, so what each returns is logged by the adapter's own summariser below.
+ */
+interface Adapter {
+  run: (deps: PipelineDeps, date: string, tier: 'in_window' | 'off_window') => Promise<unknown>;
+  /** What to put in the log line, in that source's own terms. */
+  describe: (result: never) => Record<string, unknown>;
+}
+
+const ADAPTERS: Record<string, Adapter> = {
+  'resmi-gazete': {
+    run: (deps, date, tier) =>
+      runResmiGazete(deps, date, {
+        // The probe is a question, not a crawl: it asks whether anything was
+        // published outside the window we believe in. One item is enough to
+        // answer it, and the window learner does the rest on its own schedule.
+        maxItems: tier === 'off_window' ? 1 : 5,
+      }),
+    describe: (r: { itemsInIndex: number; processed: unknown[]; totalCostUsd: number }) => ({
+      itemsInIndex: r.itemsInIndex,
+      processed: r.processed.length,
+      costUsd: Number(r.totalCostUsd.toFixed(4)),
+    }),
+  },
+
+  // No `maxItems`: the whole list is one page and reading it costs one request,
+  // so there is nothing for a probe to economise on. A probe and a full pass are
+  // the same work here.
+  'mevzuat-bilgi-sistemi': {
+    run: (deps, date) => runMevzuat(deps, date),
+    describe: (r: { listed: number; recorded: number }) => ({
+      listed: r.listed,
+      recorded: r.recorded,
+    }),
+  },
 };
 
 export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler {
@@ -56,7 +98,8 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
       return { ok: true };
     }
 
-    if (!ADAPTERS[source.key]) {
+    const adapter = ADAPTERS[source.key];
+    if (!adapter) {
       // Should be unreachable: a source with no adapter is `paused` in the
       // catalogue and the scheduler never returns it. If it happens, the
       // catalogue and the code have drifted, and retrying will not fix that.
@@ -74,13 +117,10 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
     const date = (deps.today ?? istanbulToday)();
 
     try {
-      const result = await runResmiGazete(
+      const result = await adapter.run(
         { ...deps.pipeline, persistForOrgId: deps.persistForOrgId },
         date,
-        // The probe is a question, not a crawl: it asks whether anything was
-        // published outside the window we believe in. One item is enough to
-        // answer it, and the window learner does the rest on its own schedule.
-        { maxItems: tier === 'off_window' ? 1 : 5 },
+        tier,
       );
 
       deps.log({
@@ -88,9 +128,7 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
         source: source.key,
         tier,
         date,
-        itemsInIndex: result.itemsInIndex,
-        processed: result.processed.length,
-        costUsd: Number(result.totalCostUsd.toFixed(4)),
+        ...adapter.describe(result as never),
       });
       return { ok: true };
     } catch (error) {

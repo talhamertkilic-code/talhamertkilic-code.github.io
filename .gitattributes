@@ -4,3 +4,9 @@
 *.md  text eol=lf
 *.ts  text eol=lf
 *.json text eol=lf
+
+# Recorded fixtures are evidence: they must be the bytes the institution sent.
+# Line-ending normalisation would rewrite them on checkout, so a parser would be
+# tested against something no server ever served - and a "the fixture changed by
+# itself" diff would appear on every Windows clone.
+packages/sources/fixtures/** -text

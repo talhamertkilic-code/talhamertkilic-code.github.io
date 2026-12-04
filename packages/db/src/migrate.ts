@@ -20,6 +20,26 @@ interface Migration {
   name: string;
   sql: string;
   checksum: string;
+  /**
+   * The checksum this file would have had before line endings were normalised.
+   * Kept only to recognise a row written under the old scheme and upgrade it.
+   */
+  legacyChecksum: string;
+}
+
+/**
+ * Hash what the migration *says*, not how this working copy happens to store it.
+ *
+ * git checks these files out with the platform's line endings, so one committed
+ * migration is CRLF on Windows and LF elsewhere. Hashing the raw bytes made that
+ * difference look like an edit, and the runner - correctly, for what it believed
+ * - refused to start: "Migration ... was modified after it was applied." Nothing
+ * had been modified. A fresh clone on Windows would have failed on its first
+ * migration every time, and the message would have sent whoever hit it looking
+ * for a schema divergence that was not there.
+ */
+function checksumOf(sql: string): string {
+  return createHash('sha256').update(sql.replace(/\r\n/g, '\n')).digest('hex');
 }
 
 function loadMigrations(): Migration[] {
@@ -28,7 +48,12 @@ function loadMigrations(): Migration[] {
     .sort()
     .map((name) => {
       const sql = readFileSync(join(migrationsDir, name), 'utf8');
-      return { name, sql, checksum: createHash('sha256').update(sql).digest('hex') };
+      return {
+        name,
+        sql,
+        checksum: checksumOf(sql),
+        legacyChecksum: createHash('sha256').update(sql).digest('hex'),
+      };
     });
 }
 
@@ -59,6 +84,16 @@ export async function runMigrations(databaseUrl: string): Promise<void> {
         // in the database and the schema in the repo have diverged. Refuse rather
         // than guess: the fix is a new migration, never an edit to an old one.
         if (previous !== migration.checksum) {
+          // Written under the old, line-ending-sensitive scheme. The file has
+          // not changed; only the way it is hashed has. Upgrade the row in place
+          // so the next run compares like with like.
+          if (previous === migration.legacyChecksum) {
+            await sql`
+              UPDATE _migrations SET checksum = ${migration.checksum} WHERE name = ${migration.name}
+            `;
+            continue;
+          }
+
           throw new Error(
             `Migration ${migration.name} was modified after it was applied.\n` +
               'Applied migrations are immutable. Add a new migration instead.',

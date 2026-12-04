@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { createDraftAndQueueTargeting, type Database } from '@mr/db';
+import { createDraftAndQueueTargeting, recordLegislationUpdates, type Database } from '@mr/db';
 import { contentHash } from '@mr/core';
 import {
   bumpUseCount,
@@ -15,7 +15,9 @@ import {
   extractPdf,
   looksExtracted,
   looksLikeFihrist,
+  looksLikeGuncellenenler,
   parseFihrist,
+  parseGuncellenenler,
   relevantItems,
   type FihristItem,
 } from '@mr/sources';
@@ -41,6 +43,7 @@ import {
  */
 
 const RG_BASE = 'https://www.resmigazete.gov.tr';
+const MEVZUAT_HOME = 'https://www.mevzuat.gov.tr/';
 
 /**
  * Bumped whenever the summarisation prompt changes in a way that would produce
@@ -547,6 +550,79 @@ export async function runResmiGazete(
     processed,
     totalCostUsd: totalCost,
   };
+}
+
+export interface MevzuatResult {
+  date: string;
+  /** How many instruments the institution listed as updated today. */
+  listed: number;
+  /** How many of those we had not already recorded for today. */
+  recorded: number;
+}
+
+/**
+ * One pass over the Mevzuat Bilgi Sistemi.
+ *
+ * Much smaller than the Gazette pass, and deliberately so: this source produces
+ * no documents, no classifications and no summaries. It answers one question the
+ * Gazette cannot - which consolidated instrument now reads differently - and the
+ * answer is a list of names and links with no body behind it. Nothing here calls
+ * a model, so a pass costs one request and nothing else.
+ *
+ * The whole list is read every time rather than diffed against the last pass.
+ * The institution rewrites the table as the day goes on, and an instrument added
+ * at 16:00 is not visible at 10:00; taking the list whole and letting the unique
+ * index absorb the repeats means a late addition is caught without keeping any
+ * state between passes.
+ */
+export async function runMevzuat(deps: PipelineDeps, date: string): Promise<MevzuatResult> {
+  const source = await deps.db.execute<{ id: string }>(
+    sql`select id from sources where key = 'mevzuat-bilgi-sistemi'`,
+  );
+  const sourceId = source[0]?.id ?? null;
+
+  const run = await deps.db.execute<{ id: string }>(sql`
+    insert into crawl_runs (source_id, within_window) values (${sourceId}::uuid, true) returning id
+  `);
+  const crawlRunId = run[0]?.id ?? null;
+
+  // Parsing is the fetch's success test. mevzuat.gov.tr sits behind a WAF and a
+  // challenge page returns 200 with no table in it; counting that as success
+  // would keep us requesting a host that is refusing us.
+  const result = await politeFetch(deps, MEVZUAT_HOME, sourceId, crawlRunId, (body) => {
+    const html = new TextDecoder('utf-8').decode(body);
+    // An empty table is a quiet day, not a failure - so the gate asks whether the
+    // tab is there, not whether it has rows in it.
+    return looksLikeGuncellenenler(html) ? parseGuncellenenler(html) : null;
+  });
+
+  if (!result.ok) {
+    const notes: Record<PoliteFailure, string> = {
+      politeness: 'Sayfa çekilemedi: nezaket katmanı izin vermedi (bütçe, pencere veya devre kesici).',
+      fetch: 'Sayfa çekilemedi: istek başarısız.',
+      empty_parse: 'Sayfa geldi ama güncellenenler tablosu yok — engelleme sayfası olabilir.',
+    };
+    await deps.db.execute(sql`
+      update crawl_runs set finished_at = now(), outcome = 'exhausted',
+        notes_tr = ${notes[result.reason]} where id = ${crawlRunId}::uuid
+    `);
+    throw new Error(`mevzuat home page could not be fetched: ${result.reason}`);
+  }
+
+  const updates = result.value;
+  const recorded =
+    sourceId === null
+      ? { seen: updates.length, inserted: 0 }
+      : await recordLegislationUpdates(deps.db, sourceId, date, updates);
+
+  await deps.db.execute(sql`
+    update crawl_runs
+      set finished_at = now(), outcome = 'success', plan_used = 'a',
+          documents_found = ${updates.length}, documents_new = ${recorded.inserted}
+    where id = ${crawlRunId}::uuid
+  `);
+
+  return { date, listed: updates.length, recorded: recorded.inserted };
 }
 
 function sleep(ms: number): Promise<void> {
