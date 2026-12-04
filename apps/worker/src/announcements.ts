@@ -793,6 +793,9 @@ export async function runAnnouncementSource(
     update crawl_runs
        set finished_at = now(), outcome = 'success', plan_used = 'a',
            documents_found = ${result.listed}, documents_new = ${result.documentsStored},
+           -- Computed on every pass since this file existed and thrown away
+           -- until 20260918150000, which is why $20 could accumulate unseen.
+           cost_usd = ${result.totalCostUsd},
            notes_tr = ${
              `${spec.indexes.length} liste, ${result.indexesUnchanged} değişmemiş, ` +
              `${result.listed} kalem, ${result.alreadyKnown} zaten kayıtlı, ` +

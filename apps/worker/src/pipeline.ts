@@ -1636,6 +1636,9 @@ export async function runResmiGazete(
     update crawl_runs
       set finished_at = now(), outcome = 'success', plan_used = ${planUsed}::fallback_plan,
           documents_found = ${itemsListed}, documents_new = ${documentsStored},
+          -- Kept rather than only logged (20260918150000): a number nobody
+          -- stores is a number nobody notices until the invoice.
+          cost_usd = ${totalCost},
           notes_tr = ${
             `${read.length} fihrist okundu, ${candidates.length} yeni kalem, ` +
             `${itemsAlreadyRead} zaten kayıtlı` +

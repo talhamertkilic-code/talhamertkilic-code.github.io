@@ -191,10 +191,17 @@ function Totals({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) 
       note: t.failures24h > 0 ? `${t.failures24h} hatalı` : 'hatasız',
     },
     { label: '24 saatte belge', value: String(t.documents24h), note: `${t.summaries24h} özet` },
+    // Ours, not the firm's. The page is behind the operator token for exactly
+    // this reason, and the panel never imports this module.
+    {
+      label: 'Yapay zekâ (24 sa)',
+      value: `$${t.costUsd24h.toFixed(2)}`,
+      note: `30 günde $${t.costUsd30d.toFixed(2)}`,
+    },
   ];
 
   return (
-    <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {cells.map((cell) => (
         <div key={cell.label} className="rounded-card border border-white/10 bg-ink-850/60 p-4">
           <p className="eyebrow text-text-on-ink-muted">{cell.label}</p>

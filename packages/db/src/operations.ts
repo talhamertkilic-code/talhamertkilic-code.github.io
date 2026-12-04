@@ -67,6 +67,18 @@ export interface OperationsSnapshot {
     summaries24h: number;
     lastAttemptAt: Date | null;
     lastDocumentAt: Date | null;
+    /**
+     * What the summariser spent, in dollars.
+     *
+     * Operator-only, and that is a rule rather than a habit: `operationsSnapshot`
+     * is reached through one shared operator token and never through a firm's
+     * session, and no tenant-facing query in this package selects `cost_usd`.
+     * `operations-privacy.test.ts` holds that line - what we pay to run this is
+     * nobody's business but ours, and a number that leaks onto a customer's
+     * screen cannot be unshown.
+     */
+    costUsd24h: number;
+    costUsd30d: number;
   };
 }
 
@@ -137,7 +149,11 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       (select count(*)::int from documents where created_at > now() - interval '24 hours') as documents_24h,
       (select count(*)::int from summaries where created_at > now() - interval '24 hours') as summaries_24h,
       (select max(attempted_at) from fetch_attempts) as last_attempt_at,
-      (select max(created_at) from documents) as last_document_at
+      (select max(created_at) from documents) as last_document_at,
+      (select coalesce(sum(cost_usd), 0) from crawl_runs
+        where started_at > now() - interval '24 hours') as cost_24h,
+      (select coalesce(sum(cost_usd), 0) from crawl_runs
+        where started_at > now() - interval '30 days') as cost_30d
   `);
 
   const t = totals[0] ?? {};
@@ -184,6 +200,8 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       summaries24h: Number(t['summaries_24h'] ?? 0),
       lastAttemptAt: asDate(t['last_attempt_at']),
       lastDocumentAt: asDate(t['last_document_at']),
+      costUsd24h: Number(t['cost_24h'] ?? 0),
+      costUsd30d: Number(t['cost_30d'] ?? 0),
     },
   };
 }

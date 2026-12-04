@@ -73,7 +73,18 @@ const envSchema = z.object({
   QUEUE_VISIBILITY_TIMEOUT_S: z.coerce.number().int().min(30).default(120),
 
   ANTHROPIC_API_KEY: z.string().min(1),
-  ANTHROPIC_MODEL_SUMMARY: z.string().default('claude-opus-5'),
+  /**
+   * Summarising is O(documents) and runs while nobody is watching.
+   *
+   * Opus was the default, and that is the wrong default for a job that fires
+   * unattended thousands of times a month: one pass over a single SPK bulletin
+   * cost $0.87 on 2026-09-18, and an evening of catching up on a backlog cost
+   * $20. The summaries are short and structured, and every quotation in one is
+   * checked against the source text by the citation verifier whichever model
+   * wrote it - so the expensive model is worth being an explicit choice rather
+   * than what you get by forgetting to make one.
+   */
+  ANTHROPIC_MODEL_SUMMARY: z.string().default('claude-sonnet-5'),
   // Classification runs on OpenAI (GPT-5.6 Luna): built for high-volume
   // classification, about a fifth the price of the nearest Claude tier, and it
   // keeps this step alive if Anthropic has an outage. Only public legislation

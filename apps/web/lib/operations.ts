@@ -43,6 +43,16 @@ export interface OperationsSnapshot {
     summaries24h: number;
     lastAttemptAt: string | null;
     lastDocumentAt: string | null;
+    /**
+     * What the summariser spent. Operator-only.
+     *
+     * This module is read by /operasyon, which is behind the operator token -
+     * never by the panel a firm signs into. `operations-privacy.test.ts` in
+     * packages/db holds that line, because a margin shown to a customer cannot
+     * be unshown.
+     */
+    costUsd24h: number;
+    costUsd30d: number;
   };
 }
 
