@@ -667,6 +667,54 @@ ekranları uçlarıyla yerinde.
 
 ---
 
+## 6M. Baştan sona güvenlik taraması (2026-09-20)
+
+Fazlardan bağımsız, bütün sisteme tek seferde bakıldı: dışa açık uçlar, kimlik
+doğrulama, günlükler, model sınırı, paket yetkisi.
+
+**Bulunup düzeltilen dört açık:**
+1. **Takvim abonelik kodu günlüğe olduğu gibi yazılıyordu.** `/abonelik/<kod>`
+   yazılırken maskelenmişti, `/takvim/ics/<kod>` maskelenmemişti — oysa ikincisi
+   daha kötüsü: süresi yok, oturum istemiyor ve büronun bütün uyum takvimini
+   açıyor. Bir hız sınırı reddi bile kodu günlüğe düşürmeye yetiyordu.
+2. **Hata veren sorgu, parametrelerini günlüğe yazıyordu.** `String(error)`
+   drizzle'da ifadenin *ve parametrelerinin* kendisidir: mükerrer müvekkil
+   kaydı bir adresi, başarısız bir abonelik çıkışı kodu günlüğe yazıyordu. Daha
+   kötüsü, kuyruk tüketicisinde bu metin ölü mektup alarmına giriyor ve alarm
+   **Telegram'a** çıkıyor. Artık hata "ne oldu" olarak yazılıyor (veritabanı
+   kodu ve reddeden kısıt, ya da hatanın adı ve ilk satırı), adresler ve uzun
+   anlamsız diziler ikinci kilit olarak ayrıca siliniyor (`loggableError`).
+3. **Özet isteminde büronun kendi cümleleri için iki hazır alan vardı**
+   (üslup profili ve son düzenlemeler). Bugün hiçbir yer doldurmuyordu — zaten
+   bu yüzden ihlal olmamış. Hukukçunun düzenlemesi bizim okumadığımız, tek bir
+   müvekkil için yazılmış ve onu adıyla anabilecek bir metindir (kırmızı çizgi
+   #1); üstelik özet **küresel** önbelleklenir (anahtarda büro yoktur), yani bir
+   büronun cümlesi bir sonraki büroya servis edilirdi. Alanlar kaldırıldı.
+4. **`SENSITIVE_KEYS` listesi yazılmış ama hiçbir günlükçüye bağlanmamıştı**;
+   `email` ya da `token` adlı bir alan olduğu gibi basılıyordu. İki uygulamada
+   da pino'ya bağlandı.
+
+**Temiz çıkanlar (tekrar bakmaya gerek yok):**
+- E-posta başlığına satır sonu enjeksiyonu kapalı (`sanitiseHeaderValue`).
+- Tarayıcıya kullanıcıdan URL geçmiyor; özel kaynak talebi e-postayla geliyor.
+- Herkese açık her uç hız sınırlı; hem API hem site her yanıtta CSP, HSTS,
+  nosniff, frame-deny ve referrer başlığı veriyor; yavaş bağlantı ve eşzamanlı
+  soket tavanı var.
+- JWT: algoritma sabitli (asimetrik yolda HS256 kabul edilmiyor), audience,
+  issuer ve 5 sn saat toleransı.
+- Supabase'in kendi güvenlik danışmanı: uyarı yok. On INFO kaydı, politikası
+  olmayan ama RLS açık işçi tabloları — yani herkese kapalı, bilinçli.
+- KVKK dışa aktarımında kiracı kontrolü sorguda da var; operasyon jetonu
+  zaman-sabit karşılaştırılıyor; operasyon panosunda büro ve müvekkil verisi yok.
+- Sitede izleyici/üçüncü taraf betik yok, web uygulamasında servis anahtarı yok,
+  `.env` git'te değil, depoda sır izi yok.
+- Modele giden her çağrıda yalnızca kamuya açık belge metni var; çeviri makine
+  özetinden yapılıyor, onaylı taslaktan değil.
+- Paket değiştirme deneme süresini uzatmıyor, satılmayan paketi vermiyor,
+  aboneliği API rolü yazamıyor.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve
