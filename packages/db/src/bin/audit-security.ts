@@ -108,6 +108,25 @@ async function run(databaseUrl: string): Promise<number> {
       record('tenant-table-without-policy', row.relname);
     }
 
+    // Two functions with one name.
+    //
+    // Never deliberate here, and the way it happens is a migration that copies
+    // an old body to change one line: the copy carries the old signature, so
+    // Postgres creates a second function instead of replacing the first, and
+    // nothing calls the new one. The migration reads as though the rule
+    // changed. It did not. Measured on 2026-09-18 with release_domain_lease -
+    // a circuit breaker learned to reopen, in a function the worker never
+    // calls, and the freeze stayed exactly where it was.
+    for (const row of await sql<{ proname: string; n: number }[]>`
+      select p.proname, count(*)::int as n
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'app'
+      group by p.proname having count(*) > 1
+      order by 1
+    `) {
+      record('function-overloaded', `${row.proname} (${row.n} imza)`);
+    }
+
     // An unpinned search_path lets anyone who can create a schema shadow a table
     // name and have a SECURITY DEFINER function read theirs instead.
     for (const row of await sql<{ proname: string }[]>`

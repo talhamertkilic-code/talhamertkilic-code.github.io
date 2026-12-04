@@ -106,9 +106,13 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
         as last_document_at,
       (select count(*)::int from fetch_attempts f
         where f.source_id = s.id and f.attempted_at > now() - interval '24 hours') as attempts_24h,
+      -- One answer to "was that a failure", shared with the morning report.
+      -- A 404 on /robots.txt is not one: it means the site has no robots file,
+      -- which is normal and already recorded as absent. Counting those had six
+      -- healthy sources reported as broken (20260918155000).
       (select count(*)::int from fetch_attempts f
         where f.source_id = s.id and f.attempted_at > now() - interval '24 hours'
-          and (f.http_status >= 400 or (f.failure_kind is not null and f.failure_kind <> 'empty_parse')))
+          and app.attempt_is_failure(f.url, f.http_status, f.failure_kind::text))
         as failures_24h,
       (select count(*)::int from documents d
         where d.source_id = s.id and d.created_at > now() - interval '7 days') as documents_7d,
@@ -145,7 +149,7 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       (select count(*)::int from fetch_attempts where attempted_at > now() - interval '24 hours') as attempts_24h,
       (select count(*)::int from fetch_attempts
         where attempted_at > now() - interval '24 hours'
-          and (http_status >= 400 or (failure_kind is not null and failure_kind <> 'empty_parse'))) as failures_24h,
+          and app.attempt_is_failure(url, http_status, failure_kind::text)) as failures_24h,
       (select count(*)::int from documents where created_at > now() - interval '24 hours') as documents_24h,
       (select count(*)::int from summaries where created_at > now() - interval '24 hours') as summaries_24h,
       (select max(attempted_at) from fetch_attempts) as last_attempt_at,

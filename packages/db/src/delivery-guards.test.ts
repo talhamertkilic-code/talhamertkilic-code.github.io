@@ -41,9 +41,17 @@ function liveDefinitionOf(qualifiedName: string): string {
   // definition gets replaced - the second is the only way when the signature
   // changes. Matching only the first made every re-created function invisible
   // to these tests, which is the opposite of the point.
+  // Any dollar-quote tag, not just `$$`. A body captured from
+  // `pg_get_functiondef` comes back quoted as `$function$`, and a matcher that
+  // only knew `$$` skipped it - then took the *previous* definition as the live
+  // one, which is the exact trap the comment above warns about. On 2026-09-19 it
+  // certified a function that had been dropped in the same migration.
   const all = [
     ...migration.matchAll(
-      new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${escaped}\\([\\s\\S]*?\\$\\$;`, 'g'),
+      new RegExp(
+        `CREATE (?:OR REPLACE )?FUNCTION ${escaped}\\([\\s\\S]*?AS \\$(\\w*)\\$[\\s\\S]*?\\$\\1\\$`,
+        'g',
+      ),
     ),
   ];
   const last = all.at(-1)?.[0];

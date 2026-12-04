@@ -139,3 +139,97 @@ describe.skipIf(!url)('the circuit breaker', () => {
     });
   });
 });
+
+/**
+ * A frozen door that can still be knocked on (20260918170000).
+ *
+ * kik.gov.tr answered 404 five times in an hour on 2026-09-18 and recovered by
+ * the same evening. The breaker had frozen it for twenty-four hours, and the
+ * rule that closes a breaker is "the first successful request" - which a frozen
+ * domain cannot make. The freeze fed itself: an hour of the institution's
+ * trouble would have cost us a working day of publications.
+ */
+describe.skipIf(!url)('the circuit breaker, half open', () => {
+  async function lease(tx: Database, domain: string): Promise<boolean> {
+    const rows = await tx.execute<{ ok: boolean }>(sql`
+      select app.acquire_domain_lease(${domain}, 'test', interval '0 seconds', 1000) as ok
+    `);
+    return rows[0]?.ok === true;
+  }
+
+  async function state(tx: Database, domain: string) {
+    const rows = await tx.execute<Record<string, unknown>>(sql`
+      select circuit_open_until, circuit_probe_at, circuit_probes
+        from domain_leases where domain = ${domain}
+    `);
+    return rows[0] ?? {};
+  }
+
+  it('refuses while the rest lasts, then allows exactly one request', async () => {
+    await inRolledBackTx(async (tx) => {
+      const domain = `yarim-${randomUUID().slice(0, 8)}.example.test`;
+      await tx.execute(sql`insert into domain_leases (domain) values (${domain})`);
+      for (let i = 0; i < 5; i += 1) await release(tx, domain, false);
+
+      // Frozen, and the first refusal is what schedules the knock.
+      expect(await lease(tx, domain)).toBe(false);
+      const scheduled = await state(tx, domain);
+      expect(scheduled['circuit_probe_at']).not.toBeNull();
+
+      // Still resting.
+      expect(await lease(tx, domain)).toBe(false);
+
+      // The rest is over.
+      await tx.execute(sql`
+        update domain_leases set circuit_probe_at = now() - interval '1 minute'
+         where domain = ${domain}
+      `);
+      expect(await lease(tx, domain)).toBe(true);
+
+      // And exactly one: taking the probe books the next one further out, so a
+      // second worker arriving a second later finds nothing to take.
+      expect(await lease(tx, domain)).toBe(false);
+      const after = await state(tx, domain);
+      expect(Number(after['circuit_probes'])).toBe(1);
+    });
+  });
+
+  it('opens the door for good when the probe is answered', async () => {
+    await inRolledBackTx(async (tx) => {
+      const domain = `yarim-${randomUUID().slice(0, 8)}.example.test`;
+      await tx.execute(sql`insert into domain_leases (domain) values (${domain})`);
+      for (let i = 0; i < 5; i += 1) await release(tx, domain, false);
+      await lease(tx, domain);
+      await tx.execute(sql`
+        update domain_leases set circuit_probe_at = now() - interval '1 minute'
+         where domain = ${domain}
+      `);
+      expect(await lease(tx, domain)).toBe(true);
+
+      // The institution answers. That is the whole reason the probe went out.
+      await release(tx, domain, true);
+      const open = await state(tx, domain);
+      expect(open['circuit_open_until']).toBeNull();
+      expect(open['circuit_probe_at']).toBeNull();
+      expect(Number(open['circuit_probes'])).toBe(0);
+      expect(await lease(tx, domain)).toBe(true);
+    });
+  });
+
+  it('waits longer each time a probe is refused', async () => {
+    await inRolledBackTx(async (tx) => {
+      const rows = await tx.execute<Record<string, unknown>>(sql`
+        select app.circuit_probe_delay(0) as first,
+               app.circuit_probe_delay(1) as second,
+               app.circuit_probe_delay(4) as fifth,
+               app.circuit_probe_delay(20) as later
+      `);
+      const r = rows[0] ?? {};
+      // 30 min, 1 h, then a ceiling: a dead endpoint is asked eight times a day
+      // rather than once every four minutes, and never more often than that.
+      expect(String(r['first'])).toContain('30');
+      expect(String(r['second'])).toContain('01:00');
+      expect(String(r['fifth'])).toBe(String(r['later']));
+    });
+  });
+});
