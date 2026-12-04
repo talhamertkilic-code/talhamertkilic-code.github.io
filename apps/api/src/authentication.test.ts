@@ -1,0 +1,192 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { AuthError, type AuthProvider } from '@mr/core';
+import type { Database } from '@mr/db';
+import { deleteClient, getClients, patchClient, postClient } from './client-routes.js';
+import {
+  getDraft,
+  getDraftInbox,
+  patchDraft,
+  postApproveDraft,
+  postDiscardDraft,
+  postDraftRecipient,
+} from './draft-routes.js';
+import {
+  deleteInvitation,
+  deleteMember,
+  getMembers,
+  getPartnerInquiries,
+  patchMemberRole,
+  postInvite,
+  postPartnerInquiry,
+} from './member-routes.js';
+import { getDomainSettings, putDomainSettings, verifyDomain } from './domain-routes.js';
+import { getNotificationSettings, patchNotificationSettings } from './notification-routes.js';
+import { getLegislationUpdates } from './legislation-routes.js';
+import { exportSubject, eraseSubject } from './dsr-routes.js';
+import { getMe } from './onboarding-routes.js';
+import { disconnectMailbox, startGoogleFlow } from './oauth-routes.js';
+
+/**
+ * Every product endpoint, called with no credentials.
+ *
+ * The router guards these by path prefix, and each handler authenticates itself
+ * first - which works exactly until somebody adds a handler and forgets, or
+ * registers a path outside the prefix list. Neither mistake fails a build, and
+ * neither is visible in a diff unless the reviewer already knows the rule.
+ *
+ * Asserting it as behaviour rather than as a grep matters here: a handler that
+ * calls `authenticate` and carries on with the result unchecked would satisfy any
+ * text search and still serve one firm's data to an anonymous caller.
+ *
+ * The database stub is the second half of the test. It throws on contact, so a
+ * handler that reads anything before establishing who is asking fails with that
+ * message rather than passing quietly - authenticating after the query is not
+ * authenticating.
+ */
+
+const db = new Proxy(
+  {},
+  {
+    get() {
+      throw new Error('the database was reached before the caller was authenticated');
+    },
+  },
+) as Database;
+
+/** Never consulted: a missing Authorization header is refused before this. */
+const auth: AuthProvider = {
+  name: 'never-reached',
+  verify: () => {
+    throw new Error('the auth provider was asked to verify a token that does not exist');
+  },
+};
+
+const deps = {
+  db,
+  auth,
+  clientId: 'x',
+  clientSecret: 'x',
+  redirectUri: 'https://example.test/cb',
+  appUrl: 'https://example.test',
+  encryptionKey: Buffer.alloc(32),
+  config: {} as never,
+  publicBaseUrl: 'https://example.test',
+} as never;
+
+const ID = '7f3a1c22-0000-4000-8000-000000000001';
+const NOTHING = undefined;
+
+/**
+ * Each entry calls one handler with no Authorization header. Extra arguments are
+ * whatever shape the handler wants; none of them should ever be looked at.
+ */
+const endpoints: Record<string, () => Promise<unknown>> = {
+  'GET /muvekkiller': () => getClients(deps, NOTHING, new URLSearchParams()),
+  'POST /muvekkiller': () => postClient(deps, NOTHING, {}),
+  'PATCH /muvekkiller/:id': () => patchClient(deps, NOTHING, ID, {}),
+  'DELETE /muvekkiller/:id': () => deleteClient(deps, NOTHING, ID),
+
+  'GET /taslaklar': () => getDraftInbox(deps, NOTHING, new URLSearchParams()),
+  'GET /taslaklar/:id': () => getDraft(deps, NOTHING, ID),
+  'PATCH /taslaklar/:id': () => patchDraft(deps, NOTHING, ID, {}),
+  'POST /taslaklar/:id/onayla': () => postApproveDraft(deps, NOTHING, ID, {}),
+  'POST /taslaklar/:id/reddet': () => postDiscardDraft(deps, NOTHING, ID, {}),
+  'POST /taslaklar/:id/alicilar': () => postDraftRecipient(deps, NOTHING, ID, {}),
+
+  'GET /uyeler': () => getMembers(deps, NOTHING),
+  'POST /uyeler/davet': () => postInvite(deps, NOTHING, {}),
+  'DELETE /uyeler/davet/:id': () => deleteInvitation(deps, NOTHING, ID),
+  'DELETE /uyeler/:id': () => deleteMember(deps, NOTHING, ID),
+  'PATCH /uyeler/:id': () => patchMemberRole(deps, NOTHING, ID, {}),
+  'POST /uyeler/partner-talep': () => postPartnerInquiry(deps, NOTHING, {}),
+  'GET /uyeler/partner-talep': () => getPartnerInquiries(deps, NOTHING),
+
+  'GET /ayarlar/alan-adi': () => getDomainSettings(deps, NOTHING),
+  'PUT /ayarlar/alan-adi': () => putDomainSettings(deps, NOTHING, {}),
+  'POST /ayarlar/alan-adi/dogrula': () => verifyDomain(deps, NOTHING),
+
+  'GET /ayarlar/bildirimler': () => getNotificationSettings(deps, NOTHING),
+  'PATCH /ayarlar/bildirimler': () => patchNotificationSettings(deps, NOTHING, {}),
+
+  'GET /mevzuat/guncellenenler': () => getLegislationUpdates(deps, NOTHING, new URLSearchParams()),
+
+  'GET /ben': () => getMe(deps, NOTHING),
+
+  'GET /kvkk/ilgili-kisi/:id': () => exportSubject(deps, NOTHING, ID),
+  'DELETE /kvkk/ilgili-kisi/:id/sil': () => eraseSubject(deps, NOTHING, ID, {}),
+
+  'POST /oauth/google/start': () => startGoogleFlow(deps, NOTHING),
+  'POST /oauth/google/disconnect': () => disconnectMailbox(deps, NOTHING),
+};
+
+describe('every product endpoint refuses an anonymous caller', () => {
+  for (const [name, call] of Object.entries(endpoints)) {
+    it(`${name} refuses`, async () => {
+      await expect(call()).rejects.toBeInstanceOf(AuthError);
+    });
+  }
+
+  /**
+   * The list has to keep pace with the routes, or it certifies a shrinking
+   * fraction of them. This is the reminder, not a proof: a handler added to a
+   * route module and never listed here is caught by review, and adding it costs
+   * one line.
+   */
+  it('covers every product endpoint the router exposes', () => {
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(28);
+  });
+});
+
+/**
+ * The routing table itself.
+ *
+ * The test above proves each handler refuses an anonymous caller. It cannot see
+ * the mistake one level up: a path registered outside the prefix block that
+ * guards `/taslaklar`, `/muvekkiller`, `/mevzuat/`, `/uyeler` and `/ayarlar/`.
+ * Such a route reaches its handler without passing the rate limiter or the
+ * "authentication is configured" check, and nothing about it looks wrong.
+ *
+ * So the top-level segments are pinned. Adding a route under an existing one
+ * changes nothing here; opening a new front door fails this test and has to be
+ * argued for.
+ */
+const routerSource = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'main.ts'), 'utf8');
+
+/** Every path this file routes on, reduced to its first segment. */
+function routedSegments(source: string): string[] {
+  const found = new Set<string>();
+
+  for (const m of source.matchAll(/url\.pathname(?:\s*===\s*|\.startsWith\()'\/([a-z-]+)/g)) {
+    if (m[1]) found.add(m[1]);
+  }
+  // The parameterised routes are matched by regular expression instead, so this
+  // looks for the `^\/segment` that every one of them starts with.
+  for (const m of source.matchAll(/\^\\\/([a-z-]+)/g)) {
+    if (m[1]) found.add(m[1]);
+  }
+
+  return [...found].sort();
+}
+
+/** Reachable without a bearer token, each for a stated reason. */
+const PUBLIC: Record<string, string> = {
+  abonelik: 'one-click unsubscribe from an email; the token in the link is the credential',
+  baslangic: 'sign-up, which runs before there is a membership to check',
+  davet: 'accepting an invitation, same',
+  kvkk: 'the data-subject request form is for people who are not users',
+  oauth: "Google's callback arrives without our bearer token",
+  saglik: 'watched externally, and says nothing but ok',
+};
+
+/** Behind the prefix block, and proven above to refuse an anonymous caller. */
+const AUTHENTICATED = ['ayarlar', 'ben', 'mevzuat', 'muvekkiller', 'taslaklar', 'uyeler'];
+
+describe('the routing table', () => {
+  it('opens no front door that was not argued for', () => {
+    const accounted = [...Object.keys(PUBLIC), ...AUTHENTICATED].sort();
+    expect(routedSegments(routerSource)).toEqual(accounted);
+  });
+});
