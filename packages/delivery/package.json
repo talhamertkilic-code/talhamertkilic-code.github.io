@@ -12,9 +12,9 @@
     "build": "tsc --build"
   },
   "dependencies": {
-    "nodemailer": "10.0.1"
+    "nodemailer": "10.6.2"
   },
   "devDependencies": {
-    "@types/nodemailer": "8.0.1"
+    "@types/nodemailer": "8.0.2"
   }
 }
