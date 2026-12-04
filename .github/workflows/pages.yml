@@ -1,0 +1,69 @@
+# Publishes the site (apps/web) to GitHub Pages as a static export.
+#
+# GitHub Pages serves files only, so this is the site and the panel UI without
+# the API, the worker or the database behind them. No secrets are needed or used:
+# the build reads no .env, and STATIC_PREVIEW=1 is the export mode that
+# next.config.ts already provides.
+name: Deploy site to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      # The site's own tests import @mr/core and @mr/ai, which `next build`
+      # type-checks; those two packages have to exist as built output first.
+      - run: npx tsc --build packages/core packages/ai
+
+      - name: Build static site
+        run: npm run build -w @mr/web
+        env:
+          STATIC_PREVIEW: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      # Next writes /giris as giris.html next to a giris/ folder of prefetch
+      # files. GitHub Pages answers a path that is also a folder from the
+      # folder's index.html, so give each such folder one.
+      - name: Make every page reachable as a folder too
+        working-directory: apps/web/out
+        run: |
+          find . -name '*.html' -print0 | while IFS= read -r -d '' f; do
+            d="${f%.html}"
+            if [ -d "$d" ] && [ ! -e "$d/index.html" ]; then cp "$f" "$d/index.html"; fi
+          done
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/web/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
