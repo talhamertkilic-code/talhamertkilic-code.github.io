@@ -149,6 +149,8 @@ export const de: SiteCopy = {
   sources: {
     eyebrow: 'Quellen',
     title: (live: number) => `Regelmäßige Daten aus ${live} Institutionen.~*Jede zu ihrer Stunde.*`,
+    summary: (live: number) =>
+      `Überwachung des türkischen Rechts für Kanzleien: ${live} Institutionen, vom Amtsblatt bis zu Entscheidungen von Kassations- und Staatsrat.`,
     lede: (live: number, viaGazette: number) =>
       `Wir lesen ${live} Quellen, darunter das Amtsblatt, zu den Zeiten, zu denen die jeweilige Institution veröffentlicht. Weitere ${viaGazette} verfolgen wir über ihre Bekanntmachungen im Amtsblatt. Was wir noch nicht lesen können, steht mit Begründung unten.`,
     note: 'Wir sehen auch außerhalb des Fensters nach — Behörden veröffentlichen mitunter zu unerwarteter Stunde —, zwischen 00:00 und 06:00 Uhr stellen wir jedoch keine Anfrage. Pro Domain eine Anfrage zur Zeit, dazwischen mindestens fünf Sekunden; wir beachten [robots.txt] und protokollieren jede Anfrage.',

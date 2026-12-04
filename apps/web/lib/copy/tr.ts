@@ -28,7 +28,10 @@ const planCopy = (key: Plan['key']): PlanCopy => {
 
 export const tr = {
   meta: {
-    title: 'Mevzudar — Hukuk Mevzuatı Platformu',
+    // The phrase a firm actually types. Measured 2026-09-20: "mevzuat takip"
+    // appeared nowhere on the site, while it is the term the whole market is
+    // searched with - and an answer engine matches the question's words too.
+    title: 'Mevzudar — Mevzuat Takip ve Resmî Gazete İzleme Platformu',
     description:
       'Resmî Gazete ve mevzuat kaynaklarını her gün takip eder, değişikliği hukukçunun okuyacağı biçimde özetler, onayınızdan sonra müvekkilinize sizin adınıza yazar.',
     ogDescription: 'Mevzuat değişikliğini siz aramadan bulur, özetler ve onayınızla müvekkilinize ulaştırır.',
@@ -159,6 +162,9 @@ export const tr = {
   sources: {
     eyebrow: 'Kaynaklar',
     title: (live: number) => `${live} kurumdan düzenli veri.~*Her birinin yayın saatinde.*`,
+    /** The section's own sentence, for a reader and for a machine reading for one. */
+    summary: (live: number) =>
+      `Hukuk büroları için mevzuat takibi: ${live} kurum, Resmî Gazete’den Yargıtay ve Danıştay kararlarına.`,
     lede: (live: number, viaGazette: number) =>
       `Resmî Gazete dahil ${live} kaynağı, kurumun yayımladığı saatlerde okuyoruz. ${viaGazette} kurumu Resmî Gazete ilanlarından izliyoruz. Henüz okuyamadıklarımızı da gerekçesiyle aşağıya yazdık.`,
     note: 'Pencere dışında da bakarız — kurumlar bazen beklenmedik saatte yayımlar — ama gece 00:00–06:00 arası hiç istek atmayız. Alan adı başına tek istek, aralarda en az beş saniye; [robots.txt]’ye uyar, her isteği kayda geçeririz.',
@@ -318,6 +324,14 @@ export const tr = {
     title: 'Sormadan önce *cevabı*.',
     lede: 'Bir hukukçunun ilk görüşmede soracağı şeyler. Zor olanları da yazdık.',
     items: (live: number, viaGazette: number) => [
+      {
+        q: 'Mevzuat takip programı nedir, Mevzudar bunlardan biri mi?',
+        a: `Mevzuat takip programı, mevzuattaki değişiklikleri sizin aramanıza gerek kalmadan bildiren yazılımdır. Piyasadaki çoğu ürün bir arşivdir: Resmî Gazete ve içtihat veritabanında arama yaparsınız. Mevzudar arşiv değil, takip: ${live} kurumu her gün kendi yayın saatinde okur, değişikliği hukukçunun okuyacağı biçimde özetler, alıntıları kaynak metinle karşılaştırır ve sizin onayınızla müvekkilinize büronuzun kendi adresinden yazar. Arama kutusuna gidip sormanız gerekmez; gelen kutunuza düşer.`,
+      },
+      {
+        q: 'Resmî Gazete nasıl takip edilir?',
+        a: `Elle yapılıyorsa her sabah fihristi açmak, ilgili olanları ayıklamak ve okumakla. Mevzudar bunu sizin yerinize yapar: fihristi yayımlandığı saatte okur, mükerrer sayıları kendi fihristlerinden tamamlar, ${viaGazette} kurumu da Resmî Gazete ilanları üzerinden izler. Takip ettiğiniz kanuna dokunan bir düzenleme çıktığında hiçbir öncelik kuralı onu geri plana atamaz.`,
+      },
       {
         q: 'Yapay zekâ yanlış özetlerse ne olur?',
         a: 'Önce şu: hiçbir özet doğrudan müvekkile gitmez. Her taslak sizin önünüze gelir, düzenleyebilir ve onaylamadan gönderemezsiniz. İkincisi, özetteki her alıntı kaynak metinle otomatik karşılaştırılır; doğrulanamayan bir alıntı varsa o özet üretime hiç çıkmaz. Ham metin her zaman bir tık ötededir.',

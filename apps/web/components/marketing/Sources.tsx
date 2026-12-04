@@ -35,6 +35,10 @@ export function Sources({ copy, locale }: { copy: SiteCopy; locale: Locale }) {
           lede={copy.sources.lede(LIVE_SOURCE_COUNT, VIA_GAZETTE_COUNT)}
         />
 
+        {/* What this section is, in the words a firm searches with. Said once,
+            where it is also true: the list below is the answer to it. */}
+        <p className="sr-only">{copy.sources.summary(LIVE_SOURCE_COUNT)}</p>
+
         <Reveal delay={120}>
           <p className="flex items-start gap-3 rounded-card border border-white/8 bg-ink-850/50 p-5 text-[13.5px] leading-[1.7] text-text-on-ink-muted">
             <span aria-hidden className="mt-0.5 text-seal-500">⚖</span>

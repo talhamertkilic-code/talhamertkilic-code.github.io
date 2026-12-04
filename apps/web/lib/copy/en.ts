@@ -149,6 +149,8 @@ export const en: SiteCopy = {
   sources: {
     eyebrow: 'Sources',
     title: (live: number) => `Regular data from ${live} institutions.~*Each at its own hour.*`,
+    summary: (live: number) =>
+      `Turkish legislation monitoring for law firms: ${live} institutions, from the Resmî Gazete to Court of Cassation and Council of State rulings.`,
     lede: (live: number, viaGazette: number) =>
       `We read ${live} sources, the Resmî Gazete among them, at the hours the institution publishes. A further ${viaGazette} we follow through their notices in the Resmî Gazete. The ones we cannot read yet are listed below with the reason.`,
     note: 'We look outside the window too — institutions sometimes publish at an unexpected hour — but we send no request between 00:00 and 06:00. One request at a time per domain, at least five seconds apart; we respect [robots.txt] and log every request.',
