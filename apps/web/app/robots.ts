@@ -10,12 +10,20 @@ import { SITE_URL } from '@/lib/site';
 // route that is not explicitly static.
 export const dynamic = 'force-static';
 
+/**
+ * A preview build shown to someone - or read for them by an assistant, whose
+ * fetcher honours this file - may open the panel, which runs on example data.
+ * Read at build time; never set for the real site, where the panel is a
+ * firm's working screen.
+ */
+const OPEN_PANEL = process.env.PREVIEW_OPEN_PANEL === '1';
+
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/panel/', '/panel'],
+      disallow: OPEN_PANEL ? [] : ['/panel/', '/panel'],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
