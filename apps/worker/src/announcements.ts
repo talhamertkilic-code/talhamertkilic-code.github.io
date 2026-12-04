@@ -124,6 +124,17 @@ export interface AnnouncementSourceSpec {
    */
   guardText?: (text: string) => string | null;
   /**
+   * Whether an item may be requested at all. Default true.
+   *
+   * False for an institution whose list we may read and whose documents we may
+   * not - Sanayi Bakanlığı's list comes from an open API, its pages and files
+   * from a WAF that turns us away. Everything the pass needs must then be in the
+   * list answer: an item with a readable body there is read, and any other item
+   * becomes a title notice. Stated on the spec rather than left to each parser,
+   * so a parser change can never turn into requests the source forbids.
+   */
+  fetchItems?: boolean;
+  /**
    * Whether a scanned PDF may be transcribed. Default true.
    *
    * Transcription sends the page image to a model, and a picture cannot be
@@ -154,6 +165,8 @@ export interface AnnouncementResult {
   outOfHorizon: number;
   /** Items this pass fetched and read. */
   fetched: number;
+  /** Items turned into title notices, with no request made for the document. */
+  noticed: number;
   documentsStored: number;
   outcomes: AnnouncementItemOutcome[];
   totalCostUsd: number;
@@ -211,6 +224,7 @@ export async function runAnnouncementSource(
     alreadyKnown: 0,
     outOfHorizon: 0,
     fetched: 0,
+    noticed: 0,
     documentsStored: 0,
     outcomes: [],
     totalCostUsd: 0,
@@ -328,6 +342,43 @@ export async function runAnnouncementSource(
       }
     }
 
+    // What the list already gave us, read before deciding whether to ask for more.
+    const inline = item.inlineHtml !== undefined ? readInlineContent(item.inlineHtml, item.url) : null;
+
+    // A notice instead of a summary: all we may read is the title.
+    //
+    // Either the list says so (`AnnouncementItem.titleOnly`), or the source
+    // forbids item requests and the list's own body is not enough to read. No
+    // request is made for the document in either case - not by this path and not
+    // by any other below it - and the item becomes a notice built from what the
+    // institution's list says.
+    //
+    // It still spends a place in the pass: the classifier reads the title, and
+    // a list of forty new titles should not become forty model calls at once.
+    // It is not counted as fetched, because nothing was.
+    const asNotice = item.titleOnly === true || (spec.fetchItems === false && inline?.kind !== 'text');
+    if (asNotice) {
+      budget -= 1;
+      result.noticed += 1;
+      const unitOutcome = await processUnit(deps, spec, {
+        item,
+        unit: {
+          url: item.url,
+          title: item.title,
+          // Title, date and address: the date and address make two notices with
+          // the same title - a recurring "Duyuru" - distinct documents, where the
+          // title alone would collide on the content hash and the second one
+          // would be taken for the first.
+          text: [item.title, item.publishedAt ?? '', item.url].filter(Boolean).join('\n'),
+        },
+        sourceId, styles, classifier, anthropic, bodySource: 'published', notice: true,
+      });
+      result.totalCostUsd += unitOutcome.costUsd;
+      result.documentsStored += unitOutcome.stored;
+      result.outcomes.push(unitOutcome.outcome);
+      continue;
+    }
+
     budget -= 1;
     result.fetched += 1;
 
@@ -342,7 +393,7 @@ export async function runAnnouncementSource(
     // An institution whose item text is the answer to a request somewhere other
     // than the item's own URL. The URL stays what a lawyer opens and what we
     // deduplicate on; the request goes where the text actually is.
-    const itemRequest = spec.itemRequest?.(item) ?? null;
+    const itemRequest = spec.fetchItems === false ? null : spec.itemRequest?.(item) ?? null;
     if (itemRequest && spec.readItem) {
       const readItem = spec.readItem;
       const answered = await politeFetch(
@@ -383,9 +434,7 @@ export async function runAnnouncementSource(
     // to learn nothing. Only a post that is a wrapper around one PDF costs a
     // request, and that request is for the document itself.
     let inlineAttachment: string | null = null;
-    if (item.inlineHtml !== undefined) {
-      const inline = readInlineContent(item.inlineHtml, item.url);
-
+    if (inline) {
       if (inline.kind === 'unreadable') {
         result.outcomes.push({ item, noteTr: inline.reasonTr, summaries: 0, draftIds: [], costUsd: 0 });
         continue;
@@ -570,12 +619,39 @@ export async function runAnnouncementSource(
              `${spec.indexes.length} liste, ${result.indexesUnchanged} değişmemiş, ` +
              `${result.listed} kalem, ${result.alreadyKnown} zaten kayıtlı, ` +
              `${result.outOfHorizon} ufuk dışı, ` +
-             `${result.fetched} çekildi.`
+             `${result.fetched} çekildi` +
+             (result.noticed > 0 ? `, ${result.noticed} başlık bildirimi.` : '.')
            }
      where id = ${crawlRunId}::uuid
   `);
 
   return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * A notice, for items whose documents we may not read.
+ * ------------------------------------------------------------------ */
+
+/** Distinguishes template notices from model summaries in the global cache. */
+export const NOTICE_PROMPT_VERSION = 'notice-v1';
+
+/**
+ * The notice a lawyer reads when all we could see was a title.
+ *
+ * It says exactly what is known and why the rest is missing, because a notice
+ * that reads like a summary would invite the lawyer to rely on content nobody
+ * has read. The title is repeated verbatim so the notice's one citation is
+ * visibly the institution's own words.
+ */
+export function noticeBody(institutionTr: string, item: AnnouncementItem): string {
+  const date = item.publishedAt
+    ? `${item.publishedAt.slice(8, 10)}.${item.publishedAt.slice(5, 7)}.${item.publishedAt.slice(0, 4)}`
+    : null;
+  return (
+    `${institutionTr}${date ? `, ${date} tarihinde` : ''} “${item.title}” başlıklı bir duyuru yayımladı. ` +
+    'Duyurunun metni kurumun sitesinde; siteye otomatik erişimimiz kurumun onayını beklediği için ' +
+    'metni okumadık ve özetlemedik. Başlığa göre sizi ilgilendirebilir — ayrıntı için kaynağa bakın.'
+  );
 }
 
 /* ------------------------------------------------------------------ *
@@ -632,6 +708,8 @@ interface UnitInput {
   classifier: ReturnType<typeof createOpenAiClassifier>;
   anthropic: ReturnType<typeof createAnthropic>;
   bodySource: 'published' | 'ocr';
+  /** Build a title notice instead of calling a model. See `noticeBody`. */
+  notice?: boolean;
 }
 
 interface UnitResult {
@@ -656,6 +734,7 @@ async function processUnit(
   input: UnitInput,
 ): Promise<UnitResult> {
   const { item, unit, sourceId, styles, classifier, anthropic, bodySource } = input;
+  const notice = input.notice === true;
   const blank: AnnouncementItemOutcome = {
     item, noteTr: '', summaries: 0, draftIds: [], costUsd: 0,
   };
@@ -666,7 +745,10 @@ async function processUnit(
     const existing = await findDocumentByUrl(deps.db, unit.url);
     if (existing) {
       const cached = await findCachedSummaries(
-        deps.db, existing.id, PROMPT_VERSION, styles, ['entrepreneur', 'investor'],
+        deps.db, existing.id,
+        notice ? NOTICE_PROMPT_VERSION : PROMPT_VERSION,
+        notice ? ['flash'] : styles,
+        ['entrepreneur', 'investor'],
       );
       if (cached.length > 0) {
         for (const c of cached) await bumpUseCount(deps.db, c.id);
@@ -799,6 +881,24 @@ async function processUnit(
   let cost = classifyCost;
 
   for (const audience of audiences) {
+    // A notice is written, not generated. There is no document text for a model
+    // to read, and asking one to summarise a title would produce a paragraph of
+    // plausible guesses about a document nobody has seen. The notice says what
+    // is known - the institution published this, on this date, here - and its
+    // single citation is the title, quoted verbatim from the institution's list.
+    if (notice) {
+      produced.push({
+        style: 'flash',
+        audience,
+        subjectTr: item.title.slice(0, 200),
+        bodyTr: noticeBody(spec.nameTr, item),
+      });
+      if (verified.length === 0) {
+        verified.push({ quote: item.title, startOffset: 0, endOffset: item.title.length });
+      }
+      continue;
+    }
+
     const summary = await summarise(anthropic, deps.summaryModel, {
       documentTitle: unit.title,
       documentBodyText: unit.text,
@@ -873,8 +973,11 @@ async function processUnit(
         audience: s.audience,
         subjectTr: s.subjectTr,
         bodyTr: s.bodyTr,
-        promptVersion: PROMPT_VERSION,
-        model: deps.summaryModel,
+        // A notice is not a model's work, and the summary cache must not treat it
+        // as one: if the institution later lets us read its documents, a real
+        // summary is a different row, not a replacement for this one.
+        promptVersion: notice ? NOTICE_PROMPT_VERSION : PROMPT_VERSION,
+        model: notice ? 'notice-template' : deps.summaryModel,
         inputTokens: 0,
         outputTokens: 0,
         citations: verified,
@@ -891,9 +994,11 @@ async function processUnit(
     outcome: {
       item,
       noteTr:
-        produced.length > 0
-          ? `${unit.title}: özetlendi`
-          : `${unit.title}: özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi`,
+        produced.length === 0
+          ? `${unit.title}: özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi`
+          : notice
+            ? `${unit.title}: başlık bildirimi üretildi (belge okunmadı, özet modeli çağrılmadı)`
+            : `${unit.title}: özetlendi`,
       summaries: produced.length,
       draftIds,
       costUsd: cost,

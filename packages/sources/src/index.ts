@@ -23,3 +23,4 @@ export * from './bddk/parse-listeler.js';
 export * from './tuik/parse-press.js';
 export * from './epdk/parse-duyurular.js';
 export * from './resmi-gazete/parse-ilanlar.js';
+export * from './sanayi/parse-duyurular.js';

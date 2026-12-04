@@ -1,4 +1,9 @@
 import {
+  looksLikeSanayiDuyurular,
+  parseSanayiDuyurular,
+  sanayiPersonalDataReason,
+  SANAYI_API_HEADERS,
+  SANAYI_DUYURULAR_URL,
   containsTurkishNationalId,
   looksLikeCesitliIlanlar,
   parseCesitliIlanlar,
@@ -314,6 +319,24 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://www.epdk.gov.tr/Detay/Icerik/4-0-1/duyurular', labelTr: 'Duyurular' }],
     parse: parseEpdkDuyurular,
     looksLikeIndex: looksLikeEpdkDuyurular,
+  },
+  {
+    key: 'sanayi-bakanligi',
+    nameTr: 'Sanayi ve Teknoloji Bakanlığı',
+    // The ministry's site is behind an F5 WAF that turns us away, and we make no
+    // request there - not for pages, not for annexes. The list comes from the
+    // API the site itself is drawn from, and that answer carries each
+    // announcement's body in full: OSB land allocation calls, zoning plan
+    // approvals, the metrology notices. Nothing else is asked for, and the spec
+    // says so, so that no parser change can turn into a request to www.
+    indexes: [{ url: SANAYI_DUYURULAR_URL, labelTr: 'Duyurular (api.sanayi.gov.tr)' }],
+    indexRequest: () => ({ url: SANAYI_DUYURULAR_URL, method: 'GET', headers: SANAYI_API_HEADERS }),
+    parse: (json) => parseSanayiDuyurular(json),
+    looksLikeIndex: looksLikeSanayiDuyurular,
+    fetchItems: false,
+    // Provincial registry notices are dropped by the parser; this is the check
+    // behind it, for one that arrives under the ministry's own name.
+    guardText: sanayiPersonalDataReason,
   },
   {
     key: 'tcmb',

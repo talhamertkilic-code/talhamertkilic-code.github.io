@@ -107,7 +107,9 @@ export function looksLikeCesitliIlanlar(html: string): boolean {
  * trip it.
  */
 export function containsTurkishNationalId(text: string): boolean {
-  if (/T\.?\s*C\.?\s*Kimlik\s*(No|Numaras)/i.test(text)) return true;
+  // Lowercased in Turkish: "T.C. KİMLİK NO" is how a form prints it, and a
+  // JavaScript regex with the `i` flag does not fold "İ" into "i".
+  if (/t\.?\s*c\.?\s*kimlik\s*(no|numaras)/.test(text.toLocaleLowerCase('tr'))) return true;
   for (const match of text.matchAll(/\b[1-9]\d{10}\b/g)) {
     if (isValidTcKimlik(match[0])) return true;
   }

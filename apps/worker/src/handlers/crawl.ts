@@ -143,6 +143,7 @@ const ADAPTERS: Record<string, Adapter> = {
           alreadyKnown: r.alreadyKnown,
           outOfHorizon: r.outOfHorizon,
           fetched: r.fetched,
+          noticed: r.noticed,
           stored: r.documentsStored,
           costUsd: Number(r.totalCostUsd.toFixed(4)),
         }),

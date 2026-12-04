@@ -43,6 +43,16 @@ export interface AnnouncementItem {
    * Absent - the normal case - the item is fetched from its URL.
    */
   inlineHtml?: string;
+  /**
+   * Only the title can be read; the document itself must not be fetched.
+   *
+   * For an institution whose list is open and whose documents are not - Sanayi
+   * Bakanlığı serves its list from an unguarded API host and its files from a
+   * WAF that rejects us. The item becomes a notice built from its title, with no
+   * request made for the document at all: going around the WAF by some other
+   * route is exactly what this flag exists to rule out.
+   */
+  titleOnly?: boolean;
 }
 
 /* ------------------------------------------------------------------ *

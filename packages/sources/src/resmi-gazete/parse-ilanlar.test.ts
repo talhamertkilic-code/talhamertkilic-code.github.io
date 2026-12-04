@@ -57,6 +57,13 @@ describe('the personal identifier guard', () => {
     expect(containsTurkishNationalId('T.C. Kimlik No: ***')).toBe(true);
   });
 
+  it('reads the phrase in capitals, dotted İ and all', () => {
+    // How a form prints it. /kimlik/i does not match "KİMLİK": a JavaScript regex
+    // does not fold "İ" into "i", and the first version of this guard missed it.
+    expect(containsTurkishNationalId('T.C. KİMLİK NO: ***')).toBe(true);
+    expect(containsTurkishNationalId('TC KİMLİK NUMARASI')).toBe(true);
+  });
+
   it('does not mistake a decision number or a sum for an identity number', () => {
     // 12345678901 fails the checksum; so do almost all other 11-digit runs.
     expect(containsTurkishNationalId('Kurul Kararı 12345678901 sayılı, 25.000.000 TL')).toBe(false);
