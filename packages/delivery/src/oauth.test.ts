@@ -38,7 +38,7 @@ function exchange(body: unknown, status = 200, calls: { url: string; init: Reque
   return exchangeCode({
     clientId: 'id',
     clientSecret: 'secret',
-    redirectUri: 'https://api.example/oauth/google/callback',
+    redirectUri: 'https://api.example/auth/google/callback',
     code: 'auth-code',
     codeVerifier: 'verifier',
     fetch: fakeFetch({ status, body }, calls),
@@ -75,7 +75,7 @@ describe('the consent URL', () => {
   const url = new URL(
     buildConsentUrl({
       clientId: 'client-1',
-      redirectUri: 'https://api.example/oauth/google/callback',
+      redirectUri: 'https://api.example/auth/google/callback',
       state: 'the-state',
       codeChallenge: 'the-challenge',
     }),

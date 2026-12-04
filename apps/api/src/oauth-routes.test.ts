@@ -70,7 +70,7 @@ function deps(over: Partial<OAuthDeps> = {}): OAuthDeps {
     auth,
     clientId: 'client',
     clientSecret: 'secret',
-    redirectUri: 'https://api.example/oauth/google/callback',
+    redirectUri: 'https://api.example/auth/google/callback',
     appUrl: 'https://app.example',
     encryptionKey,
     ...over,

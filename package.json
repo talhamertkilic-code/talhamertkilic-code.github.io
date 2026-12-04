@@ -23,7 +23,8 @@
     "api:dev": "npm run dev -w @mr/api",
     "worker:dev": "npm run dev -w @mr/worker",
     "db:audit": "npm run db:audit -w @mr/db",
-    "ops:status": "npm run ops:status -w @mr/db"
+    "ops:status": "npm run ops:status -w @mr/db",
+    "telegram:kur": "npm run telegram:kur -w @mr/worker --"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

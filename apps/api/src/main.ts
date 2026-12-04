@@ -109,6 +109,20 @@ const auth = config.SUPABASE_PROJECT_REF
     : null;
 
 /**
+ * Where Google sends the browser back after a mailbox is connected.
+ *
+ * One constant for the address we give Google and the route that answers it,
+ * because they drifted apart once: the code sent `/oauth/google/callback`
+ * while the Google console, the setup guide and the go-live checklist all said
+ * `/auth/google/callback`. Measured 2026-09-13 against Google itself - the
+ * address the code sent was refused with `redirect_uri_mismatch` before any
+ * sign-in page, so no firm could have connected a mailbox. The console entry is
+ * the one that is hard to change (it is shared with production), so the code
+ * follows it.
+ */
+const GOOGLE_CALLBACK_PATH = '/auth/google/callback';
+
+/**
  * Sending configuration, resolved once at boot.
  *
  * Null when a deployment has not been given the Google client or the encryption
@@ -127,7 +141,7 @@ const oauth: OAuthDeps | null =
         clientId: config.GOOGLE_OAUTH_CLIENT_ID,
         clientSecret: config.GOOGLE_OAUTH_CLIENT_SECRET,
         // Must match the Google console entry character for character.
-        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}/oauth/google/callback`,
+        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}${GOOGLE_CALLBACK_PATH}`,
         appUrl: config.PUBLIC_BASE_URL,
         encryptionKey: decodeEncryptionKey(config.TOKEN_ENCRYPTION_KEY),
         log: (event) => logger.info(event),
@@ -365,7 +379,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  if (url.pathname.startsWith('/oauth/google')) {
+  if (url.pathname.startsWith('/oauth/google') || url.pathname === GOOGLE_CALLBACK_PATH) {
     if (!oauth) {
       send(res, {
         status: 501,
@@ -387,7 +401,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // GET, because Google redirects a browser here. It is the one endpoint
       // that acts on a GET, and the single-use state is what makes that safe:
       // a link scanner following it burns a state rather than connecting anything.
-      if (url.pathname === '/oauth/google/callback' && method === 'GET') {
+      if (url.pathname === GOOGLE_CALLBACK_PATH && method === 'GET') {
         const refused = limited(req, RATE_LIMITS.oauthCallback, 'oauth-callback');
         if (refused) { send(res, refused); return; }
         send(

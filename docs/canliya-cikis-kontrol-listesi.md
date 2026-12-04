@@ -27,7 +27,7 @@ Geliştirmede `http://localhost:3000` ile kuruldu. Üretimde değişmesi gereken
 
 | # | Yapılacak | Nerede | Not |
 |---|---|---|---|
-| 1.1 | Üretim redirect URI'sini **ekle** (silme, ekle): `https://<alanadi>/auth/google/callback` | Clients → istemciyi düzenle | Localhost'u sil**me**; ikisi bir arada durur, yerel geliştirme çalışmaya devam eder |
+| 1.1 | Üretim redirect URI'sini **ekle** (silme, ekle): `https://<alanadi>/auth/google/callback` | Clients → istemciyi düzenle | Localhost'u sil**me**; ikisi bir arada durur, yerel geliştirme çalışmaya devam eder. Yol koddaki `GOOGLE_CALLBACK_PATH` ile aynı olmalı (2026-09-13'e kadar kod `/oauth/google/callback` gönderiyordu ve Google reddediyordu). Supabase girişi için `https://<ref>.supabase.co/auth/v1/callback` kayıtlı |
 | 1.2 | Adres **HTTPS** olmalı | — | Google, `localhost` dışında `http://` kabul etmez |
 | 1.3 | **Authorized domains**'e alan adını ekle | Branding | |
 | 1.4 | Publishing status: **Testing → In production** | Audience | "Testing"de sadece test kullanıcıları giriş yapabilir; gerçek müşteri giremez |
@@ -96,7 +96,7 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 
 | # | Yapılacak | Neden |
 |---|---|---|
-| 4.1 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` doldurulmuş | **Tek eksik bu.** Kanal 2026-09-10'da bağlandı: iki dakikada bir açık alarmlar gönderiliyor, "Üstlendim" düğmesi okunuyor, kapanış duyuruluyor. Token boşken worker açılışta uyarı basar ve hiçbir şey göndermez — `operator_alerts` dolar, kimse duymaz |
+| 4.1 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` doldurulmuş — bot 2026-09-13'te kuruldu (`@mevzudar_alarm_bot`); sohbet kimlikleri ve uçtan uca deneme: `npm run telegram:kur` / `npm run telegram:kur -- --dene` | **Tek eksik bu.** Kanal 2026-09-10'da bağlandı: iki dakikada bir açık alarmlar gönderiliyor, "Üstlendim" düğmesi okunuyor, kapanış duyuruluyor. Token boşken worker açılışta uyarı basar ve hiçbir şey göndermez — `operator_alerts` dolar, kimse duymaz |
 | 4.2 | `HEALTHCHECK_PING_URL` (healthchecks.io, ücretsiz) | Sistemin tamamı ölürse içerideki hiçbir alarm bunu bildiremez. 2026-09-10'da bağlandı: worker dakikada bir, **ancak veritabanı cevap verdikten sonra** ping atıyor. Sadece "süreç ayakta" diyen bir düğme, iş okuyamayan bir worker'ı sağlıklı gösterirdi. Kontrol başarısızsa `${url}/fail` gönderiliyor — susmak da işe yarardı ama izleyicinin bekleme süresi kadar geç kalırdı |
 | 4.2b | Ping aralığı, izleyicideki **grace period**'dan belirgin olarak kısa olmalı | Ping 60 sn'de bir; healthchecks.io tarafında period 1 dk / grace en az 5 dk önerilir. Grace çok kısaysa tek bir yavaş sorgu sahte alarm üretir |
 | 4.3 | Alarm sohbeti Rahatsız Etmeyin'i delecek şekilde ayarlı | P1 uyandırmalı |

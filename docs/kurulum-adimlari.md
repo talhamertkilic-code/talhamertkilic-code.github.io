@@ -117,17 +117,36 @@ istemcisi oraya kurulur ve işler karışır. Proje yoksa: proje seçici →
 3. **Test users** → **Add users** → kendi mailin ve pilot büroların maili
 4. **Save**
 
+> **Test kullanıcısı olmadan hiçbir şey çalışmaz.** Uygulama "Testing"
+> durumundayken Google yalnızca bu listedeki hesapların onay vermesine izin
+> verir — ne Gmail bağlanır ne Google ile giriş yapılır. Ölçüldü (2026-09-13):
+> liste boştu.
+>
+> "Testing"de hassas kapsamların (gmail.send) yenileme token'ı **7 günde**
+> düşer; bağlı posta kutusu haftada bir yeniden bağlanmak zorunda kalır. Denemede
+> sorun değil; pilot büroyla başlamadan önce yayın durumu değiştirilmeli
+> (canlıya çıkış listesi 1.4).
+
 **c) Data Access — scope ekleme**
 
 1. Sol menü → **Data Access**
 2. **Add or remove scopes**
-3. Panelin en altındaki **Manually add scopes** kutusuna yapıştır:
+3. Listeden şunları işaretle (liste boşsa en alttaki **Manually add scopes**
+   kutusuna yapıştır):
 
    ```
    https://www.googleapis.com/auth/gmail.send
+   https://www.googleapis.com/auth/userinfo.email
+   https://www.googleapis.com/auth/userinfo.profile
+   openid
    ```
 
-4. **Add to table** → **Update** → **Save**
+4. **Update** → sayfanın altındaki **Save**
+
+`gmail.send` hassas kapsam, diğer üçü hassas değil. `userinfo.email`, bağlanan
+adresi bilmek için posta bağlama akışında isteniyor; `openid` ve `profile`
+panele Google ile giriş için. İstenen her kapsam burada tanımlı olmalı —
+doğrulama başvurusunda Google tanımsız kapsamı reddeder.
 
 > **Sadece bu scope'u ekle.** `gmail.readonly`, `gmail.modify` veya
 > `gmail.compose` eklersen uygulama "restricted" sınıfına girer ve yıllık CASA
@@ -143,14 +162,24 @@ istemcisi oraya kurulur ve işler karışır. Proje yoksa: proje seçici →
 2. **Create client**
 3. Application type: **Web application**
 4. Name: `Mevzudar Backend`
-5. **Authorized redirect URIs** → **Add URI**:
+5. **Authorized redirect URIs** → **Add URI** — iki adres:
 
    ```
    http://localhost:3000/auth/google/callback
+   https://<SUPABASE_PROJE_REF>.supabase.co/auth/v1/callback
    ```
 
-   (Alan adı alınca üretim adresini de ekleyeceğiz.)
+   Birincisi posta kutusu bağlama (API bu yola döner — koddaki
+   `GOOGLE_CALLBACK_PATH`; ikisi harfi harfine aynı olmalı). İkincisi panele
+   Google ile giriş (Supabase Auth). Alan adı alınınca üretim adresi de eklenir.
 6. **Create**
+
+> **Dönüş adresi kodla konsolda farklıydı** (2026-09-13): kod
+> `/oauth/google/callback` gönderiyordu, konsolda `/auth/google/callback`
+> kayıtlıydı; Google ilk yanıtta `redirect_uri_mismatch` ile reddediyordu. Kod
+> düzeltildi. Kontrol etmek için giriş gerekmez: Google'ın yetki adresine
+> `redirect_uri` ile istek atılır, kayıtlı değilse hata sayfasına, kayıtlıysa
+> giriş sayfasına yönlendirir.
 
 Çıkan **Client ID** ve **Client secret** değerlerini `.env` dosyasına yaz:
 
@@ -161,6 +190,21 @@ GOOGLE_OAUTH_CLIENT_SECRET=<KOPYALADIGIN_CLIENT_SECRET>
 
 > Client secret bir daha tam olarak gösterilmez; kaybedersen aynı ekrandan yeni
 > bir secret üretebilirsin.
+
+### 2.4 Panele Google ile giriş — Supabase
+
+Ürün kararı: panele yalnızca Google ile girilir, ayrı şifre yok.
+
+1. Supabase paneli → **Authentication** → **Sign In / Providers**
+2. **Google** → **Enable**
+3. **Client ID** ve **Client Secret**: 2.3'teki istemcinin değerleri (`.env`'dekiler)
+4. **Save**
+5. Aynı sayfada **Email** sağlayıcısını kapat — şifreyle kayıt açık kalırsa
+   "yalnızca Google" kararı kâğıt üstünde kalır.
+
+Durumu görmek için: `GET <SUPABASE_URL>/auth/v1/settings` (anon anahtarla) —
+`external.google` `true` olmalı. Ölçüldü 2026-09-13: `false`, yalnızca e-posta
+açıktı.
 
 ---
 
@@ -173,22 +217,31 @@ GOOGLE_OAUTH_CLIENT_SECRET=<KOPYALADIGIN_CLIENT_SECRET>
 5. BotFather bir token verecek — `<RAKAMLAR>:<HARFLER>` biçiminde uzun bir dize.
    `.env` dosyasında `TELEGRAM_BOT_TOKEN=` satırına yaz.
 
+   Token'ı **sohbete, e-postaya ya da tarayıcı adres çubuğuna yapıştırma**:
+   o bot adına mesaj atmanın anahtarı, adres çubuğuna yazılan geçmişe ve
+   senkronizasyona girer.
+
 **Chat ID'leri bulmak için (iki telefon):**
 
 6. Sen ve ortağın, bota Telegram'dan `/start` yazın
-7. Tarayıcıda aç (TOKEN yerine kendi token'ın):
+7. Çalıştır:
 
    ```
-   https://api.telegram.org/bot<TOKEN>/getUpdates
+   npm run telegram:kur
    ```
 
-8. JSON içinde her mesaj için `"chat":{"id":<SAYI>,...}` göreceksin. İki farklı
-   `id` olacak, ikisini de al.
-9. `.env`'e virgülle ayırarak yaz:
+   Botun adını ve bota yazan herkesin sohbet kimliğini gösterir, `.env` için
+   hazır `TELEGRAM_CHAT_IDS=…` satırını basar. Token'ı ekrana yazmaz.
+8. O satırı `.env`'e koy.
+9. Kanalı uçtan uca dene:
 
    ```
-   TELEGRAM_CHAT_IDS=<SENIN_ID>,<ORTAGININ_ID>
+   npm run telegram:kur -- --dene
    ```
+
+   Gerçek biçimde, "✅ Üstlendim" butonlu bir **deneme** alarmı gider; bir
+   telefonda butona bas — diğer telefona "X üstlendi" düşmeli. Veritabanına
+   hiçbir şey yazılmaz.
 
 > Alarm sohbetini **Rahatsız Etmeyin**'i delecek şekilde ayarla: iOS'ta
 > Ayarlar → Odak → istisnalara Telegram'ı ekle; Android'de sohbeti aç →
