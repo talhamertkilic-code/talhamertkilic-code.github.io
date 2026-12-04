@@ -21,7 +21,7 @@ import { ORG, CURRENT_USER } from '@/lib/panel-data';
  */
 
 const NAV = [
-  { href: '/panel', label: 'Taslaklar', badge: 2, icon: DraftIcon, exact: true },
+  { href: '/panel', label: 'Yayımlananlar', badge: 2, icon: DraftIcon, exact: true },
   { href: '/panel/muvekkiller', label: 'Müvekkiller', icon: ClientIcon },
   { href: '/panel/kaynaklar', label: 'Kaynaklar', icon: SourceIcon },
   { href: '/panel/uyeler', label: 'Ekip', icon: TeamIcon },

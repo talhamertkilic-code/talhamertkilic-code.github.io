@@ -60,13 +60,13 @@ export function Nav() {
           {/* Two labels, one button. At 390px the full sentence wraps onto a
               second line and pushes the logo into the burger; the short form
               keeps the bar one line tall without losing the offer. */}
-          <Link
-            href="/kayit"
+          <a
+            href="#fiyat"
             className="glass-sweep group relative whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-ink-900 transition-transform duration-300 hover:-translate-y-0.5 sm:px-5 sm:text-[13.5px]"
           >
             <span className="relative z-10 sm:hidden">Ücretsiz dene</span>
             <span className="relative z-10 hidden sm:inline">5 gün ücretsiz dene</span>
-          </Link>
+          </a>
 
           <button
             type="button"

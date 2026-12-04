@@ -1,22 +1,18 @@
 import { Shell } from '@/components/panel/Shell';
-import { DraftInbox } from '@/components/panel/DraftInbox';
-import { DRAFTS } from '@/lib/panel-data';
+import { ChangeInbox } from '@/components/panel/ChangeInbox';
+import { CHANGES } from '@/lib/panel-data';
 
-export const metadata = { title: 'Taslaklar' };
+export const metadata = { title: 'Yayımlananlar' };
 
 export default function PanelPage() {
-  const waiting = DRAFTS.filter((d) => d.status === 'pending_review').length;
+  const waiting = CHANGES.filter((c) => c.status === 'pending_review').length;
 
   return (
     <Shell
-      title="Taslaklar"
-      lede={
-        waiting > 0
-          ? `${waiting} taslak onayınızı bekliyor`
-          : 'Onay bekleyen taslak yok'
-      }
+      title="Yayımlananlar"
+      lede={waiting > 0 ? `${waiting} yayın incelemenizi bekliyor` : 'İncelenmemiş yayın yok'}
     >
-      <DraftInbox />
+      <ChangeInbox />
     </Shell>
   );
 }

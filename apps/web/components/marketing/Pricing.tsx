@@ -169,7 +169,13 @@ export function Pricing() {
                   )}
 
                   <Link
-                    href={contact ? `mailto:${CONTACT.email}?subject=Partner%20paketi%20g%C3%B6r%C3%BC%C5%9Fme%20talebi` : '/kayit'}
+                    href={
+                      contact
+                        ? `mailto:${CONTACT.email}?subject=Partner%20paketi%20g%C3%B6r%C3%BC%C5%9Fme%20talebi`
+                        : // The choice made here is carried into signup, so the
+                          // trial starts on the plan the firm actually picked.
+                          `/kayit?paket=${plan.key}&donem=${cycle}`
+                    }
                     className={`glass-sweep mt-6 flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-[14.5px] font-semibold transition-all duration-300 hover:-translate-y-0.5 ${
                       plan.featured
                         ? 'seal-gradient text-white hover:shadow-[0_16px_44px_-14px_rgba(246,27,49,0.65)]'

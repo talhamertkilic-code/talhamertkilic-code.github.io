@@ -1,0 +1,366 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import {
+  AUDIENCE_LABEL,
+  CLIENTS,
+  ORG,
+  formatDateTr,
+  formatDateTimeTr,
+  type GeneratedSummary,
+  type PublishedChange,
+} from '@/lib/panel-data';
+import { summaryFor } from '@/lib/summaries';
+import { SourceText } from './SourceText';
+import { StylePicker } from './StylePicker';
+import { RecipientPicker, type AudienceFilter } from './RecipientPicker';
+
+/**
+ * Reviewing one published change.
+ *
+ * Built in the order a lawyer actually works, which is not the order the
+ * pipeline produces things:
+ *
+ *   1. What was published, and when we saw it.
+ *   2. The flash bulletin - sixty words that answer "does this concern me".
+ *   3. The text itself, with the passages the bulletin leaned on marked, so the
+ *      answer to "where did that come from" is a glance rather than a search.
+ *   4. Only then, a style to write it up in - chosen after they have decided it
+ *      matters, and produced on request rather than eight at a time.
+ *   5. Who it goes to, suggested and overridable.
+ *   6. Approve, which covers both the text and that list.
+ *
+ * The earlier version dropped a finished summary in front of the lawyer and
+ * asked them to trust it. This one shows its working first.
+ */
+export function ReviewChange({ change }: { change: PublishedChange }) {
+  const [summary, setSummary] = useState<GeneratedSummary>(change.flash);
+  const [generating, setGenerating] = useState<string | null>(null);
+  const [produced, setProduced] = useState<string[]>(['flash']);
+  const [body, setBody] = useState(change.flash.bodyTr);
+  const [subject, setSubject] = useState(change.flash.subjectTr);
+  const [editing, setEditing] = useState(false);
+  const [litQuote, setLitQuote] = useState<string | null>(null);
+  const [showText, setShowText] = useState(true);
+
+  const suggested = change.suggestedAudience;
+  const [filter, setFilter] = useState<AudienceFilter>(
+    suggested === 'both' ? 'all' : suggested,
+  );
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+
+  const audience: 'investor' | 'entrepreneur' =
+    filter === 'entrepreneur' ? 'entrepreneur' : 'investor';
+
+  const chosen = useMemo(() => {
+    const sendable = CLIENTS.filter((c) => !c.optedOut);
+    const inFilter =
+      filter === 'all' ? sendable : sendable.filter((c) => c.segmentler.includes(filter));
+    return inFilter.filter((c) => !excluded.has(c.id));
+  }, [filter, excluded]);
+
+  async function pickStyle(style: string) {
+    if (style === summary.style) return;
+    setGenerating(style);
+    // Stands in for the model call. Kept visible rather than instant because a
+    // summary that appears with no elapsed time reads as something that was
+    // already sitting there, which is the impression this screen exists to undo.
+    await new Promise((resolve) => setTimeout(resolve, style === 'flash' ? 220 : 1100));
+    const next = summaryFor(change, style, audience);
+    setSummary(next);
+    setSubject(next.subjectTr);
+    setBody(next.bodyTr);
+    setProduced((prev) => (prev.includes(style) ? prev : [...prev, style]));
+    setEditing(false);
+    setGenerating(null);
+  }
+
+  return (
+    <div className="mx-auto max-w-[1220px]">
+      <Link
+        href="/panel"
+        className="mb-5 inline-flex items-center gap-2 text-[13.5px] text-text-on-paper-muted transition-colors duration-200 hover:text-text-on-paper"
+      >
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
+          <path d="M8.5 3 4.5 7l4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Yayımlananlar
+      </Link>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
+        <div className="min-w-0 space-y-5">
+          {/* ------------------------- 1. what was published ------------------- */}
+          <section className="overflow-hidden rounded-card border border-black/8 bg-paper-50">
+            <div aria-hidden className="seal-gradient h-[3px] w-full" />
+            <div className="px-6 py-5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="cite text-text-on-paper-muted">{change.sourceNameTr}</span>
+                <span aria-hidden className="h-[3px] w-[3px] rounded-full bg-black/20" />
+                <span className="cite text-text-on-paper-muted">{change.officialRef}</span>
+                <span aria-hidden className="h-[3px] w-[3px] rounded-full bg-black/20" />
+                <span className="cite text-text-on-paper-muted">
+                  {formatDateTr(change.publishedAt)} tarihinde yayımlandı
+                </span>
+                {change.urgency === 'critical' && (
+                  <span className="cite ml-auto rounded-full bg-seal-500/10 px-2.5 py-0.5 font-medium text-seal-600">
+                    kritik
+                  </span>
+                )}
+              </div>
+
+              <h2 className="display mt-3 text-[23px] leading-[1.26] text-text-on-paper">
+                {change.title}
+              </h2>
+
+              {/* Provenance of the fetch itself. A firm asked "when did you see
+                  this" should not have to ask us. */}
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-black/8 pt-4">
+                <span className="cite text-text-on-paper-muted">
+                  bize ulaştı: {formatDateTimeTr(change.observedAt)}
+                </span>
+                <a
+                  href={change.sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[13px] text-seal-600 transition-opacity duration-200 hover:opacity-75"
+                >
+                  Kaynağında aç
+                  <span aria-hidden>↗</span>
+                </a>
+                <span className="ml-auto flex flex-wrap gap-1.5">
+                  {change.topics.map((topic) => (
+                    <span
+                      key={topic}
+                      className="rounded-full border border-black/8 px-2.5 py-0.5 text-[12px] text-text-on-paper-muted"
+                    >
+                      {topic}
+                    </span>
+                  ))}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* ------------------------- 2 + 4. the summary ---------------------- */}
+          <section className="overflow-hidden rounded-card border border-black/8 bg-paper-50">
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-black/8 px-6 py-4">
+              <div className="min-w-0">
+                <p className="eyebrow text-seal-600">{summary.styleNameTr}</p>
+                <p className="cite mt-1 text-text-on-paper-muted">
+                  {summary.style === 'flash'
+                    ? 'belge geldiğinde üretildi'
+                    : `${formatDateTimeTr(summary.generatedAt)} · ${summary.model}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditing((v) => !v)}
+                className="shrink-0 rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+              >
+                {editing ? 'Düzenlemeyi bitir' : 'Düzenle'}
+              </button>
+            </header>
+
+            <div className="px-6 py-5">
+              <p className="eyebrow text-text-on-paper-muted">Konu</p>
+              {editing ? (
+                <input
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-seal-500/30 bg-white px-3 py-2 text-[15.5px] font-semibold text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+                />
+              ) : (
+                <p className="mt-1.5 text-[16px] font-semibold leading-[1.4] text-text-on-paper">
+                  {subject}
+                </p>
+              )}
+
+              <div className="mt-5">
+                {editing ? (
+                  <textarea
+                    value={body}
+                    onChange={(e) => setBody(e.target.value)}
+                    rows={14}
+                    className="w-full resize-y rounded-xl border border-seal-500/30 bg-white p-4 text-[15px] leading-[1.78] text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+                  />
+                ) : (
+                  <div className="whitespace-pre-line text-[15px] leading-[1.78] text-text-on-paper">
+                    {body}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* ----------------------- 3. why it says that -------------------- */}
+            <div className="border-t border-black/8 bg-white/50 px-6 py-5">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="display text-[16px] text-text-on-paper">Bu özet neye dayanıyor</h3>
+                <span className="cite text-text-on-paper-muted">
+                  {summary.citations.length} pasaj · tamamı doğrulandı
+                </span>
+              </div>
+
+              <ol className="mt-4 space-y-3.5">
+                {summary.citations.map((citation, i) => (
+                  <li
+                    key={citation.quote}
+                    onMouseEnter={() => setLitQuote(citation.quote)}
+                    onMouseLeave={() => setLitQuote(null)}
+                    className={`rounded-xl border p-4 transition-colors duration-200 ${
+                      litQuote === citation.quote
+                        ? 'border-seal-500/35 bg-seal-500/[0.05]'
+                        : 'border-black/8 bg-paper-50'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span className="rail-number mt-1 shrink-0 text-text-on-paper-muted">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="border-l-2 border-seal-500/40 pl-3 text-[13.5px] italic leading-[1.6] text-text-on-paper">
+                          “{citation.quote}”
+                        </p>
+                        {/* The half that turns provenance into trust. */}
+                        <p className="mt-2.5 text-[13px] leading-[1.65] text-text-on-paper-muted">
+                          <span className="text-text-on-paper">Neden bu pasaj: </span>
+                          {citation.reasonTr}
+                        </p>
+                      </div>
+                      <span
+                        className="cite ml-auto shrink-0 rounded-full bg-verdict-500/12 px-2 py-0.5 text-verdict-600"
+                        title="Alıntı, kaynak metinle birebir karşılaştırıldı"
+                      >
+                        doğrulandı
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+
+              <p className="mt-4 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
+                Her alıntı yayımlanan metinle birebir karşılaştırılır. Doğrulanamayan bir alıntı
+                varsa özet üretilmez — düzeltilmez, size hiç gösterilmez.
+              </p>
+            </div>
+          </section>
+
+          {/* ------------------------ the text as published -------------------- */}
+          <section className="overflow-hidden rounded-card border border-black/8 bg-paper-50">
+            <button
+              type="button"
+              onClick={() => setShowText((v) => !v)}
+              className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left"
+            >
+              <div>
+                <h3 className="display text-[16px] text-text-on-paper">
+                  Yayımlandığı hâliyle tam metin
+                </h3>
+                <p className="cite mt-0.5 text-text-on-paper-muted">
+                  özetin dayandığı pasajlar işaretli
+                </p>
+              </div>
+              <span
+                aria-hidden
+                className={`shrink-0 text-text-on-paper-muted transition-transform duration-300 ${
+                  showText ? 'rotate-180' : ''
+                }`}
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            </button>
+
+            {showText && (
+              <div className="border-t border-black/8 px-6 py-5">
+                <SourceText
+                  text={change.fullText}
+                  citations={summary.citations}
+                  activeQuote={litQuote}
+                  onHoverCitation={setLitQuote}
+                />
+              </div>
+            )}
+          </section>
+
+          {/* --------------------------- style picker -------------------------- */}
+          <section className="rounded-card border border-black/8 bg-paper-50 p-6">
+            <h3 className="display text-[17px] text-text-on-paper">Başka bir biçimde yaz</h3>
+            <p className="mt-1.5 max-w-[62ch] text-[13px] leading-[1.65] text-text-on-paper-muted">
+              Yukarıdaki flaş bülten belge gelir gelmez üretildi. Diğerleri seçtiğinizde üretilir —
+              sekizini birden hazırlamak, yedisini kimse okumadan üretmek olurdu.
+            </p>
+
+            <div className="mt-5">
+              <StylePicker
+                activeStyle={summary.style}
+                generating={generating}
+                generatedStyles={produced}
+                onPick={pickStyle}
+              />
+            </div>
+          </section>
+        </div>
+
+        {/* ------------------------------ right rail ------------------------- */}
+        <aside className="space-y-5 lg:sticky lg:top-[88px]">
+          <RecipientPicker
+            clients={CLIENTS}
+            suggested={suggested}
+            filter={filter}
+            onFilter={setFilter}
+            excluded={excluded}
+            onToggle={(id) =>
+              setExcluded((prev) => {
+                const next = new Set(prev);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+              })
+            }
+            limit={ORG.clientLimit}
+          />
+
+          <section className="rounded-card border border-seal-500/25 bg-white p-5">
+            <p className="text-[13px] leading-[1.65] text-text-on-paper-muted">
+              Onayınız <span className="text-text-on-paper">hem metni hem listeyi</span> kapsar.
+              Onaydan sonra listeye biri eklenirse gönderim durur ve yeniden onayınız istenir.
+            </p>
+
+            <button
+              type="button"
+              disabled={chosen.length === 0 || generating !== null}
+              className="seal-gradient glass-sweep mt-4 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+            >
+              <span className="relative z-10">
+                {chosen.length === 0
+                  ? 'Alıcı seçilmedi'
+                  : `Onayla ve ${chosen.length} müvekkile gönder`}
+              </span>
+            </button>
+
+            <p className="cite mt-2.5 text-center text-text-on-paper-muted">
+              {summary.styleNameTr} · {AUDIENCE_LABEL[audience]} bakışı
+            </p>
+
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+              >
+                Sakla
+              </button>
+              <button
+                type="button"
+                className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper-muted transition-colors duration-200 hover:border-seal-500/40 hover:text-seal-600"
+              >
+                İlgilendirmiyor
+              </button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

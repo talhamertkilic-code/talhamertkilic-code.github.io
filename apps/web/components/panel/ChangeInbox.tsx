@@ -4,68 +4,68 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   AUDIENCE_LABEL,
-  DRAFTS,
+  CHANGES,
   STATUS_LABEL,
-  type Draft,
+  formatDateTr,
   type DraftStatus,
+  type PublishedChange,
 } from '@/lib/panel-data';
 
 /**
- * The draft inbox: the screen a lawyer actually lives in.
+ * What was published, and what still needs a look.
  *
- * Built as a list of substantial rows rather than a dense table. A table wins
- * when you compare values down a column; here the job is to decide one document
- * at a time - is this mine, who does it touch, is it urgent - and a row with
- * room to breathe answers that faster than eight narrow columns.
+ * The row shows the flash bulletin rather than the title alone. A regulation's
+ * official title says almost nothing - "…Değişiklik Yapılmasına Dair
+ * Yönetmelik" describes half of everything the Gazette prints - so the line
+ * that decides whether to open it is the sixty-word summary underneath.
  *
- * Urgency is carried by a coloured spine on the left edge rather than by a
- * badge. Badges compete with the title for attention; a spine is read without
- * being looked at.
+ * A list of substantial rows rather than a table: the job here is one document
+ * at a time, and a row with room answers "is this mine" faster than eight narrow
+ * columns do.
  */
 
 const FILTERS: { key: DraftStatus | 'all'; label: string }[] = [
-  { key: 'pending_review', label: 'Onay bekliyor' },
-  { key: 'edited', label: 'Düzenlendi' },
+  { key: 'pending_review', label: 'İncelenmedi' },
+  { key: 'edited', label: 'Üzerinde çalışılan' },
   { key: 'approved', label: 'Onaylandı' },
   { key: 'all', label: 'Tümü' },
 ];
 
-export function DraftInbox() {
+export function ChangeInbox() {
   const [filter, setFilter] = useState<DraftStatus | 'all'>('pending_review');
   const [query, setQuery] = useState('');
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr');
-    return DRAFTS.filter((draft) => {
-      if (filter !== 'all' && draft.status !== filter) return false;
+    return CHANGES.filter((change) => {
+      if (filter !== 'all' && change.status !== filter) return false;
       if (!needle) return true;
       return (
-        draft.title.toLocaleLowerCase('tr').includes(needle) ||
-        draft.officialRef.toLocaleLowerCase('tr').includes(needle) ||
-        draft.topics.some((t) => t.toLocaleLowerCase('tr').includes(needle))
+        change.title.toLocaleLowerCase('tr').includes(needle) ||
+        change.officialRef.toLocaleLowerCase('tr').includes(needle) ||
+        change.flash.subjectTr.toLocaleLowerCase('tr').includes(needle) ||
+        change.topics.some((t) => t.toLocaleLowerCase('tr').includes(needle))
       );
     });
   }, [filter, query]);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();
-    for (const draft of DRAFTS) map.set(draft.status, (map.get(draft.status) ?? 0) + 1);
-    map.set('all', DRAFTS.length);
+    for (const change of CHANGES) map.set(change.status, (map.get(change.status) ?? 0) + 1);
+    map.set('all', CHANGES.length);
     return map;
   }, []);
 
   return (
     <div className="mx-auto max-w-[1080px]">
-      {/* ----------------------------- controls ----------------------------- */}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
-          aria-label="Taslak durumu"
+          aria-label="Durum"
           className="flex gap-1 overflow-x-auto rounded-xl border border-black/8 bg-paper-50 p-1"
         >
           {FILTERS.map((item) => {
             const active = filter === item.key;
-            const count = counts.get(item.key) ?? 0;
             return (
               <button
                 key={item.key}
@@ -81,7 +81,7 @@ export function DraftInbox() {
               >
                 {item.label}
                 <span className={`cite ${active ? 'text-text-on-ink-muted' : 'text-text-on-paper-muted'}`}>
-                  {count}
+                  {counts.get(item.key) ?? 0}
                 </span>
               </button>
             );
@@ -89,7 +89,7 @@ export function DraftInbox() {
         </div>
 
         <label className="relative sm:w-[260px]">
-          <span className="sr-only">Taslaklarda ara</span>
+          <span className="sr-only">Ara</span>
           <svg
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-on-paper-muted"
             width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden
@@ -106,14 +106,13 @@ export function DraftInbox() {
         </label>
       </div>
 
-      {/* ------------------------------- list -------------------------------- */}
       {visible.length === 0 ? (
         <Empty query={query} />
       ) : (
         <ul className="space-y-3">
-          {visible.map((draft, i) => (
-            <li key={draft.id} className="reveal" data-seen="true" style={{ '--reveal-delay': `${i * 50}ms` } as React.CSSProperties}>
-              <DraftRow draft={draft} />
+          {visible.map((change) => (
+            <li key={change.id}>
+              <ChangeRow change={change} />
             </li>
           ))}
         </ul>
@@ -122,78 +121,72 @@ export function DraftInbox() {
   );
 }
 
-const SPINE: Record<Draft['urgency'], string> = {
+const SPINE: Record<PublishedChange['urgency'], string> = {
   critical: 'bg-gradient-to-b from-seal-400 to-seal-600',
   normal: 'bg-brass-400/70',
   low: 'bg-black/12',
 };
 
-function DraftRow({ draft }: { draft: Draft }) {
-  const primary = draft.summaries[0];
-  const active = draft.recipients.filter((r) => r.selection !== 'removed_by_lawyer').length;
-
+function ChangeRow({ change }: { change: PublishedChange }) {
   return (
     <Link
-      href={`/panel/taslak/${draft.id}`}
-      className="group relative flex gap-0 overflow-hidden rounded-card border border-black/8 bg-paper-50 transition-all duration-300 hover:border-black/16 hover:bg-white hover:shadow-[0_10px_30px_-16px_rgba(0,0,0,0.25)]"
+      href={`/panel/mevzuat/${change.id}`}
+      className="group relative flex overflow-hidden rounded-card border border-black/8 bg-paper-50 transition-all duration-300 hover:border-black/16 hover:bg-white hover:shadow-[0_10px_30px_-16px_rgba(0,0,0,0.25)]"
     >
-      {/* Urgency spine. */}
-      <span aria-hidden className={`w-[3px] shrink-0 ${SPINE[draft.urgency]}`} />
+      <span aria-hidden className={`w-[3px] shrink-0 ${SPINE[change.urgency]}`} />
 
       <div className="min-w-0 flex-1 p-5 sm:p-6">
-        {/* Line 1: where it came from, and when. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="cite text-text-on-paper-muted">{draft.sourceNameTr}</span>
+          <span className="cite text-text-on-paper-muted">{change.sourceNameTr}</span>
           <span aria-hidden className="h-[3px] w-[3px] rounded-full bg-black/20" />
-          <span className="cite text-text-on-paper-muted">{draft.officialRef}</span>
+          <span className="cite text-text-on-paper-muted">{change.officialRef}</span>
           <span aria-hidden className="h-[3px] w-[3px] rounded-full bg-black/20" />
-          <span className="cite text-text-on-paper-muted">{formatDate(draft.publishedAt)}</span>
-
-          {draft.urgency === 'critical' && (
+          <span className="cite text-text-on-paper-muted">{formatDateTr(change.publishedAt)}</span>
+          {change.urgency === 'critical' && (
             <span className="cite ml-auto rounded-full bg-seal-500/10 px-2.5 py-0.5 font-medium text-seal-600">
               kritik
             </span>
           )}
         </div>
 
-        {/* Line 2: the title, which is the thing being decided about. */}
+        {/* The flash bulletin's subject leads. The official title is beneath it,
+            because the title is what it is called and this is what it says. */}
         <h2 className="display mt-2.5 text-[18px] leading-[1.32] text-text-on-paper sm:text-[19px]">
-          {draft.title}
+          {change.flash.subjectTr}
         </h2>
 
-        {/* Line 3: the summary's own subject line. */}
-        {primary && (
-          <p className="mt-2 line-clamp-2 text-[14px] leading-[1.62] text-text-on-paper-muted">
-            {primary.subjectTr}
-          </p>
-        )}
+        <p className="mt-2 line-clamp-2 text-[14px] leading-[1.62] text-text-on-paper-muted">
+          {change.flash.bodyTr}
+        </p>
 
-        {/* Line 4: the facts that decide what happens next. */}
+        <p className="cite mt-2.5 line-clamp-1 text-text-on-paper-muted/70">{change.title}</p>
+
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Chip>{AUDIENCE_LABEL[draft.audience]}</Chip>
-          <Chip>{active} müvekkil</Chip>
-          <Chip>{draft.summaries.length} özet stili</Chip>
-          {draft.topics.map((topic) => (
-            <Chip key={topic} subtle>
+          <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[12px] text-text-on-paper">
+            önerilen: {AUDIENCE_LABEL[change.suggestedAudience]}
+          </span>
+          {change.topics.map((topic) => (
+            <span
+              key={topic}
+              className="rounded-full border border-black/8 px-2.5 py-1 text-[12px] text-text-on-paper-muted"
+            >
               {topic}
-            </Chip>
+            </span>
           ))}
-
           <span
             className={`cite ml-auto rounded-full px-2.5 py-1 ${
-              draft.status === 'approved'
+              change.status === 'approved'
                 ? 'bg-verdict-500/10 text-verdict-600'
-                : draft.status === 'edited'
+                : change.status === 'edited'
                   ? 'bg-brass-400/12 text-brass-500'
                   : 'bg-black/[0.05] text-text-on-paper-muted'
             }`}
           >
-            {STATUS_LABEL[draft.status]}
+            {STATUS_LABEL[change.status]}
           </span>
         </div>
       </div>
 
-      {/* Affordance: the row moves you somewhere. */}
       <span
         aria-hidden
         className="flex shrink-0 items-center pr-5 text-text-on-paper-muted transition-transform duration-300 group-hover:translate-x-1 group-hover:text-seal-600"
@@ -206,37 +199,17 @@ function DraftRow({ draft }: { draft: Draft }) {
   );
 }
 
-function Chip({ children, subtle = false }: { children: React.ReactNode; subtle?: boolean }) {
-  return (
-    <span
-      className={`rounded-full px-2.5 py-1 text-[12px] ${
-        subtle
-          ? 'border border-black/8 text-text-on-paper-muted'
-          : 'bg-black/[0.05] text-text-on-paper'
-      }`}
-    >
-      {children}
-    </span>
-  );
-}
-
 function Empty({ query }: { query: string }) {
   return (
     <div className="rounded-card border border-dashed border-black/12 bg-paper-50 px-6 py-16 text-center">
       <p className="display text-[20px] text-text-on-paper">
-        {query ? 'Aramanıza uyan taslak yok' : 'Bu kutuda taslak yok'}
+        {query ? 'Aramanıza uyan yayın yok' : 'Bu kutuda bir şey yok'}
       </p>
       <p className="mx-auto mt-2 max-w-[46ch] text-[14px] leading-[1.7] text-text-on-paper-muted">
         {query
           ? 'Farklı bir başlık, RG sayısı veya konu deneyin.'
-          : 'Kaynaklar her gün taranıyor. Sizi ilgilendiren bir değişiklik yayımlandığında taslağı burada göreceksiniz.'}
+          : 'Kaynaklar her gün taranıyor. Sizi ilgilendiren bir değişiklik yayımlandığında burada göreceksiniz.'}
       </p>
     </div>
-  );
-}
-
-function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' }).format(
-    new Date(iso),
   );
 }

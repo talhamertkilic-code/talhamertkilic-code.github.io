@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { AuthShell } from '@/components/auth/AuthShell';
-import { Field } from '@/components/auth/Field';
+import { GoogleButton } from '@/components/auth/GoogleButton';
+import { ChosenPlan } from '@/components/auth/ChosenPlan';
 import { TRIAL, PLANS } from '@/lib/product';
 
 export const metadata = {
@@ -12,7 +14,7 @@ export default function SignUpPage() {
   return (
     <AuthShell
       title={`${TRIAL.days} gün ücretsiz deneyin`}
-      lede="Kart bilgisi istemiyoruz. Deneme bitiminde hesabınız kendiliğinden durur; devam etmek isterseniz ödeme bilgilerinizi o zaman istiyoruz."
+      lede="Google hesabınızla girin, kayıt biter. Kart bilgisi istemiyoruz; deneme bitiminde hesabınız kendiliğinden durur."
       footer={
         <>
           Zaten hesabınız var mı?{' '}
@@ -23,57 +25,45 @@ export default function SignUpPage() {
       }
       aside={<SignUpAside />}
     >
-      <form className="space-y-4" action="/panel">
-        <Field
-          id="buro"
-          name="buro"
-          label="Büro adı"
-          placeholder="Örnek Hukuk Bürosu"
-          required
-          autoComplete="organization"
-        />
-        <Field
-          id="ad"
-          name="ad"
-          label="Ad soyad"
-          placeholder="Av. Ada Yılmaz"
-          required
-          autoComplete="name"
-        />
-        <Field
-          id="eposta"
-          name="eposta"
-          type="email"
-          label="E-posta"
-          placeholder="ada@buronuz.com"
-          required
-          autoComplete="email"
-          hint="Deneme her e-posta adresi için bir kez geçerlidir."
-        />
-        <Field
-          id="sifre"
-          name="sifre"
-          type="password"
-          label="Şifre"
-          placeholder="En az 10 karakter"
-          required
-          minLength={10}
-          autoComplete="new-password"
-        />
+      <div className="space-y-5">
+        {/* Which package, before the button rather than after it. */}
+        <Suspense fallback={<div className="h-[68px] rounded-xl bg-paper-50" />}>
+          <ChosenPlan />
+        </Suspense>
 
-        <button
-          type="submit"
-          className="seal-gradient glass-sweep mt-2 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.6)]"
-        >
-          <span className="relative z-10">{TRIAL.days} gün ücretsiz başlat</span>
-        </button>
+        <GoogleButton label="Google ile devam et" />
 
-        <p className="pt-1 text-[12px] leading-[1.6] text-text-on-paper-muted">
+        <div className="space-y-2.5 border-t border-black/8 pt-5">
+          <Note>
+            Mevzudar için ayrı bir şifre oluşturmuyorsunuz. Giriş her zaman Google hesabınızla
+            olur — unutulacak, sızacak ya da paylaşılacak bir parola yok.
+          </Note>
+          <Note>
+            Ücretsiz deneme her e-posta adresi için <strong className="font-semibold text-text-on-paper">bir kez</strong>{' '}
+            geçerlidir. Hesabınızı silseniz de aynı adresle ikinci bir deneme açılmaz.
+          </Note>
+          <Note>
+            Büro adınızı ve ekibinizi girişten sonra panelde tamamlarsınız; birkaç saniyelik iş.
+          </Note>
+        </div>
+
+        <p className="text-[12px] leading-[1.6] text-text-on-paper-muted">
           Devam ederek kullanım koşullarını ve aydınlatma metnini kabul etmiş olursunuz. Müvekkil
           verisi işlemeye başlamadan önce ayrıca veri işleyen sözleşmesini imzalamanız gerekir.
         </p>
-      </form>
+      </div>
     </AuthShell>
+  );
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-2.5 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
+      <svg className="mt-[4px] shrink-0 text-seal-500" width="11" height="11" viewBox="0 0 11 11" fill="none" aria-hidden>
+        <path d="M1.8 5.6 4.2 8 9.2 2.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span>{children}</span>
+    </p>
   );
 }
 

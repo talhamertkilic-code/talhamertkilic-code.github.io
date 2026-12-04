@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AuthShell } from '@/components/auth/AuthShell';
-import { Field } from '@/components/auth/Field';
+import { GoogleButton } from '@/components/auth/GoogleButton';
 import { TRIAL } from '@/lib/product';
 
 export const metadata = { title: 'Giriş' };
@@ -9,7 +9,7 @@ export default function SignInPage() {
   return (
     <AuthShell
       title="Tekrar hoş geldiniz"
-      lede="Büronuzun taslak kutusuna dönün."
+      lede="Büronuzun kutusuna dönün."
       footer={
         <>
           Hesabınız yok mu?{' '}
@@ -20,50 +20,18 @@ export default function SignInPage() {
       }
       aside={<SignInAside />}
     >
-      <form className="space-y-4" action="/panel">
-        <Field
-          id="eposta"
-          name="eposta"
-          type="email"
-          label="E-posta"
-          placeholder="ada@buronuz.com"
-          required
-          autoComplete="email"
-        />
-        <Field
-          id="sifre"
-          name="sifre"
-          type="password"
-          label="Şifre"
-          placeholder="••••••••••"
-          required
-          autoComplete="current-password"
-        />
+      <div className="space-y-5">
+        <GoogleButton label="Google ile giriş yap" />
 
-        <div className="flex items-center justify-between pt-1">
-          <label className="flex items-center gap-2 text-[13px] text-text-on-paper-muted">
-            <input
-              type="checkbox"
-              name="hatirla"
-              className="h-[15px] w-[15px] rounded border-black/20 accent-[#d51b2f]"
-            />
-            Beni hatırla
-          </label>
-          <Link
-            href="/sifre-sifirla"
-            className="text-[13px] text-text-on-paper-muted underline underline-offset-4 hover:text-text-on-paper"
-          >
-            Şifremi unuttum
-          </Link>
-        </div>
-
-        <button
-          type="submit"
-          className="seal-gradient glass-sweep mt-2 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.6)]"
-        >
-          <span className="relative z-10">Giriş yap</span>
-        </button>
-      </form>
+        <p className="border-t border-black/8 pt-5 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
+          Mevzudar’ın ayrı bir şifresi yok. Hesabınıza her zaman Google ile girersiniz; bu yüzden
+          burada sıfırlanacak bir parola da bulunmaz. Büronuzdan başka biri erişmeli ise{' '}
+          <Link href="/panel/uyeler" className="text-text-on-paper underline underline-offset-4">
+            ekip sayfasından
+          </Link>{' '}
+          davet edin.
+        </p>
+      </div>
     </AuthShell>
   );
 }
@@ -82,8 +50,8 @@ function SignInAside() {
       </h2>
 
       <p className="mt-5 text-[14.5px] leading-[1.72] text-text-on-ink-muted">
-        Sizi ilgilendiren değişiklikler ayrıldı, özetlendi ve kutunuzda bekliyor. Onaylamadan
-        hiçbiri kimseye gitmez.
+        Sizi ilgilendiren değişiklikler ayrıldı, ham metniyle birlikte kutunuzda bekliyor. Özeti
+        hangi biçimde isteyeceğinize siz karar verirsiniz; onaylamadan hiçbiri kimseye gitmez.
       </p>
     </div>
   );

@@ -82,7 +82,7 @@ export const PLANS: readonly Plan[] = [
     trialDays: 5,
     featuresTr: [
       'Solo’daki her şey',
-      'Müvekkil listesi ve hedefli gönderim',
+      '50 müvekkile kadar liste ve gönderim',
       'Büronun kendi Gmail hesabından, büronun adıyla',
       'Onay alıcı listesini de kapsar — liste değişirse gönderim durur',
       'Otomatik abonelikten çıkma ve bastırma listesi',
@@ -103,7 +103,7 @@ export const PLANS: readonly Plan[] = [
     trialDays: null,
     featuresTr: [
       'Büro’daki her şey',
-      'Sınırsız kullanıcı koltuğu',
+      'Sınırsız kullanıcı koltuğu ve sınırsız müvekkil',
       'Büronuza özel kaynak ekleme',
       'Özel özet stili ve şablon',
       'Öncelikli destek ve devreye alma',
@@ -120,17 +120,27 @@ export interface SummaryStyle {
   nameTr: string;
   /** What the prompt actually asks for, shortened. */
   descTr: string;
+  /**
+   * When a lawyer would reach for this one.
+   *
+   * Eight names on a screen is a menu in a language the reader does not speak.
+   * The name says what it is called; this says what it is for, which is the
+   * only thing that makes the choice obvious in the two seconds it deserves.
+   */
+  whenTr: string;
+  /** Roughly how long the output runs, so the choice carries its cost. */
+  lengthTr: string;
 }
 
 export const SUMMARY_STYLES: readonly SummaryStyle[] = [
-  { key: 'flash', nameTr: 'Flaş Bülten', descTr: '60–90 kelime. Ne oldu, kime dokunuyor, ne zaman yürürlükte. Telefonda tek bakışta.' },
-  { key: 'executive', nameTr: 'Yönetici Özeti', descTr: '200–300 kelime. Bağlam, değişen ne, pratik etki, önerilen aksiyon.' },
-  { key: 'action_list', nameTr: 'Aksiyon Listesi', descTr: 'Madde madde “şunu yap”. Her maddede sorumlu ve varsa son tarih.' },
-  { key: 'before_after', nameTr: 'Önce / Sonra', descTr: 'Eski hüküm ve yeni hüküm yan yana. Değişen ibare aynen alıntılanır.' },
-  { key: 'risk_card', nameTr: 'Risk & Yaptırım Kartı', descTr: 'İhlalde ne olur, idari para cezası aralığı, uyum takvimi.' },
-  { key: 'client_letter', nameTr: 'Müvekkile Mektup', descTr: 'Doğrudan gönderilebilecek, jargonu azaltılmış nazik e-posta metni.' },
-  { key: 'faq', nameTr: 'Soru-Cevap', descTr: 'Müvekkilin gerçekten soracağı 3–5 soru ve kısa cevapları.' },
-  { key: 'technical', nameTr: 'Teknik Şerh', descTr: 'Hukukçudan hukukçuya. Madde numaraları, atıf zinciri, geçiş hükümleri.' },
+  { key: 'flash', nameTr: 'Flaş Bülten', descTr: '60–90 kelime. Ne oldu, kime dokunuyor, ne zaman yürürlükte. Telefonda tek bakışta.' , whenTr: 'Aciliyeti ölçmek için. Önce buna bakıp devam edip etmeyeceğinize karar verirsiniz.', lengthTr: '60–90 kelime' },
+  { key: 'executive', nameTr: 'Yönetici Özeti', descTr: '200–300 kelime. Bağlam, değişen ne, pratik etki, önerilen aksiyon.' , whenTr: 'Ortağınıza ya da kendinize not. Konuyu bir kerede oturtur.', lengthTr: '200–300 kelime' },
+  { key: 'action_list', nameTr: 'Aksiyon Listesi', descTr: 'Madde madde “şunu yap”. Her maddede sorumlu ve varsa son tarih.' , whenTr: 'Müvekkilin uyum ekibine verilecekse. Kim, neyi, ne zaman yapacak.', lengthTr: '5–10 madde' },
+  { key: 'before_after', nameTr: 'Önce / Sonra', descTr: 'Eski hüküm ve yeni hüküm yan yana. Değişen ibare aynen alıntılanır.' , whenTr: 'Hangi ibarenin değiştiğini kanıtlamanız gerektiğinde. Dilekçeye de girer.', lengthTr: 'değişen madde kadar' },
+  { key: 'risk_card', nameTr: 'Risk & Yaptırım Kartı', descTr: 'İhlalde ne olur, idari para cezası aralığı, uyum takvimi.' , whenTr: 'Müvekkil “ne olur yapmazsak” diye sorduğunda. Yaptırım ve takvim bir arada.', lengthTr: '1 sayfa' },
+  { key: 'client_letter', nameTr: 'Müvekkile Mektup', descTr: 'Doğrudan gönderilebilecek, jargonu azaltılmış nazik e-posta metni.' , whenTr: 'Doğrudan göndereceğiniz metin. Düzenleyip imzalamanız yeterli.', lengthTr: '150–250 kelime' },
+  { key: 'faq', nameTr: 'Soru-Cevap', descTr: 'Müvekkilin gerçekten soracağı 3–5 soru ve kısa cevapları.' , whenTr: 'Birden çok müvekkil aynı şeyi soracaksa. Cevabı bir kez yazın.', lengthTr: '3–5 soru' },
+  { key: 'technical', nameTr: 'Teknik Şerh', descTr: 'Hukukçudan hukukçuya. Madde numaraları, atıf zinciri, geçiş hükümleri.' , whenTr: 'Dosyaya koyacaksanız ya da hukukçu meslektaşa göndereceksiniz.', lengthTr: '300–500 kelime' },
 ] as const;
 
 /**

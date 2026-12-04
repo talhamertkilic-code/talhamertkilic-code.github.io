@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { Reveal } from '@/components/ui/Reveal';
 import { Logo } from '@/components/ui/Logo';
 import { CONTACT, TRIAL } from '@/lib/product';
@@ -43,8 +42,8 @@ export function Closing() {
 
           <Reveal delay={280}>
             <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
-              <Link
-                href="/kayit"
+              <a
+                href="#fiyat"
                 className="glass-sweep group relative inline-flex items-center gap-2.5 rounded-full bg-white px-7 py-4 text-[15px] font-semibold text-ink-900 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-14px_rgba(246,27,49,0.6)]"
               >
                 <span className="relative z-10">{TRIAL.days} gün ücretsiz dene</span>
@@ -54,7 +53,7 @@ export function Closing() {
                 >
                   <path d="M3 7.5h9m0 0L8.5 4m3.5 3.5L8.5 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-              </Link>
+              </a>
               <a
                 href={`mailto:${CONTACT.email}?subject=Mevzudar%20hakk%C4%B1nda`}
                 className="inline-flex items-center rounded-full border border-white/14 px-7 py-4 text-[15px] text-text-on-ink transition-all duration-300 hover:border-white/30 hover:bg-white/[0.04]"

@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { LiveDocument } from './LiveDocument';
 
 /**
@@ -79,8 +78,8 @@ export function Hero() {
           </p>
 
           <div className="anim-rise mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center" style={{ animationDelay: '820ms' }}>
-            <Link
-              href="/kayit"
+            <a
+              href="#fiyat"
               className="glass-sweep group relative inline-flex items-center justify-center gap-2.5 rounded-full bg-white px-6 py-3.5 text-[14.5px] font-semibold text-ink-900 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-12px_rgba(246,27,49,0.5)]"
             >
               <span className="relative z-10">5 gün ücretsiz dene</span>
@@ -90,7 +89,7 @@ export function Hero() {
               >
                 <path d="M3 7.5h9m0 0L8.5 4m3.5 3.5L8.5 11" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-            </Link>
+            </a>
 
             <a
               href="#nasil"
