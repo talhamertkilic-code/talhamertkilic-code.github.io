@@ -1,0 +1,98 @@
+/**
+ * What the operations page reads, and how it says it.
+ *
+ * The shapes mirror `operationsSnapshot` in packages/db. They are re-declared
+ * rather than imported because this file runs in a browser: the page fetches the
+ * API directly, so nothing of the data layer - and no database driver - has to
+ * be in the bundle.
+ *
+ * Everything here is about robots and clocks. No firm, no client, no address.
+ */
+
+export interface SourceActivity {
+  key: string;
+  nameTr: string;
+  status: string;
+  lastAttemptAt: string | null;
+  lastDocumentAt: string | null;
+  attempts24h: number;
+  failures24h: number;
+  documents7d: number;
+  frozenUntil: string | null;
+}
+
+export interface OperationsSnapshot {
+  takenAt: string;
+  findings: string[];
+  sources: SourceActivity[];
+  queues: { queue: string; waiting: number; oldestMinutes: number | null }[];
+  workers: { role: string; lastSeenAt: string; minutesAgo: number }[];
+  alerts: {
+    id: string;
+    severity: string;
+    messageTr: string;
+    firstSeenAt: string;
+    occurrenceCount: number;
+    acknowledged: boolean;
+    notified: boolean;
+  }[];
+  totals: {
+    attempts24h: number;
+    failures24h: number;
+    documents24h: number;
+    summaries24h: number;
+    lastAttemptAt: string | null;
+    lastDocumentAt: string | null;
+  };
+}
+
+/** Istanbul, always. The person reading this is on that clock. */
+export function clock(iso: string | null): string {
+  if (!iso) return '—';
+  return new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+/** "4 dk önce" rather than a timestamp somebody has to subtract in their head. */
+export function ago(iso: string | null, now: Date = new Date()): string {
+  if (!iso) return 'hiç';
+  const minutes = Math.floor((now.getTime() - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return 'az önce';
+  if (minutes < 60) return `${minutes} dk önce`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours} sa önce`;
+  return `${Math.floor(hours / 24)} gün önce`;
+}
+
+export type SourceVerdict = 'frozen' | 'never' | 'failing' | 'quiet' | 'working' | 'off';
+
+/**
+ * One word for a source, and the reason it is that word.
+ *
+ * `quiet` is the one worth having: a source can be fetched on schedule, return
+ * 200 every time and still have produced nothing for a week, which is what a
+ * silently broken parser looks like from the outside. A page that only showed
+ * errors would call that healthy.
+ */
+export function verdict(source: SourceActivity, now: Date = new Date()): SourceVerdict {
+  if (source.status !== 'active') return 'off';
+  if (source.frozenUntil && new Date(source.frozenUntil) > now) return 'frozen';
+  if (source.lastAttemptAt === null) return 'never';
+  if (source.failures24h > 0) return 'failing';
+  if (source.documents7d === 0) return 'quiet';
+  return 'working';
+}
+
+export const VERDICT_TR: Record<SourceVerdict, { label: string; tone: 'good' | 'warn' | 'bad' | 'off' }> = {
+  working: { label: 'çalışıyor', tone: 'good' },
+  quiet: { label: '7 gündür üretmedi', tone: 'warn' },
+  failing: { label: 'hata veriyor', tone: 'bad' },
+  frozen: { label: 'devre kesici açık', tone: 'bad' },
+  never: { label: 'hiç okunmadı', tone: 'bad' },
+  off: { label: 'kapalı', tone: 'off' },
+};

@@ -169,9 +169,24 @@ const callbackQuerySchema = z.object({
     .optional(),
 });
 
+/**
+ * A plain message to the bot.
+ *
+ * Only what a command needs: who said it, in which chat, and the text. Names,
+ * photos and the rest of what Telegram sends are dropped at the boundary rather
+ * than carried into the process - the less of a person's account we hold, the
+ * less there is to spill (CLAUDE.md red line #6).
+ */
+const messageSchema = z.object({
+  message_id: z.number().optional(),
+  chat: z.object({ id: z.number() }),
+  text: z.string().optional(),
+});
+
 const updateSchema = z.object({
   update_id: z.number(),
   callback_query: callbackQuerySchema.optional(),
+  message: messageSchema.optional(),
 });
 
 const getUpdatesSchema = z.object({

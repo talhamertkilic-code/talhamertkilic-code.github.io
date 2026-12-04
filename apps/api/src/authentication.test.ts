@@ -210,6 +210,10 @@ const PUBLIC: Record<string, string> = {
   davet: 'accepting an invitation, same',
   kvkk: 'the data-subject request form is for people who are not users',
   oauth: "Google's callback arrives without our bearer token",
+  // One shared operator token, and data that belongs to no tenant: source names,
+  // timestamps and counts. The people who read it are not users of the product,
+  // so there is no session for it to sit behind.
+  operasyon: 'the operations view carries an operator token rather than a session',
   saglik: 'watched externally, and says nothing but ok',
   // Only /takvim/ics/:token is open; /takvim and /takvim/abonelik sit behind the
   // prefix block and are among the endpoints proven above to refuse an anonymous

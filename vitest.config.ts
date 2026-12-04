@@ -10,5 +10,21 @@ export default defineConfig({
      * Adapters are exercised against recorded fixtures instead.
      */
     globals: false,
+
+    /**
+     * The live suite is limited by a connection pool, not by this machine.
+     *
+     * Supabase's pooler allows 15 clients in session mode. Every `*.live.test.ts`
+     * file opens its own connection, vitest runs files in parallel across as many
+     * workers as there are cores, and past fifteen the extras are refused with
+     * `EMAXCONNSESSION` - which surfaces as a dozen unrelated assertions failing
+     * at once and passing when re-run alone. Measured on 2026-09-18, with the
+     * worker and the API also holding sessions.
+     *
+     * Four is comfortably under the ceiling with room for a worker, an API and a
+     * psql session beside it. The whole suite is a few seconds slower and stops
+     * being a coin flip, which is the trade every flaky suite should make.
+     */
+    maxWorkers: 4,
   },
 });

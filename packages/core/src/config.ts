@@ -175,6 +175,16 @@ const envSchema = z.object({
    */
   HEALTHCHECK_PING_URL: z.preprocess(emptyAsUndefined, z.url().optional()),
 
+  /**
+   * The operations view's one credential.
+   *
+   * Not a user session: the data behind it belongs to no tenant, and the
+   * people who read it are not users of the product. Unset means the
+   * endpoint refuses everybody, which is the right default for a thing
+   * whose whole protection is one shared string.
+   */
+  OPS_TOKEN: z.string().min(24, 'OPS_TOKEN en az 24 karakter olmalı.').optional(),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

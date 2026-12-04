@@ -203,6 +203,9 @@ describe('the scheduler carries no business logic', () => {
     else scheduled.set(name, body ?? '');
   }
 
+  /** The jobs that speak without the worker, because the worker may be the fault. */
+  const OUT_OF_BAND = ['app.watchdog_run(', 'app.operations_digest('];
+
   const cronBodies = [
     ...scheduled.values(),
     // Replacements through alter_job carry no job name here; they are bodies the
@@ -227,12 +230,16 @@ describe('the scheduler carries no business logic', () => {
    * noticing that the law changed.
    */
   it.each(cronBodies)('only enqueues: %s', (body: string) => {
-    // One exception, and it is the reason the rule exists rather than a hole in
-    // it. The watchman must *not* enqueue: on 2026-09-18 the system had been
-    // dead for eight days and every alarm about the outage was sitting in a
-    // queue behind the outage. Its body is still a single function call, so no
-    // logic lives in the cron expression - which is the part this rule protects.
-    if (body.includes('app.watchdog_run(')) {
+    // Two exceptions, and they are the reason the rule exists rather than a hole
+    // in it. On 2026-09-18 the system had been dead for eight days and every
+    // alarm about the outage was sitting in a queue behind the outage, because
+    // the only way to say anything went through the worker. The watchman and the
+    // morning report speak from inside the database instead, so they must not
+    // enqueue - that is the whole point of them.
+    //
+    // Each body is still a single function call, so no logic lives in the cron
+    // expression, which is the part this rule actually protects.
+    if (OUT_OF_BAND.some((name) => body.includes(name))) {
       expect(body).not.toMatch(/app\.enqueue/);
       expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
       return;

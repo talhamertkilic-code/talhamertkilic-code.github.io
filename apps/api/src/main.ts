@@ -68,6 +68,7 @@ import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import { patchPlan } from './plan-routes.js';
 import { deleteAccount } from './account-routes.js';
+import { getOperations, operationsPreflight } from './operations-routes.js';
 import {
   deleteInvitation,
   deleteMember,
@@ -400,6 +401,23 @@ function send(res: ServerResponse, response: HttpResponse): void {
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   const method = req.method ?? 'GET';
+
+  // The operations view. Before everything authenticated, because it carries no
+  // session: one shared operator token, and data that belongs to no tenant.
+  if (url.pathname === '/operasyon') {
+    const origin = req.headers.origin;
+    if (method === 'OPTIONS') { send(res, operationsPreflight(origin)); return; }
+    if (method === 'GET') {
+      const refused = limited(req, RATE_LIMITS.authenticated, 'operasyon');
+      if (refused) { send(res, refused); return; }
+      send(res, await getOperations(
+        { db: db.owner, token: config.OPS_TOKEN, log: (event) => logger.info(event) },
+        req.headers.authorization,
+        origin,
+      ));
+      return;
+    }
+  }
 
   if (url.pathname === '/saglik') {
     // Watched externally: an alerting system inside the thing it monitors cannot

@@ -3,10 +3,12 @@ import {
   answerCallbackQuery,
   getUpdates,
   parseAckCallback,
+  parseCommand,
   pressedBy,
   sendToAll,
   type TelegramConfig,
 } from '@mr/alerts';
+import { runCommand } from './operator-commands.js';
 import { acknowledgeAlert, type Database } from '@mr/db';
 import type { ConsumerHandle } from './consumer.js';
 
@@ -82,6 +84,7 @@ export function startTelegramInbox(options: TelegramInboxOptions): ConsumerHandl
         if (!running) break;
         try {
           await handlePress(update);
+          await handleCommand(update);
         } catch (error) {
           // One malformed press must not stop the loop, and it must not stop the
           // offset from advancing either - otherwise it would be redelivered
@@ -96,6 +99,50 @@ export function startTelegramInbox(options: TelegramInboxOptions): ConsumerHandl
       if (batch.nextOffset !== undefined) offset = batch.nextOffset;
     }
   })();
+
+  /**
+   * Text sent to the bot.
+   *
+   * The same loop as the buttons, because `getUpdates` is one stream and
+   * splitting it across two readers would have them fighting over the offset.
+   *
+   * The chat id check is the whole of the authorisation, and it is here rather
+   * than in the parser on purpose: a parser that also decides who may speak is
+   * one somebody will reuse without the check. This bot can reach government
+   * websites in our name, so an unknown chat gets silence - not an error, which
+   * would confirm the bot exists to whoever is probing it.
+   */
+  async function handleCommand(update: Awaited<ReturnType<typeof getUpdates>>['updates'][number]) {
+    const message = update.message;
+    const command = parseCommand(message?.text);
+    if (!command || !message) return;
+
+    const fromChatId = String(message.chat?.id ?? '');
+    if (!telegram.chatIds.includes(fromChatId)) {
+      log({ level: 'warn', event: 'telegram_command_from_unknown_chat', chatId: fromChatId });
+      return;
+    }
+
+    log({ event: 'telegram_command', kind: command.kind, chatId: fromChatId });
+
+    let reply: string;
+    try {
+      reply = await runCommand({ db, log }, command);
+    } catch (error) {
+      // The operator asked a question and is owed an answer, even when the
+      // answer is that we could not look it up.
+      log({ level: 'error', event: 'telegram_command_failed', kind: command.kind, error: String(error) });
+      reply = 'Bakamadım: veritabanına ulaşılamadı. Sistem tümden düşmüş olabilir.';
+    }
+
+    // Back to the one chat that asked, not to everybody: a status check is not
+    // an alert, and waking the other operators for it is how a channel gets muted.
+    await sendToAll(
+      { botToken: telegram.botToken, chatIds: [fromChatId] },
+      reply,
+      { ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) },
+    );
+  }
 
   async function handlePress(update: Awaited<ReturnType<typeof getUpdates>>['updates'][number]) {
     const query = update.callback_query;
