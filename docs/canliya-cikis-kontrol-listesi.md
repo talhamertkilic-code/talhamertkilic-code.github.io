@@ -205,7 +205,7 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 | B.1 | İlk tarama turunu **canlı log'dan** izle: `crawl_done`, `robots_fetched`, `empty_parse` | `empty_parse` görürsen bir WAF bizi engelliyor demektir; devre kesici devreye girmeden fark etmek gerekir |
 | B.2 | `fetch_attempts` tablosuna bak: `http_status`, `failure_kind`, `duration_ms` | Kurumun bizi nasıl gördüğünün tek kaydı bu |
 | B.3 | Kuyruk derinliğini kontrol et (`pgmq.metrics_all()`) | Worker ölürse kuyruk büyür; `enqueue_once` tekrarı engelliyor ama derinlik hâlâ ilk göstergedir |
-| B.4 | Kendi hesabınla **uçtan uca bir tur at**: kayıt → taslak → düzenleme → onay | Test edilmemiş yol, çalışmayan yoldur |
+| B.4 | Kendi hesabınla **uçtan uca bir tur at**: kayıt → taslak → düzenleme → onay | Test edilmemiş yol, çalışmayan yoldur. Zincirin veritabanı tarafı artık otomatik: `packages/db/src/end-to-end.live.test.ts` fan-out → onay → kuyruk → paketleme → talep yolunu geri alınan bir transaction içinde koşuyor. Elle tur, bunun üstündeki HTTP ve kimlik katmanı için hâlâ gerekli |
 | B.5 | İkinci bir hesapla davet akışını dene | Tek kullanıcılı bir üründe rol ayrımı hiç çalışmamış olur |
 | B.6 | İlk gün bir kez `operator_alerts` tablosunu da elle oku | Telegram'a düşenle tabloda duran aynı olmalı; değilse kanal değil, gönderim bozuk demektir |
 | B.7 | İlk müvekkil gönderiminden **önce** İYS kaydını doğrula | ETK; gönderim sonrası kayıt geç kalmış kayıttır |
