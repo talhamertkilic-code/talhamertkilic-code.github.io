@@ -111,6 +111,19 @@ const envSchema = z.object({
   NOTIFY_FROM_ADDRESS: z.preprocess(emptyAsUndefined, z.email().optional()),
   NOTIFY_FROM_NAME: z.string().default('Mevzudar'),
 
+  /**
+   * The operator alert channel.
+   *
+   * Optional so a development box runs without it, and a serious thing to leave
+   * empty in production: `app.raise_alert` keeps writing rows and nobody hears
+   * them. Telegram rather than email on purpose - when the thing that broke is
+   * the database or our own mail, an alert path that needs either never leaves
+   * the building.
+   */
+  TELEGRAM_BOT_TOKEN: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  /** Comma-separated chat ids: one per operator, so alerts reach every phone. */
+  TELEGRAM_CHAT_IDS: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

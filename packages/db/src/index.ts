@@ -17,3 +17,4 @@ export * from './robots.js';
 export * from './onboarding.js';
 export * from './invitations.js';
 export * from './partner.js';
+export * from './alerts.js';

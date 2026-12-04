@@ -3,6 +3,22 @@
 Geliştirme ortamında çalışan ama üretimde **sessizce** bozulan şeylerin listesi.
 Buradaki maddelerin çoğu unutulduğunda hata vermez — sadece çalışmaz.
 
+Son güncelleme: 2026-09-10.
+
+---
+
+## 0. Önce bunlar — yoksa ürün açılmaz
+
+Aşağıdaki dört madde "iyi olur" değil, **kapı**. Biri eksikse ilk müşteri giriş
+yapar ve hiçbir şey göremez.
+
+| # | Yapılacak | Neden bu kadar kritik |
+|---|---|---|
+| 0.1 | **Alan adı alınmalı** (`mevzudar.com`) ve DNS'i yönetiliyor olmalı | Aşağıdaki maddelerin çoğu buna bağlı: `PUBLIC_BASE_URL`, OAuth redirect, ret linki, `CRAWLER_INFO_URL`, SPF/DKIM/DMARC, davet bağlantısı |
+| 0.2 | `SUPABASE_PROJECT_REF` dolu ve JWKS erişilebilir | Boşsa bütün ürün uçları 501 döner. Kimlik doğrulama bu projede ES256/JWKS ile çalışıyor; **gizli anahtar gerekmiyor** |
+| 0.3 | `DATABASE_URL_APP` dolu ve `mr_app` rolüne bakıyor | Boş kalırsa `createDatabase` sessizce owner bağlantısına düşer, owner'da `BYPASSRLS` var ve **bütün kiracı izolasyonu etkisiz** olur. `apps/api` açılışta bunu kontrol edip üretimde başlamayı reddeder — yani hata verir, ama açılmaz |
+| 0.4 | `TOKEN_ENCRYPTION_KEY` üretilmiş ve **yedeklenmiş** | Kaybolursa kayıtlı Gmail token'ları bir daha çözülemez |
+
 ---
 
 ## 1. Google OAuth
@@ -31,11 +47,34 @@ eksikse crawler dürüst değil, sadece dürüst görünüyor demektir.
 
 | # | Yapılacak | Not |
 |---|---|---|
-| 2.1 | `CRAWLER_INFO_URL` adresi **gerçekten yayında olmalı** | Her istekte bu adresi gönderiyoruz; açılmıyorsa kimlik iddiamız boş |
+| 2.1 | `CRAWLER_INFO_URL` adresi **gerçekten yayında olmalı** | Her istekte bu adresi gönderiyoruz; açılmıyorsa kimlik iddiamız boş. **Şu an açılmıyor:** `https://mevzudar.com/bot` kayıtlı olmayan bir alan adına bakıyor (madde 0.1) |
 | 2.2 | `/bot` sayfası: kim olduğumuz, hangi IP, hangi sıklık, iletişim, durdurma talebi formu | Kurum oraya bakacak |
-| 2.3 | `CRAWLER_CONTACT_EMAIL` kutusu **izlenmeli** | İtiraz gelirse görmemiz gerekiyor |
+| 2.3 | `CRAWLER_CONTACT_EMAIL` kutusu **izlenmeli** | İtiraz gelirse görmemiz gerekiyor. Şu an `infomevzudar@gmail.com` — gerçekten posta alan bir adres. Önceki değer `bot@mevzudar.com` idi ve o alan adı kayıtlı değil: cevap yazan kuruma bounce dönerdi, yani kimlik başlığı cevapsız bir adres gösteriyordu |
 | 2.4 | Sabit çıkış IP'si + ters DNS (`crawler.<alanadi>`) | Kurumun whitelist'lemesi için |
 | 2.5 | Kurumların BİM birimlerine yazılı bildirim | Kim olduğumuz, IP, istek profili |
+
+| 2.6 | `robots.txt` kontrolü açık ve çalışıyor | Ölçüldü 2026-09-09: her domain için günde bir kez çekiliyor, `robots_cache`'e yazılıyor, yasak yol `robots_excluded` olarak kaydedilip **alarm üretiyor**. Diğer bütün ret sebepleri kendi kendine düzelir, bu düzelmez |
+
+---
+
+## 2A. Kaynaklar — bugün ne çalışıyor
+
+**Çalışan iki kaynak var.** Yirmi bir kaynak `paused` ve bu dürüst bir durum:
+adaptörü olmayan kaynak kuyruğa iş atmaz.
+
+| Kaynak | Durum | Not |
+|---|---|---|
+| Resmî Gazete | ✅ aktif | Fihrist + HTML kalem + PDF. Taranmış görüntü PDF'ler `image_only` olarak kaydedilir, özetlenmez |
+| Mevzuat Bilgi Sistemi | ✅ aktif | "BUGÜN GÜNCELLENENLER" — hangi konsolide metnin değiştiği |
+| TÜİK | ⛔ hesap gerekiyor | **Yapılacak:** `nsiws.tuik.gov.tr` SDMX servisi gerçek ama 401 dönüyor; TÜİK hesabı/API kimliği alınmalı. Öncelik TÜFE (kira artış tavanı, TBK m.344) |
+| TCMB | ⛔ tarayıcı gerekir | Duyuru listesi JS ile geliyor, RSS ve sitemap yok |
+| GİB | ⛔ tarayıcı gerekir | Next.js SPA; robots.txt'teki sitemap iç pod adına işaret ediyor |
+| Diğer 18 kaynak | ⛔ adaptör yok | Çoğu SPA olma ihtimali yüksek |
+
+> **Karar bekleyen:** Kaynak sayısını artırmak artık tek tek küçük işler değil,
+> **tek bir karar**: başsız tarayıcı (Playwright) çalıştıracak mıyız? Bedeli
+> gerçek — worker'da Chromium, bellek, ve ban riskinde artış. İki kaynakla da
+> ürün çalışır; Resmî Gazete zaten yayımlananın çoğunu taşıyor.
 
 ---
 
@@ -88,6 +127,11 @@ eksikse crawler dürüst değil, sadece dürüst görünüyor demektir.
 | 6.3 | Her iletide gönderen kimliği görünüyor |
 | 6.4 | Kiracı izolasyonu üretim verisiyle bir kez daha doğrulanmış |
 | 6.5 | Kaynakların öğrenilmiş yayın pencereleri en az 2 hafta veri toplamış |
+| 6.6 | `CONTACT_EMAIL` ve `CONTACT_INSTAGRAM_URL` **izleniyor** — Partner talebi buradan geliyor |
+| 6.7 | Partner talebi uçtan uca denenmiş: talep → operatör alarmı → geri dönüş |
+| 6.8 | Bir davet bağlantısı gerçek bir kişiyle denenmiş (kabul, süre dolması, yanlış adres) |
+| 6.9 | Paket koltuk sayıları teyit edilmiş: Solo 2, Büro 6, Partner görüşmeyle |
+| 6.10 | Fiyatlandırma **kararı verilmiş**: `plans.monthly_price_minor` boş, `pricing_mode='unpriced'` — ödeme entegrasyonu (PayTR/iyzico) canlıya çıktıktan sonra yapılacak, o zamana kadar abonelikler `trialing` kalır ve kimse ücret ödemez |
 
 ### 6.1 neden koşulsuz
 
@@ -121,6 +165,36 @@ alıcı tarafın onları görmesi önemlidir.
 
 ---
 
+## 6A. Bilerek eksik bırakılanlar
+
+Bunlar unutulmuş değil, **karar verilmiş**. Canlıya çıkarken "eksik" diye
+panikleyip aceleyle eklenmemesi için burada duruyorlar.
+
+| Ne | Neden bilerek eksik | Ne zaman |
+|---|---|---|
+| **Ödeme (PayTR / iyzico)** | Fiyat kararı verilmedi ve önce ürünün canlıda çalıştığını görmek gerekiyor | Canlıya çıktıktan sonra |
+| **SMTP — hukukçu bildirimi** | Kullanılacak relay kişisel veriyi yurt dışına taşıyordu; KVKK riski alınmadı | TR'de bir sağlayıcı seçilince. O zamana kadar bildirim kodu kapalı ve **tek bir alarm** üretiyor |
+| **Davet e-postası** | Aynı sebep. Davet **bağlantı** olarak üretiliyor, büro sahibi kendi kanalıyla iletiyor | SMTP kararıyla birlikte |
+| **Microsoft Graph gönderici** | `EmailSender` arayüzü hazır, Gmail çalışıyor | Talep gelince |
+| **Playwright kaynakları** | Yukarıdaki karar | Sen karar verince |
+
+---
+
+## 6B. Canlıya alır almaz — ilk 48 saat
+
+| # | Yapılacak | Neden hemen |
+|---|---|---|
+| B.1 | İlk tarama turunu **canlı log'dan** izle: `crawl_done`, `robots_fetched`, `empty_parse` | `empty_parse` görürsen bir WAF bizi engelliyor demektir; devre kesici devreye girmeden fark etmek gerekir |
+| B.2 | `fetch_attempts` tablosuna bak: `http_status`, `failure_kind`, `duration_ms` | Kurumun bizi nasıl gördüğünün tek kaydı bu |
+| B.3 | Kuyruk derinliğini kontrol et (`pgmq.metrics_all()`) | Worker ölürse kuyruk büyür; `enqueue_once` tekrarı engelliyor ama derinlik hâlâ ilk göstergedir |
+| B.4 | Kendi hesabınla **uçtan uca bir tur at**: kayıt → taslak → düzenleme → onay | Test edilmemiş yol, çalışmayan yoldur |
+| B.5 | İkinci bir hesapla davet akışını dene | Tek kullanıcılı bir üründe rol ayrımı hiç çalışmamış olur |
+| B.6 | `operator_alerts` tablosunu ilk gün iki kez oku | Alarm kanalı kurulana kadar tek gözün orası |
+| B.7 | İlk müvekkil gönderiminden **önce** İYS kaydını doğrula | ETK; gönderim sonrası kayıt geç kalmış kayıttır |
+| B.8 | `npm run db:audit` üretim veritabanına karşı bir kez | Şemanın canlıdaki hâli tek gerçektir |
+
+---
+
 ## 7. Değişmemesi gerekenler
 
 Canlıya çıkarken "kolaylık olsun" diye gevşetilmesi teklif edilebilecek, ama
@@ -132,3 +206,9 @@ gevşetilmeyecek olanlar:
 - `gmail.compose` veya okuma scope'ları **eklenmez**
 - Kuyruk mesajlarına kişisel veri **konmaz**
 - Pre-commit sır koruması `--no-verify` ile **atlanmaz**
+- Uygulanmış migration'a **dokunulmaz** — yorum satırına bile. Toplu yeniden
+  adlandırmalarda `packages/db/migrations/` hariç tutulur; düzeltme her zaman
+  yeni bir migration'dır
+- Koltuk sınırı, son yönetici koruması ve davet kontrolleri **veritabanında**
+  durur; uygulamaya taşınmaz. İkisi de yarış koşuludur ve ikinci bir kod yolu
+  unutur

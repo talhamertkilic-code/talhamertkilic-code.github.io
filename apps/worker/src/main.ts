@@ -8,7 +8,9 @@ import { createMaintenanceHandler } from './handlers/maintenance.js';
 import { createCrawlHandler } from './handlers/crawl.js';
 import { createRetentionHandler } from './handlers/retention.js';
 import { createNotifyHandler } from './handlers/notify.js';
+import { createOperatorAlertHandler } from './handlers/operator-alerts.js';
 import { createSmtpSender } from '@mr/delivery';
+import { parseChatIds } from '@mr/alerts';
 
 /**
  * Worker entry point.
@@ -50,6 +52,25 @@ const maintenance = {
   db: db.owner,
   log: (event: Record<string, unknown>) => logger.info(event),
 };
+
+/**
+ * Where operator alerts go.
+ *
+ * Null when unconfigured. That is fine on a development box and serious in
+ * production: `app.raise_alert` keeps writing rows either way, and with no
+ * channel nobody ever hears them - which is exactly how this component spent its
+ * first days, written and tested and imported by nobody.
+ */
+const operatorChannel =
+  config.TELEGRAM_BOT_TOKEN && parseChatIds(config.TELEGRAM_CHAT_IDS).length > 0
+    ? { botToken: config.TELEGRAM_BOT_TOKEN, chatIds: parseChatIds(config.TELEGRAM_CHAT_IDS) }
+    : null;
+
+if (!operatorChannel) {
+  logger.warn(
+    'operator alerts have nowhere to go: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS are required',
+  );
+}
 
 /**
  * Our own outbound mail. Null when SMTP is not configured, which is a valid way
@@ -108,21 +129,28 @@ const handlers: Record<string, Handler> = {
       notImplemented('crawl'),
     ),
   ),
-  // The notify queue carries three jobs: the DSR deadline watcher, the silence
-  // check, and the lawyer notification. Maintenance takes the two it knows and
-  // hands the rest on.
+  // The notify queue carries four jobs now: the DSR deadline watcher, the silence
+  // check, the operator alert push, and the lawyer notification. Each handler
+  // takes the payloads it recognises and hands the rest to the next.
   notify: createMaintenanceHandler(
     maintenance,
-    createNotifyHandler({
-      db: db.owner,
-      config,
-      log: (event) => logger.info(event),
-      sender: notifySender,
-      from: {
-        address: config.NOTIFY_FROM_ADDRESS ?? 'noreply@localhost',
-        name: config.NOTIFY_FROM_NAME,
+    createOperatorAlertHandler(
+      {
+        db: db.owner,
+        telegram: operatorChannel,
+        log: (event) => logger.info(event),
       },
-    }),
+      createNotifyHandler({
+        db: db.owner,
+        config,
+        log: (event) => logger.info(event),
+        sender: notifySender,
+        from: {
+          address: config.NOTIFY_FROM_ADDRESS ?? 'noreply@localhost',
+          name: config.NOTIFY_FROM_NAME,
+        },
+      }),
+    ),
   ),
   retention: createRetentionHandler(maintenance),
 };
