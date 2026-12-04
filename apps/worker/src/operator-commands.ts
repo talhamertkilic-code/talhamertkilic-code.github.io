@@ -53,13 +53,13 @@ export async function runCommand(
       return HELP_TR;
 
     case 'status':
-      return await status(deps, now);
+      return status(deps, now);
 
     case 'sources':
-      return await sources(deps, now);
+      return sources(deps, now);
 
     case 'crawl':
-      return await crawl(deps, command.sourceKey);
+      return crawl(deps, command.sourceKey);
 
     case 'unknown':
       return ['Bunu anlamadım.', '', HELP_TR].join('\n');

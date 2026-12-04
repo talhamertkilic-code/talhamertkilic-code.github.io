@@ -9,7 +9,13 @@ import {
   supabaseJwksUrl,
   type RateLimitRule,
 } from '@mr/core';
-import { assertRlsIsEnforced, createDatabase, honourUnsubscribe } from '@mr/db';
+import {
+  assertRlsIsEnforced,
+  createDatabase,
+  honourUnsubscribe,
+  startOperatorNoteCourier,
+} from '@mr/db';
+import { parseChatIds, sendToAll } from '@mr/alerts';
 import { CRAWLER_UA } from '@mr/fetcher';
 import { botPage } from './bot-page.js';
 import pino from 'pino';
@@ -237,6 +243,48 @@ const rateLimitSweep = setInterval(() => {
   if (dropped > 0) logger.debug({ dropped, tracked: rateLimiter.size }, 'rate limit swept');
 }, 600_000);
 rateLimitSweep.unref();
+
+/**
+ * The API carries the watchman's notes when the worker cannot.
+ *
+ * `app.watchdog_run` writes a note whenever the system stops working, and the
+ * commonest way for it to stop working is the worker dying. So the alarm about
+ * a dead worker must not need the worker to deliver it. Both processes run this
+ * courier and claim notes with SKIP LOCKED: the worker takes them in the
+ * ordinary case, this one takes them when there is no worker left to.
+ *
+ * It uses the app connection, which is mr_app. `app.claim_operator_notes` and
+ * `app.settle_operator_note` are the only two functions granted to it for this,
+ * and neither can read anything but the notice text - which carries no tenant
+ * data by construction.
+ */
+const operatorChatIds = parseChatIds(config.TELEGRAM_CHAT_IDS);
+const noteCourier =
+  config.TELEGRAM_BOT_TOKEN && operatorChatIds.length > 0
+    ? startOperatorNoteCourier({
+        db: db.app,
+        send: async (text) => {
+          const results = await sendToAll(
+            { botToken: config.TELEGRAM_BOT_TOKEN as string, chatIds: operatorChatIds },
+            text,
+          );
+          // One reachable phone is a delivered alarm. Marking it failed because
+          // a second chat is unreachable would send it again to the first.
+          const ok = results.some((r) => r.ok);
+          const detail = ok
+            ? undefined
+            : results.map((r) => `${r.chatId}: ${r.error ?? 'bilinmiyor'}`).join('; ');
+          return { ok, detail };
+        },
+        log: (event) => logger.info(event),
+      })
+    : null;
+
+if (!noteCourier) {
+  logger.warn(
+    'no operator note courier: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_IDS are unset, so watchman notices stay in the outbox',
+  );
+}
 
 /**
  * X-Forwarded-For is believed only when a proxy is actually in front.
@@ -993,6 +1041,7 @@ void start();
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
+  noteCourier?.stop();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await db.close();
   process.exit(0);

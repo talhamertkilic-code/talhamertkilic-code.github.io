@@ -265,13 +265,19 @@ async function watchman(sql: Sql): Promise<void> {
   const findings = await sql<{ finding: string }[]>`select finding from app.watchdog_findings()`;
   const recent = await sql<{ sent_at: string; delivered: boolean; detail: string | null }[]>`
     select sent_at, delivered, detail from watchdog_notices order by sent_at desc limit 1`;
-  const [configured] = await sql<{ ok: boolean }[]>`
-    select coalesce(length(value), 0) > 0 as ok
-      from app_settings where key = 'watchdog_telegram_bot_token'`;
+  // The watchman writes notes; the API and the worker carry them. So the
+  // question is no longer "is a token stored" - the token lives in each
+  // process's environment now, not in the database - but "is anything stuck in
+  // the outbox", which is the same failure with an answer that is actually true.
+  const [stuck] = await sql<{ waiting: number; oldest: string | null }[]>`
+    select count(*)::int as waiting, min(sent_at)::text as oldest
+      from watchdog_notices where not delivered`;
 
-  if (!configured?.ok) {
-    say('stop', 'telegram', 'yapılandırılmamış',
-      'app_settings.watchdog_telegram_* boş: nöbetçi görür ama söyleyemez.');
+  if (stuck && stuck.waiting > 0) {
+    say('stop', 'telegram', `${stuck.waiting} not taşınmadı`,
+      stuck.oldest
+        ? `En eskisi ${ago(stuck.oldest)}. Ne API ne işçi taşıyabilmiş: TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_IDS dolu mu?`
+        : undefined);
   }
 
   if (findings.length === 0) {

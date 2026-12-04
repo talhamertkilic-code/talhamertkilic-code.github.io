@@ -1,5 +1,5 @@
 import { loadConfig } from '@mr/core';
-import { createDatabase } from '@mr/db';
+import { createDatabase, startOperatorNoteCourier } from '@mr/db';
 import { createBrowserPool } from '@mr/fetcher';
 import pino from 'pino';
 import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
@@ -12,7 +12,7 @@ import { createRetentionHandler } from './handlers/retention.js';
 import { createNotifyHandler } from './handlers/notify.js';
 import { createOperatorAlertHandler } from './handlers/operator-alerts.js';
 import { createSmtpSender } from '@mr/delivery';
-import { parseChatIds } from '@mr/alerts';
+import { parseChatIds, sendToAll } from '@mr/alerts';
 import { startTelegramInbox } from './telegram-inbox.js';
 import { startDeadMansSwitch } from './dead-mans-switch.js';
 
@@ -250,6 +250,29 @@ if (operatorChannel) {
   );
 }
 
+// The watchman's notes. pg_cron writes them from inside the database whether or
+// not this process is alive; carrying them is shared with the API, and a note is
+// claimed with SKIP LOCKED so neither courier can send the same one twice.
+const noteCourier = operatorChannel
+  ? startOperatorNoteCourier({
+      db: db.owner,
+      intervalMs: 30_000,
+      send: async (text) => {
+        const results = await sendToAll(operatorChannel, text);
+        // One reachable phone is a delivered alarm. Marking it failed because a
+        // second chat is unreachable would send it again to the first.
+        const ok = results.some((r) => r.ok);
+        return {
+          ok,
+          detail: ok
+            ? undefined
+            : results.map((r) => `${r.chatId}: ${r.error ?? 'bilinmiyor'}`).join('; '),
+        };
+      },
+      log: (event) => logger.info(event),
+    })
+  : null;
+
 // The only alarm that cannot come from inside. Everything else here is raised by
 // code running in this process, so none of it can report this process's death.
 if (config.HEALTHCHECK_PING_URL) {
@@ -277,6 +300,7 @@ logger.info(
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
+  noteCourier?.stop();
   for (const handle of handles) handle.stop();
   await Promise.allSettled(handles.map((h) => h.done));
   // Before the database, because closing the browser can take a moment and a

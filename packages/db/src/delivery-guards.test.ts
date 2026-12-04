@@ -212,7 +212,7 @@ describe('the scheduler carries no business logic', () => {
   }
 
   /** The jobs that speak without the worker, because the worker may be the fault. */
-  const OUT_OF_BAND = ['app.watchdog_run(', 'app.operations_digest('];
+  const OUT_OF_BAND = ['app.watchdog_run(', 'app.operations_digest(', 'app.record_operator_note('];
 
   const cronBodies = [
     ...scheduled.values(),
@@ -420,14 +420,29 @@ describe('the watchman', () => {
     expect(fn).toContain('fetch_attempts');
   });
 
-  it('sends from inside the database, not through the queue', () => {
+  it('records from inside the database, not through the queue', () => {
     const fn = liveDefinitionOf('app.watchdog_run');
-    // pg_net's own background worker carries it: up whenever Postgres is.
-    expect(fn).toContain('net.http_post');
+    // The note lands in an outbox that the worker does not own. Two long-lived
+    // processes carry it, and the API is one of them, so the alarm about a dead
+    // worker does not need the worker.
+    expect(fn).toContain('app.record_operator_note');
     // The failure being fixed. Either of these would put the alarm about the
     // outage behind the outage again.
     expect(fn).not.toContain('app.enqueue');
     expect(fn).not.toContain('pgmq.send');
+    // And it makes no network call of its own. pg_net could do that, but
+    // installing it grants PUBLIC - therefore mr_app - the right to post
+    // anywhere and to read the bot token out of the request queue, and none of
+    // those grants can be revoked by this project's role (measured 2026-09-19).
+    expect(fn).not.toContain('net.http_post');
+  });
+
+  it('carries no credential of its own', () => {
+    const fn = liveDefinitionOf('app.watchdog_run');
+    // The bot token lived in app_settings only so that SQL could send. Nothing
+    // in SQL sends any more, so the database stops holding the credential.
+    expect(fn).not.toContain('watchdog_telegram_bot_token');
+    expect(fn).not.toContain('app_settings');
   });
 
   it('holds its tongue between shouts', () => {
@@ -440,13 +455,26 @@ describe('the watchman', () => {
   });
 
   it('keeps the log even when it has no phone', () => {
-    const fn = liveDefinitionOf('app.watchdog_run');
-    const insertAt = fn.indexOf('INSERT INTO public.watchdog_notices');
-    const unconfiguredAt = fn.indexOf("RETURN 'unconfigured'");
-    expect(insertAt).toBeGreaterThan(-1);
-    // Written before the early return, or an unconfigured channel would mean
-    // no record that anything was ever wrong.
-    expect(insertAt).toBeLessThan(unconfiguredAt);
+    // Recording and sending are now separate steps in separate processes, which
+    // is what makes this true by construction rather than by ordering: the
+    // watchman's only job is the note. An unconfigured Telegram leaves it in
+    // the outbox, where `ops:status` and the operations page still read it.
+    const record = liveDefinitionOf('app.record_operator_note');
+    expect(record).toContain('INSERT INTO public.watchdog_notices');
+    expect(record).not.toContain('TELEGRAM');
+    expect(record).not.toContain('app_settings');
+  });
+
+  it('hands a note to one courier only', () => {
+    const claim = liveDefinitionOf('app.claim_operator_notes');
+    // Both the API and the worker run this loop. Without SKIP LOCKED the same
+    // outage would arrive on every phone twice, which is how a channel gets
+    // muted.
+    expect(claim).toContain('FOR UPDATE SKIP LOCKED');
+    // A courier killed between claiming and sending must not bury the alarm.
+    expect(claim).toContain('p_stale_after');
+    // And an undeliverable note must not be retried until the end of time.
+    expect(claim).toContain('p_max_attempts');
   });
 
   it('runs on a schedule of its own', () => {

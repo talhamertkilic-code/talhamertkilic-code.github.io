@@ -10,6 +10,7 @@
     "start": "node --use-system-ca dist/main.js"
   },
   "dependencies": {
+    "@mr/alerts": "0.1.0",
     "@mr/core": "0.1.0",
     "@mr/db": "0.1.0",
     "@mr/delivery": "0.1.0",
