@@ -18,8 +18,8 @@ import { usePanel } from './PanelContext';
  * consent to collect and keep (removed 2026-09-13).
  *
  * Closing the account says what goes and what stays before it happens: the
- * audit trail and the trial marker outlive the account, and a person deleting
- * their account is owed that sentence first.
+ * audit and delivery records outlive the account, and a person deleting their
+ * account is owed that sentence first. The full list is the API's `kalanlarTr`.
  */
 
 type Cadence = 'immediate' | 'daily' | 'off';
@@ -39,7 +39,11 @@ export function AccountScreen() {
   const [signOutAll, setSignOutAll] = useState(false);
   const [closing, setClosing] = useState(false);
 
-  const lastOwner = CURRENT_USER.role === 'owner' && MEMBERS.filter((m) => m.roleTr === 'Yönetici').length === 1;
+  // What `app.close_account` will do: the last owner closes the firm, anybody
+  // else - an owner beside another owner included (20260922110000) - leaves it.
+  const active = MEMBERS.filter((m) => m.state === 'active');
+  const closesFirm = CURRENT_USER.role === 'owner' && active.filter((m) => m.roleTr === 'Yönetici').length === 1;
+  const others = active.length - 1;
 
   function exportData() {
     // The person's own data, as the panel knows it. The firm's records - its
@@ -206,8 +210,8 @@ export function AccountScreen() {
       <section id="hesap-kapat" className="scroll-mt-24 rounded-card border border-seal-500/20 bg-paper-50 p-6">
         <h2 className="display text-[18px] text-text-on-paper">Hesabı kapat</h2>
         <p className="mt-1.5 text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-          Hesabınız ve büro üyeliğiniz silinir, oturumlarınız kapanır. Neyin kaldığını kapatmadan önce
-          gösteriyoruz.
+          Hesabınız ve büro üyeliğiniz silinir, oturumlarınız kapanır. Büronun tek yöneticisiyseniz büro da
+          kapanır. Neyin kaldığını kapatmadan önce gösteriyoruz.
         </p>
         <button
           type="button"
@@ -236,36 +240,37 @@ export function AccountScreen() {
         />
       )}
 
-      {closing && <CloseAccountDialog lastOwner={lastOwner} onClose={() => setClosing(false)} />}
+      {closing && <CloseAccountDialog closesFirm={closesFirm} others={others} onClose={() => setClosing(false)} />}
     </div>
   );
 }
 
-function CloseAccountDialog({ lastOwner, onClose }: { lastOwner: boolean; onClose: () => void }) {
+/**
+ * Says what `DELETE /hesap` will actually do, before it does it.
+ *
+ * Until 2026-09-22 this told the last owner they could not close (the API
+ * closes the firm) and promised erasure "within 30 days" (it is immediate).
+ * The screen and the database now describe the same thing: the last owner
+ * closes the firm, everybody else leaves it, and neither can be undone.
+ */
+function CloseAccountDialog({
+  closesFirm,
+  others,
+  onClose,
+}: {
+  closesFirm: boolean;
+  others: number;
+  onClose: () => void;
+}) {
   const [typed, setTyped] = useState('');
   const [done, setDone] = useState(false);
   const phrase = 'HESABIMI KAPAT';
 
-  if (lastOwner) {
-    return (
-      <Dialog
-        open
-        onClose={onClose}
-        size="md"
-        eyebrow="Önce bir adım"
-        title="Büronun tek yöneticisisiniz"
-        description="Yöneticisiz kalan bir büronun posta kutusunu yönetecek, üye davet edecek ya da KVKK başvurusu cevaplayacak kimsesi olmaz; bu yüzden son yönetici hesabını kapatamaz. Önce Ekip sayfasından başka bir üyeyi yönetici yapın ya da büroyu kapatmak için bize yazın."
-        footer={
-          <>
-            <DialogButton variant="quiet" onClick={onClose}>
-              Kapat
-            </DialogButton>
-            <DialogButton href="/panel/uyeler">Ekip sayfasına git</DialogButton>
-          </>
-        }
-      />
-    );
-  }
+  const description = closesFirm
+    ? `Büronun tek yöneticisisiniz: hesabınızla birlikte büro da kapanır. Müvekkil kayıtları, taslaklar, takip listesi ve ayarlar silinir, posta kutusu bağlantısı kaldırılır${
+        others > 0 ? `; ekipteki ${others} kişi de erişimini kaybeder` : ''
+      }. Denetim ve gönderim kayıtları yasal zorunluluk nedeniyle 3 yıl saklanır. İşlem hemen yapılır ve geri alınamaz.`
+    : 'Büro üyeliğiniz ve bildirim tercihleriniz silinir; başka bir büroya üye değilseniz hesabınız da silinir. Büro çalışmaya devam eder. Denetim kaydındaki işlemleriniz 3 yıl saklanır. İşlem hemen yapılır ve geri alınamaz.';
 
   return (
     <Dialog
@@ -273,11 +278,9 @@ function CloseAccountDialog({ lastOwner, onClose }: { lastOwner: boolean; onClos
       onClose={onClose}
       size="md"
       eyebrow="Hesabı kapat"
-      title={done ? 'Talebiniz alındı' : 'Hesabınızı kapatmak üzeresiniz'}
+      title={done ? 'Önizleme: hesap kapatılmadı' : closesFirm ? 'Büronuz da kapanacak' : 'Hesabınızı kapatmak üzeresiniz'}
       description={
-        done
-          ? 'Önizlemede hesap kapatılmaz. Gerçek hesapta oturumlarınız bu anda kapanır ve silme en geç 30 gün içinde tamamlanır.'
-          : 'Silinenler: hesabınız, büro üyeliğiniz, bildirim tercihleriniz. Kalanlar: denetim kaydındaki işlemleriniz (3 yıl, yasal hesap verebilirlik) ve deneme hakkının bir kez kullanıldığını gösteren, adresinizden türetilmiş geri döndürülemez bir özet. Büronun kayıtları büroya aittir ve büroyla birlikte kalır.'
+        done ? 'Önizlemede hesap kapatılmaz. Gerçek hesapta bu işlem hemen yapılır.' : description
       }
       footer={
         done ? (
@@ -294,6 +297,15 @@ function CloseAccountDialog({ lastOwner, onClose }: { lastOwner: boolean; onClos
         )
       }
     >
+      {!done && closesFirm && others > 0 && (
+        <p className="mb-4 text-[13px] leading-[1.6] text-text-on-paper-muted">
+          Büro devam etsin mi?{' '}
+          <Link href="/panel/uyeler" className="text-text-on-paper underline underline-offset-4">
+            Önce başka birini yönetici yapın
+          </Link>
+          ; o zaman yalnızca siz ayrılırsınız.
+        </p>
+      )}
       {!done && (
         <label className="block">
           <span className="block text-[13px] text-text-on-paper">

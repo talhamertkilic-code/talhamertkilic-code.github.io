@@ -2076,6 +2076,43 @@ describe('who may do what, asked of the database', () => {
     });
   });
 
+  it('lets one of two owners leave, and only the last owner close the firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-coowner-${Date.now()}`, 'buro');
+      const founder = await member(tx, org, 'owner');
+      const partner = await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+
+      // Measured 2026-09-22, before 20260922110000: the partner closing their
+      // own account closed the firm and erased the founder and the assistant.
+      await asApp(tx, org, partner);
+      const [left] = await tx`select * from app.close_account(${partner}::uuid)`;
+      expect(left?.['outcome']).toBe('left');
+
+      await tx`reset role`;
+      const [still] = await tx`select closed_at from organizations where id = ${org}::uuid`;
+      expect(still?.['closed_at']).toBeNull();
+      const remaining = await tx`
+        select user_id::text as id, role::text as role from memberships where org_id = ${org}::uuid order by role
+      `;
+      expect(remaining.map((r) => r['id']).sort()).toEqual([founder, assistant].sort());
+      const [founderRow] = await tx`select email from users where id = ${founder}::uuid`;
+      expect(String(founderRow?.['email'])).not.toMatch(/@erased\.invalid$/);
+      const audit = await tx`
+        select action::text as action from audit_log
+         where org_id = ${org}::uuid and actor_user_id = ${partner}::uuid
+      `;
+      const actions = audit.map((r) => String(r['action']));
+      expect(actions).toContain('membership.left');
+      expect(actions).not.toContain('account.closed');
+
+      // Now the founder is the last owner, and closing closes the firm.
+      await asApp(tx, org, founder);
+      const [closed] = await tx`select * from app.close_account(${founder}::uuid)`;
+      expect(closed?.['outcome']).toBe('closed');
+    });
+  });
+
   it("will not let the DPA be accepted in somebody else's name", async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, `who-dpa-${Date.now()}`, 'buro');
