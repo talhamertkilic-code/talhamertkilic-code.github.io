@@ -17,3 +17,5 @@ export * from './tcmb/parse-basin.js';
 export * from './aym-kararlar/parse-api.js';
 export * from './inline-content.js';
 export * from './hmb-portal/parse-posts.js';
+export * from './kik/parse-duyurular.js';
+export * from './gib/parse-mevzuat.js';

@@ -1,4 +1,10 @@
 import {
+  gibListRequest,
+  looksLikeGibMevzuat,
+  parseGibMevzuat,
+  KIK_LIST_URL,
+  looksLikeKikDuyurular,
+  parseKikDuyurular,
   hmbPortalListUrl,
   looksLikeHmbPortalPosts,
   parseHmbPortalPosts,
@@ -202,6 +208,44 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     ],
     parse: parseHmbPortalPosts,
     looksLikeIndex: looksLikeHmbPortalPosts,
+  },
+  {
+    key: 'kik',
+    nameTr: 'Kamu İhale Kurumu',
+    // Communiqué changes, EKAP rule changes and stakeholder consultations on
+    // procurement rules - a firm advising anyone who bids on public contracts
+    // needs these the week they appear.
+    //
+    // Filed under the browser channel because /TumDuyurular.aspx has no list in
+    // its HTML. The page's own script fetches it from DuyuruDataGetir.ashx, which
+    // answers a plain GET, so no browser. The detail pages are server-rendered
+    // WebForms, which is what exposed the extractor deleting whole pages along
+    // with their <form>.
+    indexes: [{ url: KIK_LIST_URL, labelTr: 'Duyurular' }],
+    parse: (json) => parseKikDuyurular(json),
+    looksLikeIndex: looksLikeKikDuyurular,
+  },
+  {
+    key: 'gib',
+    nameTr: 'Gelir İdaresi Başkanlığı',
+    // Circulars and private rulings, which is the part of GİB a tax practice
+    // actually works from. Circulars are the administration's reading of the law
+    // and where a deadline extension first appears; they are never in the Resmî
+    // Gazete, so this is the only place we can see them. Rulings are published
+    // anonymised and are the best evidence of how a tax office will treat the
+    // same facts.
+    //
+    // Filed under the browser channel: the portal is a Next.js application with
+    // no announcement list and no /duyurular. Its legislation search page reads
+    // from a POST endpoint that answers a plain request, and each item carries
+    // its full text - one request per list, none per item.
+    indexes: [
+      { url: gibListRequest('sirkuler').url, labelTr: 'Sirküler' },
+      { url: gibListRequest('ozelge').url, labelTr: 'Özelgeler' },
+    ],
+    indexRequest: (index) => gibListRequest(index.url.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
+    parse: (json, listUrl) => parseGibMevzuat(json, listUrl.includes('/ozelge/') ? 'ozelge' : 'sirkuler'),
+    looksLikeIndex: looksLikeGibMevzuat,
   },
   {
     key: 'tcmb',

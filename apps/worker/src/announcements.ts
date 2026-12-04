@@ -370,14 +370,12 @@ export async function runAnnouncementSource(
         deps.log({ event: 'following_attachment', source: spec.key, url: attachments[0] });
         fetched = await politeFetch(deps, attachments[0]!, sourceId, crawlRunId, readPdf);
       } else {
-        result.outcomes.push({
-          item,
-          noteTr:
-            attachments.length === 0
-              ? 'Sayfada okunabilir metin yok ve ekli belge de yok'
-              : `Sayfada metin yok, ${attachments.length} ekli PDF var — hangisi olduğu belirsiz, okunmadı`,
-          summaries: 0, draftIds: [], costUsd: 0,
-        });
+        const noteTr =
+          attachments.length === 0
+            ? 'Sayfada okunabilir metin yok ve ekli belge de yok'
+            : `Sayfada metin yok, ${attachments.length} ekli PDF var — hangisi olduğu belirsiz, okunmadı`;
+        result.documentsStored += await recordUnreadable(deps, item, sourceId, noteTr);
+        result.outcomes.push({ item, noteTr, summaries: 0, draftIds: [], costUsd: 0 });
         continue;
       }
     }
@@ -444,24 +442,9 @@ export async function runAnnouncementSource(
           event: 'pdf_transcription_failed',
           source: spec.key, url: item.url, reason: transcription.reasonTr,
         });
-        if (sourceId && !deps.dryRun) {
-          const doc = await upsertDocument(deps.db, {
-            sourceId,
-            sourceUrl: item.url,
-            fetchedFromUrl: item.url,
-            title,
-            officialRef: item.officialRef,
-            publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
-            retrievedVia: 'structured/a',
-            bodyText: `[Taranmış görüntü — metin çıkarılamadı] ${title}`,
-          });
-          if (!doc.alreadyKnown) result.documentsStored += 1;
-        }
-        result.outcomes.push({
-          item,
-          noteTr: transcription.reasonTr ?? 'Taranmış PDF okunamadı; bağlantı verildi.',
-          summaries: 0, draftIds: [], costUsd: 0,
-        });
+        const noteTr = transcription.reasonTr ?? 'Taranmış PDF okunamadı; bağlantı verildi.';
+        result.documentsStored += await recordUnreadable(deps, item, sourceId, noteTr);
+        result.outcomes.push({ item, noteTr, summaries: 0, draftIds: [], costUsd: 0 });
         continue;
       }
     }
@@ -516,6 +499,47 @@ export async function runAnnouncementSource(
   `);
 
   return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * An item we fetched and could not read.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Record it, so that the next pass does not fetch it again.
+ *
+ * Every "already seen" check upstream is a lookup in `documents` by URL. An item
+ * that was fetched, found unreadable and then only logged was never found, so
+ * every pass fetched it again - for ever, for exactly the pages least worth a
+ * request. Measured on KİK: an exam results page with no text and no PDF was
+ * on course to be downloaded every hour. This is the third branch that had the
+ * same hole, after irrelevant documents and scans that would not transcribe.
+ *
+ * The URL goes into the placeholder body on purpose. `documents` is unique on
+ * the content hash, so two unreadable items with the same title would otherwise
+ * collide, the second would never be recorded, and the loop would survive for
+ * it alone.
+ *
+ * Returns 1 when a row was written, for the run's counter.
+ */
+async function recordUnreadable(
+  deps: PipelineDeps,
+  item: AnnouncementItem,
+  sourceId: string | null,
+  reasonTr: string,
+): Promise<number> {
+  if (!sourceId || deps.dryRun) return 0;
+  const doc = await upsertDocument(deps.db, {
+    sourceId,
+    sourceUrl: item.url,
+    fetchedFromUrl: item.url,
+    title: item.title || '(başlıksız)',
+    officialRef: item.officialRef,
+    publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+    retrievedVia: 'structured/a',
+    bodyText: `[Okunamadı: ${reasonTr}] ${item.title} — ${item.url}`,
+  });
+  return doc.alreadyKnown ? 0 : 1;
 }
 
 /* ------------------------------------------------------------------ *

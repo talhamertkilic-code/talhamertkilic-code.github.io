@@ -23,15 +23,41 @@ const STRIP_RE = [
   /<header[\s\S]*?<\/header>/gi,
   /<footer[\s\S]*?<\/footer>/gi,
   /<aside[\s\S]*?<\/aside>/gi,
-  /<form[\s\S]*?<\/form>/gi,
   /<svg[\s\S]*?<\/svg>/gi,
   /<!--[\s\S]*?-->/g,
 ];
 
-/** Containers a Turkish institution's CMS is likely to put the body in. */
+/**
+ * Forms are dropped only when they are small.
+ *
+ * The first version removed every `<form>` to get rid of search boxes, and that
+ * silently deleted whole pages on ASP.NET WebForms sites - where the entire
+ * body sits inside one `<form id="aspnetForm">`. Measured 2026-09-12 on KİK: a
+ * detail page with seven hundred characters of announcement came out as its
+ * title and the words "Site İçi Arama". WebForms is everywhere in Turkish
+ * government, so this was not one site's quirk.
+ *
+ * Forms cannot nest, so on a WebForms page the search box is not a form at all,
+ * and a real search form elsewhere is a few dozen characters. Anything with
+ * more text than that is page, not widget, and keeps its contents.
+ */
+const SMALL_FORM_CHARS = 300;
+
+function dropSmallForms(html: string): string {
+  return html.replace(/<form\b[^>]*>([\s\S]*?)<\/form>/gi, (_whole, inner: string) =>
+    blockText(inner).length < SMALL_FORM_CHARS ? ' ' : inner,
+  );
+}
+
+/**
+ * Containers a Turkish institution's CMS is likely to put the body in.
+ *
+ * Matched on `id` as well as `class`: KİK's body is `<div id="pageContent">`
+ * with an unrelated utility class, and a class-only match walked past it.
+ */
 const CONTENT_RE = [
-  /<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)>/i,
-  /<div[^>]*class="[^"]*(?:icerik|content|detay|detail|entry|post-body)[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?:<\/div>|<\/section>|<\/main>)/i,
+  /<(?:main|article)\b[^>]*>([\s\S]*?)<\/(?:main|article)>/gi,
+  /<div[^>]*(?:class|id)="[^"]*(?:icerik|content|detay|detail|entry|post-body)[^"]*"[^>]*>([\s\S]*?)<\/div>\s*(?:<\/div>|<\/section>|<\/main>)/gi,
 ];
 
 export interface ArticleExtraction {
@@ -54,13 +80,19 @@ export interface ArticleExtraction {
 export function extractArticle(html: string, baseUrl = ''): ArticleExtraction {
   let cleaned = html;
   for (const re of STRIP_RE) cleaned = cleaned.replace(re, ' ');
+  cleaned = dropSmallForms(cleaned);
 
   const title = firstHeading(cleaned) ?? titleTag(html);
   const pdfLinks = collectPdfLinks(html, baseUrl);
 
+  // Every candidate, not only the first. With `id` in the pattern, ASP.NET's
+  // `ctl00_ContentPlaceHolder1_…` prefix puts "content" on half the elements of
+  // a WebForms page, and the first of them is often a date or a heading. The
+  // first candidate with an article's worth of text is the article.
   for (const re of CONTENT_RE) {
-    const inner = re.exec(cleaned)?.[1];
-    if (inner) {
+    for (const match of cleaned.matchAll(re)) {
+      const inner = match[1];
+      if (!inner) continue;
       const text = blockText(inner);
       if (text.length >= MIN_ARTICLE_CHARS) {
         return { title, bodyText: text, via: 'container', pdfLinks };
