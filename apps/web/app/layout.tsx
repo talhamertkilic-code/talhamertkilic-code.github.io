@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Fraunces, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { CookieConsent } from '@/components/consent/CookieConsent';
+import { SkipLink } from '@/components/site/SkipLink';
 import './globals.css';
 
 /**
@@ -91,12 +92,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="antialiased">
         {/* First stop for a keyboard: past the navigation, straight to the page. */}
-        <a
-          href="#icerik"
-          className="sr-only z-[100] rounded-full bg-white px-5 py-3 text-[14px] font-semibold text-ink-900 focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-        >
-          İçeriğe geç
-        </a>
+        <SkipLink />
         {/* Without JavaScript nothing would ever mark a reveal as seen, and every
             animated section would stay invisible. Show them all instead. */}
         <noscript

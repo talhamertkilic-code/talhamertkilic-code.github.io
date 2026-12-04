@@ -1,7 +1,11 @@
+import { Rich } from './Rich';
 import { Reveal } from '@/components/ui/Reveal';
 import { Logo } from '@/components/ui/Logo';
 import { SiteFooter } from '@/components/site/SiteFooter';
 import { CONTACT, TRIAL } from '@/lib/product';
+import type { Locale } from '@/lib/i18n';
+import { localePath } from '@/lib/i18n';
+import type { SiteCopy } from '@/lib/copy';
 
 /**
  * The last ask, then the footer every public page shares.
@@ -10,7 +14,7 @@ import { CONTACT, TRIAL } from '@/lib/product';
  * Holding it back until here means it lands as a signature rather than as
  * decoration, which is how a seal is meant to work.
  */
-export function Closing() {
+export function Closing({ copy, locale }: { copy: SiteCopy; locale: Locale }) {
   return (
     <>
       <section className="grain relative isolate overflow-hidden border-t border-white/6 bg-ink-950 py-28 sm:py-36">
@@ -30,24 +34,23 @@ export function Closing() {
 
           <Reveal delay={100}>
             <h2 className="display mx-auto max-w-[18ch] text-[clamp(2.2rem,5.2vw,3.8rem)] text-text-on-ink">
-              Yarın sabah Resmî Gazete’yi <span className="seal-text">kim okuyacak?</span>
+              <Rich text={copy.closing.title} />
             </h2>
           </Reveal>
 
           <Reveal delay={190}>
             <p className="mx-auto mt-6 max-w-[52ch] text-[16.5px] leading-[1.72] text-text-on-ink-muted">
-              {TRIAL.days} gün boyunca ücretsiz deneyin. Kart bilgisi istemiyoruz, kurulum
-              gerekmiyor ve istediğiniz an bırakabilirsiniz.
+              {copy.closing.text(TRIAL.days)}
             </p>
           </Reveal>
 
           <Reveal delay={280}>
             <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
               <a
-                href="#fiyat"
+                href={`${localePath(locale)}#fiyat`}
                 className="glass-sweep group relative inline-flex items-center gap-2.5 rounded-full bg-white px-7 py-4 text-[15px] font-semibold text-ink-900 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_18px_50px_-14px_rgba(246,27,49,0.6)]"
               >
-                <span className="relative z-10">{TRIAL.days} gün ücretsiz dene</span>
+                <span className="relative z-10">{copy.closing.cta(TRIAL.days)}</span>
                 <svg
                   className="relative z-10 transition-transform duration-300 group-hover:translate-x-1"
                   width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden
@@ -56,17 +59,17 @@ export function Closing() {
                 </svg>
               </a>
               <a
-                href={`mailto:${CONTACT.email}?subject=Mevzudar%20hakk%C4%B1nda`}
+                href={`mailto:${CONTACT.email}?subject=${encodeURIComponent(copy.closing.mailSubject)}`}
                 className="inline-flex items-center rounded-full border border-white/14 px-7 py-4 text-[15px] text-text-on-ink transition-all duration-300 hover:border-white/30 hover:bg-white/[0.04]"
               >
-                Bize yazın
+                {copy.closing.write}
               </a>
             </div>
           </Reveal>
         </div>
       </section>
 
-      <SiteFooter />
+      <SiteFooter copy={copy} locale={locale} />
     </>
   );
 }

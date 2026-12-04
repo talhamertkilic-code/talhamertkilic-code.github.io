@@ -293,6 +293,8 @@ export interface Capability {
   key: string;
   /** As the comparison table names it. */
   nameTr: string;
+  /** As a desk on the landing page heads it, when the table's name is a mouthful. */
+  shortTr?: string;
   /** One or two sentences, for the landing page. */
   bodyTr: string;
   /** Which desk it sits on: the lawyer's own day, or the firm's clients. */
@@ -332,6 +334,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'languages',
+    shortTr: 'Üç dilde özet',
     nameTr: 'Özetler Türkçe, İngilizce ve Almanca',
     desk: 'solo',
     plans: EVERY_PLAN,
@@ -340,6 +343,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'early',
+    shortTr: 'Yasalaşmadan önce',
     nameTr: 'Yasalaşmadan önce: teklifler, taslaklar, yüksek mahkeme kararları',
     desk: 'solo',
     plans: EVERY_PLAN,
@@ -348,6 +352,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'publish',
+    shortTr: 'Sitenizde yayımlayın',
     nameTr: 'Web siteniz ve Word için dışa aktarma, haftalık derleme',
     desk: 'solo',
     plans: EVERY_PLAN,
@@ -364,6 +369,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'first-day',
+    shortTr: 'İlk gün dolu',
     nameTr: 'İlk gün dolu: son 30 günün değişiklikleri',
     desk: 'solo',
     plans: EVERY_PLAN,
@@ -372,6 +378,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'own-mailbox',
+    shortTr: 'Kendi adresinizden',
     nameTr: 'Büronun kendi Gmail ya da Outlook / Microsoft 365 hesabından gönderim',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -380,6 +387,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'targeting',
+    shortTr: 'Doğru müvekkile',
     nameTr: 'Müvekkil profiline göre hedefleme',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -388,6 +396,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'import',
+    shortTr: 'Excel ile toplu yükleme',
     nameTr: 'Excel / CSV ile toplu müvekkil yükleme',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -396,6 +405,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'cadence',
+    shortTr: 'Haftalık bülten',
     nameTr: 'Günlük ya da haftalık müvekkil bülteni',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -404,6 +414,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'identity',
+    shortTr: 'Büronuzun rengi',
     nameTr: 'Büronuzun marka rengi',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -412,6 +423,7 @@ export const CAPABILITIES: readonly Capability[] = [
   },
   {
     key: 'client-languages',
+    shortTr: 'Müvekkilin dilinde',
     nameTr: 'İngilizce ve Almanca okuyan müvekkile onaylı çeviri',
     desk: 'buro',
     plans: CLIENT_PLANS,
@@ -431,9 +443,17 @@ export const CAPABILITIES: readonly Capability[] = [
 /** A row of the comparison table: a mark, a dash, or a figure. */
 export type ComparisonCell = boolean | string;
 
+export interface ComparisonRow {
+  /** A capability's key, or the row's own for the few that are not capabilities. */
+  key: string;
+  labelTr: string;
+  cells: Record<Plan['key'], ComparisonCell>;
+}
+
 export interface ComparisonGroup {
+  key: string;
   titleTr: string;
-  rows: readonly { labelTr: string; cells: Record<Plan['key'], ComparisonCell> }[];
+  rows: readonly ComparisonRow[];
 }
 
 /** Solo has no seats to speak of: it is the lawyer alone, so the table marks it off. */
@@ -446,10 +466,10 @@ function byPlan(cell: (plan: Plan) => ComparisonCell): Record<Plan['key'], Compa
   return Object.fromEntries(PLANS.map((plan) => [plan.key, cell(plan)])) as Record<Plan['key'], ComparisonCell>;
 }
 
-function capabilityRow(key: string) {
+function capabilityRow(key: string): ComparisonRow {
   const capability = CAPABILITIES.find((c) => c.key === key);
   if (!capability) throw new Error(`Unknown capability: ${key}`);
-  return { labelTr: capability.nameTr, cells: byPlan((plan) => capability.plans.includes(plan.key)) };
+  return { key, labelTr: capability.nameTr, cells: byPlan((plan) => capability.plans.includes(plan.key)) };
 }
 
 /**
@@ -458,20 +478,23 @@ function capabilityRow(key: string) {
  */
 export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
   {
+    key: 'reading',
     titleTr: 'Okuma ve özet',
     rows: [
       {
+        key: 'sources',
         labelTr: `${LIVE_SOURCE_COUNT} kurumdan düzenli veri, ${VIA_GAZETTE_COUNT} kurum Resmî Gazete üzerinden`,
         cells: byPlan(() => true),
       },
       capabilityRow('early'),
-      { labelTr: 'Sekiz özet stili, ham metin ve provenans', cells: byPlan(() => true) },
+      { key: 'styles', labelTr: 'Sekiz özet stili, ham metin ve provenans', cells: byPlan(() => true) },
       capabilityRow('languages'),
-      { labelTr: 'Alıntı doğrulaması: doğrulanmayan özet çıkmaz', cells: byPlan(() => true) },
+      { key: 'verification', labelTr: 'Alıntı doğrulaması: doğrulanmayan özet çıkmaz', cells: byPlan(() => true) },
       capabilityRow('first-day'),
     ],
   },
   {
+    key: 'daily',
     titleTr: 'Her gün',
     rows: [
       capabilityRow('watch'),
@@ -479,13 +502,14 @@ export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
       capabilityRow('learning-inbox'),
       capabilityRow('calendar'),
       capabilityRow('publish'),
-      { labelTr: 'Taslak düzenleme, onay ve arşiv', cells: byPlan(() => true) },
+      { key: 'drafts', labelTr: 'Taslak düzenleme, onay ve arşiv', cells: byPlan(() => true) },
     ],
   },
   {
+    key: 'clients',
     titleTr: 'Müvekkile gönderim',
     rows: [
-      { labelTr: 'Müvekkil sayısı', cells: byPlan(clientsTr) },
+      { key: 'client-count', labelTr: 'Müvekkil sayısı', cells: byPlan(clientsTr) },
       capabilityRow('own-mailbox'),
       capabilityRow('targeting'),
       capabilityRow('import'),
@@ -495,25 +519,36 @@ export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
       // In the words a lawyer would use. "Bastırma listesi" and "KVKK dışa
       // aktarma" meant nothing to the product's own owner (2026-09-15).
       {
+        key: 'unsubscribe',
         labelTr: 'Müvekkil e-postanızdaki bağlantıyla listeden çıkabilir; çıkana bir daha yazılmaz',
         cells: byPlan((p) => p.clientDelivery),
       },
       {
+        key: 'dsr',
         labelTr: 'Müvekkil “verimi verin” ya da “silin” derse tek tıkla (KVKK)',
         cells: byPlan((p) => p.clientDelivery),
       },
     ],
   },
   {
+    key: 'team',
     titleTr: 'Ekip ve hizmet',
     rows: [
-      { labelTr: 'Kullanıcı koltuğu', cells: byPlan(seatsTr) },
+      { key: 'seats', labelTr: 'Kullanıcı koltuğu', cells: byPlan(seatsTr) },
       capabilityRow('team'),
-      { labelTr: 'Aboneliği istediğiniz an bitirme, bildirimleri kapatma — taahhüt yok', cells: byPlan(() => true) },
-      { labelTr: 'Büronuza özel kaynak ekleme', cells: byPlan((p) => p.customSources) },
-      { labelTr: 'Özel özet stili ve şablon', cells: byPlan((p) => p.key === 'partner') },
-      { labelTr: 'Öncelikli destek ve devreye alma', cells: byPlan((p) => p.key === 'partner') },
-      { labelTr: 'Deneme', cells: byPlan((p) => (p.trialDays ? `${p.trialDays} gün, kartsız` : 'Görüşmeyle')) },
+      {
+        key: 'cancel',
+        labelTr: 'Aboneliği istediğiniz an bitirme, bildirimleri kapatma — taahhüt yok',
+        cells: byPlan(() => true),
+      },
+      { key: 'custom-source', labelTr: 'Büronuza özel kaynak ekleme', cells: byPlan((p) => p.customSources) },
+      { key: 'custom-style', labelTr: 'Özel özet stili ve şablon', cells: byPlan((p) => p.key === 'partner') },
+      { key: 'support', labelTr: 'Öncelikli destek ve devreye alma', cells: byPlan((p) => p.key === 'partner') },
+      {
+        key: 'trial',
+        labelTr: 'Deneme',
+        cells: byPlan((p) => (p.trialDays ? `${p.trialDays} gün, kartsız` : 'Görüşmeyle')),
+      },
     ],
   },
 ];
@@ -546,6 +581,18 @@ export const SUMMARY_STYLES: readonly SummaryStyle[] = [
   { key: 'faq', nameTr: 'Soru-Cevap', descTr: 'Müvekkilin gerçekten soracağı 3–5 soru ve kısa cevapları.' , whenTr: 'Birden çok müvekkil aynı şeyi soracaksa. Cevabı bir kez yazın.', lengthTr: '3–5 soru' },
   { key: 'technical', nameTr: 'Teknik Şerh', descTr: 'Hukukçudan hukukçuya. Madde numaraları, atıf zinciri, geçiş hükümleri.' , whenTr: 'Dosyaya koyacaksanız ya da hukukçu meslektaşa göndereceksiniz.', lengthTr: '300–500 kelime' },
 ] as const;
+
+/** One real line of output per style, so the card shows rather than claims. */
+export const STYLE_SAMPLES_TR: Record<string, string> = {
+  flash: 'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu hâle geldi. Geçiş: 01.01.2027.',
+  executive: 'Değişiklik, yeni müşteri kabul akışlarını doğrudan etkiliyor; mevcut sözleşmeler yenilenmiyor…',
+  action_list: '☐ Kimlik akışına canlılık adımı eklensin — BT · 01.01.2027',
+  before_after: 'Eski: “görüntülü görüşme” · Yeni: “görüntülü görüşme ve canlılık doğrulaması”',
+  risk_card: 'İhlal: idari para cezası. Uyum takvimi: 4 ay. Sorumlu: uyum birimi.',
+  client_letter: 'Sayın Yetkili, ödeme kuruluşlarını ilgilendiren bir değişikliği bilginize sunmak isteriz…',
+  faq: '“Mevcut müşterilerimizi yeniden doğrulamak zorunda mıyız?” — Hayır.',
+  technical: 'm.12/3’te yapılan değişiklik, geçici m.4 ile birlikte okunmalıdır. Atıf: RG 33364.',
+};
 
 /** Where a firm asking about Partner reaches a person. From `.env`. */
 export const CONTACT = {

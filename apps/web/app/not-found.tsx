@@ -2,6 +2,11 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Nav } from '@/components/marketing/Nav';
 import { SiteFooter } from '@/components/site/SiteFooter';
+import { copyFor } from '@/lib/copy';
+import { navText } from '@/lib/copy/props';
+
+/** The legal pages are Turkish only; the bar around them is too. */
+const TR = copyFor('tr');
 
 export const metadata: Metadata = {
   title: 'Sayfa bulunamadı',
@@ -15,7 +20,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <>
-      <Nav />
+      <Nav text={navText(TR)} locale="tr" />
       <main id="icerik" className="grain relative isolate overflow-hidden bg-ink-900 text-text-on-ink">
         <div aria-hidden className="ruled pointer-events-none absolute inset-0 -z-10 text-white opacity-40" />
         <div
@@ -61,7 +66,7 @@ export default function NotFound() {
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter copy={TR} locale="tr" />
     </>
   );
 }

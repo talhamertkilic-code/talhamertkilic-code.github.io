@@ -1,9 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
 import { CATEGORIES, OPEN_PREFERENCES_EVENT, saveChoice, type OptionalCategory } from '@/lib/consent';
+import { COOKIE_COPY, type CookieCopy } from '@/lib/copy/cookies';
+import { LOCALE_TAG, localeFromPathname, type Locale } from '@/lib/i18n';
 import { useConsent } from './useConsent';
 
 /**
@@ -18,10 +21,15 @@ import { useConsent } from './useConsent';
  * "Reddet" and "Kabul et" are the same button, twice. The Kurum's guide is
  * explicit that refusing must be as easy as accepting, and a grey "reject"
  * under a red "accept" is the dark pattern it names.
+ *
+ * The notice sits in the root layout, which is shared by all three languages,
+ * so it reads its own from the path - as the skip link does.
  */
 export function CookieConsent() {
   const { ready, choice } = useConsent();
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const locale = localeFromPathname(usePathname());
+  const text = COOKIE_COPY[locale];
 
   useEffect(() => {
     const open = () => setPreferencesOpen(true);
@@ -36,15 +44,15 @@ export function CookieConsent() {
       {showNotice && (
         <section
           role="region"
-          aria-label="Çerez bildirimi"
+          aria-label={text.region}
           className="anim-rise fixed inset-x-3 bottom-3 z-[70] rounded-[18px] border border-white/12 bg-ink-850/96 p-5 text-text-on-ink shadow-[0_30px_90px_-30px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-[400px]"
         >
           <p className="text-[13.5px] leading-[1.6] text-text-on-ink-muted">
-            Sitemizde çerezler kullanıyoruz. Ayrıntılar için{' '}
+            {text.noticeBefore}
             <Link href="/yasal/cerez-politikasi" className="text-text-on-ink underline underline-offset-4">
-              Çerez Politikası
+              {text.policy}
             </Link>
-            ’na bakabilirsiniz.
+            {text.noticeAfter}
           </p>
 
           <div className="mt-4 flex items-center gap-2.5">
@@ -53,10 +61,14 @@ export function CookieConsent() {
               onClick={() => setPreferencesOpen(true)}
               className="mr-auto text-[12.5px] text-text-on-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-text-on-ink"
             >
-              Ayarlar
+              {text.settings}
             </button>
-            <ChoiceButton onClick={() => saveChoice({ analytics: false, marketing: false })}>Reddet</ChoiceButton>
-            <ChoiceButton onClick={() => saveChoice({ analytics: true, marketing: true })}>Kabul et</ChoiceButton>
+            <ChoiceButton onClick={() => saveChoice({ analytics: false, marketing: false })}>
+              {text.reject}
+            </ChoiceButton>
+            <ChoiceButton onClick={() => saveChoice({ analytics: true, marketing: true })}>
+              {text.accept}
+            </ChoiceButton>
           </div>
         </section>
       )}
@@ -65,6 +77,8 @@ export function CookieConsent() {
         <PreferencesDialog
           initial={{ analytics: choice?.analytics ?? false, marketing: choice?.marketing ?? false }}
           decidedAt={choice?.decidedAt ?? null}
+          text={text}
+          locale={locale}
           onClose={() => setPreferencesOpen(false)}
         />
       )}
@@ -87,10 +101,14 @@ function ChoiceButton({ children, onClick }: { children: React.ReactNode; onClic
 function PreferencesDialog({
   initial,
   decidedAt,
+  text,
+  locale,
   onClose,
 }: {
   initial: Record<OptionalCategory, boolean>;
   decidedAt: Date | null;
+  text: CookieCopy;
+  locale: Locale;
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState(initial);
@@ -107,13 +125,19 @@ function PreferencesDialog({
       onClose={onClose}
       tone="ink"
       size="lg"
-      title="Çerez ayarları"
+      title={text.title}
       description={
         <>
-          Zorunlu çerezler her zaman açıktır. Diğerlerini dilediğiniz gibi açıp kapatabilirsiniz.
+          {text.description}
           {decidedAt && (
             <span className="cite mt-2 block">
-              son tercih: {decidedAt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}
+              {text.lastChoice(
+                decidedAt.toLocaleDateString(LOCALE_TAG[locale], {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                }),
+              )}
             </span>
           )}
         </>
@@ -121,13 +145,13 @@ function PreferencesDialog({
       footer={
         <>
           <DialogButton tone="ink" onClick={() => commit({ analytics: false, marketing: false })}>
-            Tümünü reddet
+            {text.rejectAll}
           </DialogButton>
           <DialogButton tone="ink" onClick={() => commit(selection)}>
-            Seçimi kaydet
+            {text.save}
           </DialogButton>
           <DialogButton tone="ink" onClick={() => commit({ analytics: true, marketing: true })}>
-            Tümünü kabul et
+            {text.acceptAll}
           </DialogButton>
         </>
       }
@@ -137,32 +161,38 @@ function PreferencesDialog({
           const key = category.key;
           const on = category.required ? true : selection[key as OptionalCategory];
           const isOpen = expanded === key;
+          // Turkish is written beside the cookies themselves, in lib/consent.
+          const words = text.categories?.[key] ?? {
+            title: category.titleTr,
+            description: category.descriptionTr,
+            basis: category.basisTr,
+          };
           return (
             <li key={key} className="rounded-2xl border border-white/10 bg-white/[0.03]">
               <div className="flex items-start gap-4 p-4">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14.5px] font-semibold text-text-on-ink">{category.titleTr}</p>
-                  <p className="mt-1 text-[13px] leading-[1.65] text-text-on-ink-muted">{category.descriptionTr}</p>
+                  <p className="text-[14.5px] font-semibold text-text-on-ink">{words.title}</p>
+                  <p className="mt-1 text-[13px] leading-[1.65] text-text-on-ink-muted">{words.description}</p>
                   <button
                     type="button"
                     onClick={() => setExpanded(isOpen ? null : key)}
                     aria-expanded={isOpen}
                     className="mt-2 text-[12.5px] text-seal-300 underline-offset-4 hover:underline"
                   >
-                    {isOpen ? 'Ayrıntıyı gizle' : `Ayrıntı (${category.cookies.length} çerez)`}
+                    {isOpen ? text.hideDetail : text.detail(category.cookies.length)}
                   </button>
                 </div>
 
                 {category.required ? (
                   <span className="cite mt-0.5 shrink-0 rounded-full bg-white/[0.08] px-2.5 py-1 text-text-on-ink-muted">
-                    her zaman açık
+                    {text.alwaysOn}
                   </span>
                 ) : (
                   <button
                     type="button"
                     role="switch"
                     aria-checked={on}
-                    aria-label={category.titleTr}
+                    aria-label={words.title}
                     onClick={() => setSelection((prev) => ({ ...prev, [key]: !prev[key as OptionalCategory] }))}
                     className={`relative mt-0.5 h-[26px] w-[46px] shrink-0 rounded-full transition-colors duration-300 ${
                       on ? 'bg-seal-500' : 'bg-white/15'
@@ -180,21 +210,26 @@ function PreferencesDialog({
 
               {isOpen && (
                 <div className="border-t border-white/8 px-4 py-3.5">
-                  <p className="cite text-text-on-ink-muted">hukuki sebep: {category.basisTr}</p>
+                  <p className="cite text-text-on-ink-muted">{text.basis(words.basis)}</p>
                   {category.cookies.length === 0 ? (
-                    <p className="mt-2 text-[12.5px] text-text-on-ink-muted">
-                      Bu kategoride şu anda hiçbir çerez ya da araç yok.
-                    </p>
+                    <p className="mt-2 text-[12.5px] text-text-on-ink-muted">{text.none}</p>
                   ) : (
                     <ul className="mt-2.5 space-y-2.5">
-                      {category.cookies.map((cookie) => (
-                        <li key={cookie.name} className="text-[12.5px] leading-[1.6] text-text-on-ink-muted">
-                          <span className="cite text-text-on-ink">{cookie.name}</span> · {cookie.providerTr} ·{' '}
-                          {cookie.durationTr}
-                          <br />
-                          {cookie.purposeTr}
-                        </li>
-                      ))}
+                      {category.cookies.map((cookie) => {
+                        const said = text.cookieText?.[cookie.name] ?? {
+                          provider: cookie.providerTr,
+                          purpose: cookie.purposeTr,
+                          duration: cookie.durationTr,
+                        };
+                        return (
+                          <li key={cookie.name} className="text-[12.5px] leading-[1.6] text-text-on-ink-muted">
+                            <span className="cite text-text-on-ink">{cookie.name}</span> · {said.provider} ·{' '}
+                            {said.duration}
+                            <br />
+                            {said.purpose}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
@@ -205,13 +240,13 @@ function PreferencesDialog({
       </ul>
 
       <p className="mt-4 text-[12.5px] text-text-on-ink-muted">
-        Ayrıntılı bilgi:{' '}
+        {text.moreInfo}{' '}
         <Link href="/yasal/cerez-politikasi" onClick={onClose} className="text-text-on-ink underline underline-offset-4">
-          Çerez Politikası
+          {text.policy}
         </Link>{' '}
         ·{' '}
         <Link href="/yasal/kvkk-aydinlatma" onClick={onClose} className="text-text-on-ink underline underline-offset-4">
-          KVKK Aydınlatma Metni
+          {text.kvkkNotice}
         </Link>
       </p>
     </Dialog>

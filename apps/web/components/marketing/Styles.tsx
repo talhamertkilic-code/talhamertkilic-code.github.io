@@ -1,6 +1,8 @@
 import { Section, SectionHead } from './Section';
+import { Rich } from './Rich';
 import { Reveal } from '@/components/ui/Reveal';
 import { SUMMARY_STYLES } from '@/lib/product';
+import type { SiteCopy } from '@/lib/copy';
 
 /**
  * The eight summary styles, laid out asymmetrically.
@@ -26,35 +28,20 @@ const LAYOUT = [
   { span: 'lg:col-span-12', offset: '', size: 'wide' },
 ] as const;
 
-/** One real line of output per style, so the card shows rather than claims. */
-const SAMPLES: Record<string, string> = {
-  flash: 'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu hâle geldi. Geçiş: 01.01.2027.',
-  executive: 'Değişiklik, yeni müşteri kabul akışlarını doğrudan etkiliyor; mevcut sözleşmeler yenilenmiyor…',
-  action_list: '☐ Kimlik akışına canlılık adımı eklensin — BT · 01.01.2027',
-  before_after: 'Eski: “görüntülü görüşme” · Yeni: “görüntülü görüşme ve canlılık doğrulaması”',
-  risk_card: 'İhlal: idari para cezası. Uyum takvimi: 4 ay. Sorumlu: uyum birimi.',
-  client_letter: 'Sayın Yetkili, ödeme kuruluşlarını ilgilendiren bir değişikliği bilginize sunmak isteriz…',
-  faq: '“Mevcut müşterilerimizi yeniden doğrulamak zorunda mıyız?” — Hayır.',
-  technical: 'm.12/3’te yapılan değişiklik, geçici m.4 ile birlikte okunmalıdır. Atıf: RG 33364.',
-};
-
-export function Styles() {
+export function Styles({ copy }: { copy: SiteCopy }) {
   return (
     <Section id="stiller" tone="ink" className="border-t border-white/6">
       <SectionHead
         index={6}
-        eyebrow="Özet stilleri"
-        title={
-          <>
-            Aynı değişiklik, <span className="seal-text">sekiz ayrı</span> okuyucu için.
-          </>
-        }
-        lede="Ortağınıza yazdığınız not ile müvekkilinize yazdığınız e-posta aynı metin olamaz. Her yayının flaş bülteni geldiği anda hazırdır; diğer biçimlerden hangisini kullanacağınıza siz karar verirsiniz."
+        eyebrow={copy.styles.eyebrow}
+        title={<Rich text={copy.styles.title} />}
+        lede={copy.styles.lede}
       />
 
       <div className="mt-16 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:gap-5">
         {SUMMARY_STYLES.map((style, i) => {
           const layout = LAYOUT[i] ?? LAYOUT[LAYOUT.length - 1]!;
+          const text = copy.styles.items[style.key];
           const wide = layout.size === 'wide';
           const large = layout.size === 'lg';
 
@@ -78,14 +65,14 @@ export function Styles() {
                       large || wide ? 'text-[26px]' : 'text-[20px]'
                     }`}
                   >
-                    {style.nameTr}
+                    {text?.name}
                   </h3>
                   <p
                     className={`mt-2.5 leading-[1.68] text-text-on-ink-muted ${
                       large || wide ? 'text-[14.5px]' : 'text-[13.5px]'
                     }`}
                   >
-                    {style.descTr}
+                    {text?.desc}
                   </p>
                 </div>
 
@@ -100,7 +87,7 @@ export function Styles() {
                       large || wide ? 'text-[13.5px]' : 'text-[12.5px]'
                     }`}
                   >
-                    {SAMPLES[style.key]}
+                    {text?.sample}
                   </p>
                 </div>
               </article>

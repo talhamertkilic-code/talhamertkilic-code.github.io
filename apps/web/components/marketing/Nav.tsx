@@ -3,21 +3,44 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Logo } from '@/components/ui/Logo';
+import { LocaleSwitch } from './LocaleSwitch';
+import { localePath, type Locale } from '@/lib/i18n';
 
-// Absolute (`/#…`) so the bar works on the legal pages too: on the landing page
-// the browser still treats them as in-page jumps.
-const LINKS = [
-  { href: '/#nasil', label: 'Nasıl çalışır' },
-  { href: '/#ozellikler', label: 'Her gün' },
-  { href: '/#kaynaklar', label: 'Kaynaklar' },
-  { href: '/#stiller', label: 'Özet stilleri' },
-  { href: '/#guven', label: 'Güvenlik' },
-  { href: '/#fiyat', label: 'Fiyatlandırma' },
-];
+/**
+ * The bar, in one of three languages.
+ *
+ * The words arrive as plain strings rather than as the dictionary: this is a
+ * client component, and importing `lib/copy` here would put all three
+ * languages into the bundle of every page that carries a navigation bar.
+ */
+export interface NavText {
+  home: string;
+  menu: string;
+  openMenu: string;
+  links: readonly { id: string; label: string }[];
+  signIn: string;
+  ctaShort: string;
+  ctaLong: string;
+  language: string;
+}
 
-export function Nav() {
+export function Nav({
+  text,
+  locale,
+  translated = false,
+}: {
+  text: NavText;
+  locale: Locale;
+  /** Whether this page exists in the other two languages; the switch only
+      offers a language when there is a page of this one to switch to. */
+  translated?: boolean;
+}) {
   const [lifted, setLifted] = useState(false);
   const [open, setOpen] = useState(false);
+  // Absolute (`/#…`, `/en#…`) so the bar works on the legal pages too: on the
+  // landing page the browser still treats them as in-page jumps.
+  const home = localePath(locale);
+  const links = text.links.map((link) => ({ href: `${home}#${link.id}`, label: link.label }));
 
   useEffect(() => {
     // The bar only earns its background once the hero has started to leave;
@@ -37,12 +60,12 @@ export function Nav() {
       }`}
     >
       <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between gap-6 px-5 sm:px-8">
-        <Link href="/" className="group flex shrink-0 items-center" aria-label="Mevzudar ana sayfa">
+        <Link href={home} className="group flex shrink-0 items-center" aria-label={text.home}>
           <Logo priority className="h-[26px] w-auto transition-opacity duration-300 group-hover:opacity-85" />
         </Link>
 
-        <nav className="hidden items-center gap-1 lg:flex" aria-label="Ana menü">
-          {LINKS.map((link) => (
+        <nav className="hidden items-center gap-1 lg:flex" aria-label={text.menu}>
+          {links.map((link) => (
             <a
               key={link.href}
               href={link.href}
@@ -54,28 +77,29 @@ export function Nav() {
         </nav>
 
         <div className="flex items-center gap-2.5">
+          {translated && <LocaleSwitch label={text.language} />}
           <Link
             href="/giris"
             className="hidden rounded-full px-4 py-2 text-[13.5px] text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink sm:block"
           >
-            Giriş
+            {text.signIn}
           </Link>
           {/* Two labels, one button. At 390px the full sentence wraps onto a
               second line and pushes the logo into the burger; the short form
               keeps the bar one line tall without losing the offer. */}
           <Link
-            href="/#fiyat"
+            href={`${home}#fiyat`}
             className="glass-sweep group relative whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-ink-900 transition-transform duration-300 hover:-translate-y-0.5 sm:px-5 sm:text-[13.5px]"
           >
-            <span className="relative z-10 sm:hidden">Ücretsiz dene</span>
-            <span className="relative z-10 hidden sm:inline">5 gün ücretsiz dene</span>
+            <span className="relative z-10 sm:hidden">{text.ctaShort}</span>
+            <span className="relative z-10 hidden sm:inline">{text.ctaLong}</span>
           </Link>
 
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
-            aria-label="Menüyü aç"
+            aria-label={text.openMenu}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-white/12 lg:hidden"
           >
             <span className="relative block h-[9px] w-[15px]">
@@ -93,11 +117,11 @@ export function Nav() {
       {/* Mobile sheet. Height-animated so it slides rather than snapping. */}
       <div
         className={`overflow-hidden border-t border-white/6 bg-ink-900/95 backdrop-blur-xl transition-[max-height,opacity] duration-500 lg:hidden ${
-          open ? 'max-h-[420px] opacity-100' : 'max-h-0 opacity-0'
+          open ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'
         }`}
       >
         <nav className="mx-auto flex max-w-[1240px] flex-col px-5 py-3 sm:px-8">
-          {LINKS.map((link, i) => (
+          {links.map((link, i) => (
             <a
               key={link.href}
               href={link.href}
@@ -110,9 +134,16 @@ export function Nav() {
               {link.label}
             </a>
           ))}
-          <Link href="/giris" onClick={() => setOpen(false)} className="py-3.5 text-[15px]">
-            Giriş
+          <Link
+            href="/giris"
+            onClick={() => setOpen(false)}
+            className="py-3.5 text-[15px]"
+          >
+            {text.signIn}
           </Link>
+          {translated && (
+            <LocaleSwitch label={text.language} variant="sheet" onNavigate={() => setOpen(false)} />
+          )}
         </nav>
       </div>
     </header>

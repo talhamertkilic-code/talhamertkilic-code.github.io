@@ -1,5 +1,8 @@
 import { LiveDocument } from './LiveDocument';
-import { LIVE_SOURCE_COUNT } from '@/lib/product';
+import { Rich } from './Rich';
+import { LIVE_SOURCE_COUNT, TRIAL } from '@/lib/product';
+import { localePath, type Locale } from '@/lib/i18n';
+import type { SiteCopy } from '@/lib/copy';
 
 /**
  * The hero.
@@ -12,12 +15,14 @@ import { LIVE_SOURCE_COUNT } from '@/lib/product';
  * Words rise in sequence rather than the block fading in. It costs nothing (an
  * animation-delay per span) and it reads as typesetting rather than as a
  * transition, which is the register this brand wants.
+ *
+ * The headline is split into words by the dictionary rather than here: the
+ * accent falls on "sizden" in Turkish and on "from you" in English, and the
+ * rise has to follow the sentence, not a fixed position in it.
  */
 
-const HEADLINE_1 = ['Mevzuat', 'değişti.'];
-const HEADLINE_2 = ['Müvekkiliniz', 'bunu'];
-
-export function Hero() {
+export function Hero({ copy, locale }: { copy: SiteCopy; locale: Locale }) {
+  const home = localePath(locale);
   return (
     <section className="grain relative isolate overflow-hidden bg-ink-900 pt-[104px] pb-20 sm:pb-28 lg:pt-[132px]">
       {/* Ambience: a seal-coloured bloom off the top-right, kept well under the
@@ -43,28 +48,28 @@ export function Hero() {
           <div className="mb-7 flex items-center gap-3">
             <span className="rail-number text-seal-400">§01</span>
             <span aria-hidden className="h-px w-9 bg-seal-500/45" />
-            <span className="eyebrow text-text-on-ink-muted">Hukuk Mevzuatı Platformu</span>
+            <span className="eyebrow text-text-on-ink-muted">{copy.hero.marker}</span>
           </div>
 
           <h1 className="display text-[clamp(2.55rem,6.4vw,4.65rem)] text-text-on-ink">
-            {HEADLINE_1.map((word, i) => (
+            {copy.hero.line1.map((word, i) => (
               <span key={word} className="anim-rise inline-block" style={{ animationDelay: `${120 + i * 90}ms` }}>
                 {word}
-                {i < HEADLINE_1.length - 1 ? ' ' : ''}
+                {i < copy.hero.line1.length - 1 ? ' ' : ''}
               </span>
             ))}
             <br />
-            {HEADLINE_2.map((word, i) => (
+            {copy.hero.line2.map((word, i) => (
               <span key={word} className="anim-rise inline-block" style={{ animationDelay: `${330 + i * 90}ms` }}>
                 {word}
                 {' '}
               </span>
             ))}
             <span className="anim-rise seal-text inline-block" style={{ animationDelay: '510ms' }}>
-              sizden
+              {copy.hero.accent}
             </span>
             <span className="anim-rise inline-block" style={{ animationDelay: '600ms' }}>
-              {' '}duysun.
+              {copy.hero.tail}
             </span>
           </h1>
 
@@ -72,19 +77,15 @@ export function Hero() {
             className="anim-rise mt-7 max-w-[54ch] text-[16.5px] leading-[1.72] text-text-on-ink-muted sm:text-[17.5px]"
             style={{ animationDelay: '700ms' }}
           >
-            Resmî Gazete’den Yargıtay ve Danıştay kurul kararlarına, Meclis’teki kanun tekliflerine
-            kadar {LIVE_SOURCE_COUNT} kaynağı, her birinin yayın saatinde biz okuyoruz. Takip ettiğiniz kanunlara
-            dokunanı ayrıca işaretliyor, sekiz ayrı biçimde özetliyor, hangi müvekkilinizi
-            ilgilendirdiğini ayırıyor ve <span className="text-text-on-ink">yalnızca siz onayladıktan
-            sonra</span>, büronuzun kendi e-posta hesabından gönderiyoruz.
+            <Rich text={copy.hero.lede(LIVE_SOURCE_COUNT)} />
           </p>
 
           <div className="anim-rise mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center" style={{ animationDelay: '820ms' }}>
             <a
-              href="#fiyat"
+              href={`${home}#fiyat`}
               className="glass-sweep group relative inline-flex items-center justify-center gap-2.5 rounded-full bg-white px-6 py-3.5 text-[14.5px] font-semibold text-ink-900 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_40px_-12px_rgba(246,27,49,0.5)]"
             >
-              <span className="relative z-10">5 gün ücretsiz dene</span>
+              <span className="relative z-10">{copy.hero.cta(TRIAL.days)}</span>
               <svg
                 className="relative z-10 transition-transform duration-300 group-hover:translate-x-1"
                 width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden
@@ -94,10 +95,10 @@ export function Hero() {
             </a>
 
             <a
-              href="#nasil"
+              href={`${home}#nasil`}
               className="inline-flex items-center justify-center gap-2 rounded-full border border-white/14 px-6 py-3.5 text-[14.5px] text-text-on-ink transition-all duration-300 hover:border-white/30 hover:bg-white/[0.04]"
             >
-              Nasıl çalıştığını gör
+              {copy.hero.secondary}
             </a>
           </div>
 
@@ -105,7 +106,7 @@ export function Hero() {
             className="anim-rise mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12.5px] text-text-on-ink-muted"
             style={{ animationDelay: '900ms' }}
           >
-            {['Kart bilgisi istemiyoruz', 'Kurulum yok', 'İstediğiniz an bırakın'].map((item, i) => (
+            {copy.hero.points.map((item, i) => (
               <span key={item} className="flex items-center gap-2.5">
                 {i > 0 && <span aria-hidden className="h-[3px] w-[3px] rounded-full bg-seal-500/60" />}
                 {item}
@@ -116,7 +117,7 @@ export function Hero() {
 
         {/* ----------------------------- product ---------------------------- */}
         <div className="anim-rise relative lg:pl-4" style={{ animationDelay: '520ms' }}>
-          <LiveDocument />
+          <LiveDocument text={copy.document} />
         </div>
       </div>
     </section>

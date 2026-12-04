@@ -5,6 +5,11 @@ import { SiteFooter } from '@/components/site/SiteFooter';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { LEGAL_DOCS } from '@/lib/legal';
 import { LEGAL_REVIEW } from '@/lib/company';
+import { copyFor } from '@/lib/copy';
+import { navText } from '@/lib/copy/props';
+
+/** The legal pages are Turkish only; the bar around them is too. */
+const TR = copyFor('tr');
 
 export const metadata: Metadata = {
   title: 'Yasal metinler',
@@ -16,7 +21,7 @@ export const metadata: Metadata = {
 export default function LegalIndexPage() {
   return (
     <>
-      <Nav />
+      <Nav text={navText(TR)} locale="tr" />
       <main id="icerik">
         <header className="grain relative isolate overflow-hidden bg-ink-900 pb-14 pt-[120px] text-text-on-ink sm:pt-[140px]">
           <div aria-hidden className="ruled pointer-events-none absolute inset-0 -z-10 text-white opacity-40" />
@@ -65,7 +70,7 @@ export default function LegalIndexPage() {
           </div>
         </div>
       </main>
-      <SiteFooter />
+      <SiteFooter copy={TR} locale="tr" />
     </>
   );
 }

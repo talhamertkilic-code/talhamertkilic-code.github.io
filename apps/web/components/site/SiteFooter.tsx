@@ -3,6 +3,8 @@ import { Logo } from '@/components/ui/Logo';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { COMPANY } from '@/lib/company';
 import { CONTACT } from '@/lib/product';
+import { localePath, type Locale } from '@/lib/i18n';
+import type { SiteCopy } from '@/lib/copy';
 
 /**
  * The footer every public page ends on.
@@ -13,53 +15,29 @@ import { CONTACT } from '@/lib/product';
  * copied into each page is a footer that drifts.
  */
 
-const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
-  {
-    title: 'Ürün',
-    links: [
-      { href: '/#nasil', label: 'Nasıl çalışır' },
-      { href: '/#kaynaklar', label: 'Kaynaklar' },
-      { href: '/#stiller', label: 'Özet stilleri' },
-      { href: '/#fiyat', label: 'Fiyatlandırma' },
-      { href: '/#sss', label: 'Sık sorulanlar' },
-    ],
-  },
-  {
-    title: 'Kurumsal',
-    links: [
-      { href: '/guvenlik', label: 'Güvenlik' },
-      { href: '/bot', label: 'Tarayıcımız' },
-      { href: '/iletisim', label: 'İletişim ve künye' },
-      { href: '/yasal/alt-isleyenler', label: 'Alt veri işleyenler' },
-    ],
-  },
-  {
-    title: 'Yasal',
-    links: [
-      { href: '/yasal/kullanim-kosullari', label: 'Kullanım Koşulları' },
-      { href: '/yasal/kvkk-aydinlatma', label: 'KVKK Aydınlatma Metni' },
-      { href: '/yasal/gizlilik', label: 'Gizlilik Politikası' },
-      { href: '/yasal/cerez-politikasi', label: 'Çerez Politikası' },
-      { href: '/yasal/veri-isleme-sozlesmesi', label: 'Veri İşleyen Sözleşmesi' },
-      { href: '/yasal', label: 'Tüm yasal metinler' },
-    ],
-  },
-];
-
-export function SiteFooter() {
+export function SiteFooter({ copy, locale }: { copy: SiteCopy; locale: Locale }) {
   const linkClass = 'text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink';
+  const home = localePath(locale);
+  const columns = [
+    {
+      title: copy.footer.product,
+      // The landing page's own sections, in the language being read.
+      links: copy.footer.productLinks.map((link) => ({ href: `${home}#${link.id}`, label: link.label })),
+    },
+    { title: copy.footer.company, links: copy.footer.companyLinks },
+    { title: copy.footer.legal, links: copy.footer.legalLinks },
+  ];
 
   return (
     <footer className="border-t border-white/8 bg-ink-900 py-14 text-text-on-ink">
       <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
         <div className="flex flex-col gap-12 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-[34ch]">
-            <Link href="/" aria-label="Mevzudar ana sayfa" className="inline-block">
+            <Link href={home} aria-label={copy.nav.home} className="inline-block">
               <Logo className="h-[24px] w-auto" />
             </Link>
             <p className="mt-5 text-[13.5px] leading-[1.7] text-text-on-ink-muted">
-              Türkiye mevzuatını her gün takip eder, hukukçunun okuyacağı biçimde özetler ve
-              yalnızca onayınızla müvekkilinize ulaştırır.
+              {copy.footer.tagline}
             </p>
             <ul className="mt-6 space-y-2 text-[13.5px]">
               <li>
@@ -76,7 +54,7 @@ export function SiteFooter() {
           </div>
 
           <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 sm:gap-14">
-            {COLUMNS.map((column) => (
+            {columns.map((column) => (
               <nav key={column.title} aria-label={column.title}>
                 <p className="eyebrow mb-4 text-text-on-ink-muted">{column.title}</p>
                 <ul className="space-y-2.5 text-[13.5px]">
@@ -96,6 +74,13 @@ export function SiteFooter() {
                     </li>
                   ))}
                 </ul>
+                {/* The legal texts are Turkish and binding in Turkish; the other
+                    two languages say so rather than implying a translation. */}
+                {column.title === copy.footer.legal && copy.footer.legalNote && (
+                  <p className="mt-4 max-w-[30ch] text-[12px] leading-[1.6] text-text-on-ink-muted/80">
+                    {copy.footer.legalNote}
+                  </p>
+                )}
               </nav>
             ))}
           </div>
@@ -106,14 +91,16 @@ export function SiteFooter() {
         <div className="flex flex-col gap-4 text-[12.5px] text-text-on-ink-muted lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <p>
-              © {new Date().getFullYear()} {COMPANY.legalNameTr ?? COMPANY.brandTr}. Tüm hakları saklıdır.
+              {copy.footer.rights(new Date().getFullYear(), COMPANY.legalNameTr ?? COMPANY.brandTr)}
             </p>
-            <CookiePreferencesButton className="underline-offset-4 transition-colors duration-300 hover:text-text-on-ink hover:underline" />
+            <CookiePreferencesButton className="underline-offset-4 transition-colors duration-300 hover:text-text-on-ink hover:underline">
+              {copy.footer.cookiePreferences}
+            </CookiePreferencesButton>
             <Link href="/yasal/kvkk-basvuru" className="underline-offset-4 transition-colors duration-300 hover:text-text-on-ink hover:underline">
-              KVKK başvurusu
+              {copy.footer.kvkkRequest}
             </Link>
           </div>
-          <p className="cite">Mevzudar hukuki danışmanlık vermez; mevzuatı takip eder ve özetler.</p>
+          <p className="cite">{copy.footer.disclaimer}</p>
         </div>
       </div>
     </footer>

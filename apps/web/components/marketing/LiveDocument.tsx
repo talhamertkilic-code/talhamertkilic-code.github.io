@@ -1,4 +1,5 @@
-'use client';
+import { Rich } from './Rich';
+import type { SiteCopy } from '@/lib/copy';
 
 /**
  * The hero's product proof: one real document moving through the pipeline.
@@ -9,17 +10,12 @@
  * available, and it stays true as long as the product does.
  *
  * It plays once on load and then settles. A hero that loops forever competes
- * with the headline it is meant to support.
+ * with the headline it is meant to support. Nothing here is interactive - the
+ * movement is CSS - so it renders on the server in all three languages.
  */
 
-const STAGES = [
-  { label: 'Çekildi', meta: '169 ms · 200' },
-  { label: 'Sınıflandırıldı', meta: 'yatırımcı · vergi' },
-  { label: 'Özetlendi', meta: 'flaş bülten · alıntı doğrulandı' },
-  { label: 'Onay bekliyor', meta: 'hukukçuda' },
-];
-
-export function LiveDocument() {
+export function LiveDocument({ text }: { text: SiteCopy['document'] }) {
+  const stages = text.stages;
   return (
     <div className="relative">
       {/* A second sheet behind, tilted - the sense of a stack rather than a slide. */}
@@ -41,12 +37,12 @@ export function LiveDocument() {
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-seal-400 opacity-70" />
                 <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-seal-500" />
               </span>
-              <span className="eyebrow text-text-on-ink-muted">Resmî Gazete</span>
+              <span className="eyebrow text-text-on-ink-muted">{text.source}</span>
             </div>
-            <p className="cite mt-1.5 text-text-on-ink-muted">RG 33364 · 04.09.2026</p>
+            <p className="cite mt-1.5 text-text-on-ink-muted">{text.ref}</p>
           </div>
           <span className="cite shrink-0 rounded-full border border-seal-500/30 bg-seal-900/40 px-2.5 py-1 text-seal-300">
-            YÖNETMELİK
+            {text.type}
           </span>
         </header>
 
@@ -56,13 +52,13 @@ export function LiveDocument() {
             className="display anim-rise text-[19px] leading-[1.28] text-text-on-ink"
             style={{ animationDelay: '760ms' }}
           >
-            Ödeme Hizmetleri ve Elektronik Para İhracı Yönetmeliğinde Değişiklik
+            {text.title}
           </h3>
 
           {/* Pipeline. Each stage lights in sequence. */}
           <ol className="mt-5 space-y-0">
-            {STAGES.map((stage, i) => {
-              const last = i === STAGES.length - 1;
+            {stages.map((stage, i) => {
+              const last = i === stages.length - 1;
               return (
                 <li
                   key={stage.label}
@@ -106,14 +102,11 @@ export function LiveDocument() {
             style={{ animationDelay: '1620ms' }}
           >
             <div className="mb-2.5 flex items-center justify-between gap-3">
-              <span className="eyebrow text-seal-400">Flaş Bülten</span>
-              <span className="cite text-text-on-ink-muted/70">62 kelime</span>
+              <span className="eyebrow text-seal-400">{text.style}</span>
+              <span className="cite text-text-on-ink-muted/70">{text.words}</span>
             </div>
             <p className="text-[13.5px] leading-[1.68] text-text-on-ink-muted">
-              Uzaktan kimlik tespitinde <span className="text-text-on-ink">canlılık doğrulaması</span>{' '}
-              zorunlu hâle geldi. Ödeme kuruluşları ve e-para kuruluşları için geçiş süresi{' '}
-              <span className="cite text-text-on-ink">01.01.2027</span>. Mevcut sözleşmelerin
-              yenilenmesi gerekmiyor; yeni müşteri kabul akışları güncellenmeli.
+              <Rich text={text.summary} />
             </p>
           </div>
 
@@ -122,12 +115,12 @@ export function LiveDocument() {
             className="anim-rise mt-4 flex flex-wrap items-center gap-2"
             style={{ animationDelay: '1760ms' }}
           >
-            <span className="cite text-text-on-ink-muted/70">Hedeflendi:</span>
+            <span className="cite text-text-on-ink-muted/70">{text.targeted}</span>
             <span className="cite rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-text-on-ink">
-              4 yatırımcı müvekkil
+              {text.audience}
             </span>
             <span className="cite rounded-full border border-white/8 px-2.5 py-1 text-text-on-ink-muted/60 line-through">
-              girişimci
+              {text.notAudience}
             </span>
           </div>
         </div>
@@ -144,11 +137,9 @@ export function LiveDocument() {
             className="seal-gradient rounded-full px-4 py-2 text-[12.5px] font-semibold text-white"
             style={{ animation: 'pulse-ring 2.8s var(--ease-rise) 2.4s 3' }}
           >
-            Onayla ve gönder
+            {text.approve}
           </button>
-          <span className="cite text-text-on-ink-muted/70">
-            Onaysız hiçbir e-posta çıkmaz
-          </span>
+          <span className="cite text-text-on-ink-muted/70">{text.approveNote}</span>
         </footer>
       </article>
     </div>
