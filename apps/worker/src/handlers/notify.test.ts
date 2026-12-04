@@ -1,0 +1,224 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Config } from '@mr/core';
+import type { Database } from '@mr/db';
+import { EmailSendError, type EmailSender, type OutboundEmail } from '@mr/delivery';
+import { createNotifyHandler, type NotifyDeps } from './notify.js';
+import type { QueueMessage } from '../consumer.js';
+
+/**
+ * Telling a lawyer there is something waiting.
+ *
+ * The rule that shapes this handler is narrower than the one on client delivery
+ * and easier to break: no client personal data leaves the product. A lawyer's
+ * mailbox sits outside our tenant isolation, syncs to a phone and is often read
+ * by an assistant, so the message carries counts and the titles of public
+ * legislation - who a draft is addressed to stays behind authentication.
+ *
+ * Nothing here was tested. The handler is also the one that runs every fifteen
+ * minutes, which makes its two quiet behaviours - alerting once rather than
+ * ninety-six times a day, and not re-sending an unchanged digest - the kind that
+ * only show up as a muted channel weeks later.
+ */
+
+vi.mock('@mr/db', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    dueNotifications: vi.fn(),
+    notificationLines: vi.fn(),
+    digestFingerprint: vi.fn(),
+    alreadySent: vi.fn(),
+    markNotified: vi.fn(),
+    organisationName: vi.fn(),
+    raiseAlert: vi.fn(),
+  };
+});
+
+type Mock = ReturnType<typeof vi.fn>;
+
+async function stubs(): Promise<Record<string, Mock>> {
+  return (await import('@mr/db')) as unknown as Record<string, Mock>;
+}
+
+const message = (payload: Record<string, unknown>): QueueMessage => ({
+  msgId: 1,
+  readCount: 1,
+  enqueuedAt: new Date(),
+  payload,
+});
+
+const config = { PUBLIC_BASE_URL: 'https://mevzudar.test' } as unknown as Config;
+
+const lawyer = {
+  orgId: '7f3a1c22-0000-4000-8000-0000000000a1',
+  userId: '7f3a1c22-0000-4000-8000-0000000000c3',
+  email: 'avukat@buro.example',
+  fullName: 'Av. Deniz Arslan',
+  pendingCount: 3,
+  criticalCount: 1,
+};
+
+const logs: Record<string, unknown>[] = [];
+const posted: OutboundEmail[] = [];
+
+function senderThat(send: EmailSender['send']): EmailSender {
+  return { provider: 'gmail', send };
+}
+
+const recording = senderThat(async (email) => {
+  posted.push(email);
+  return { providerMessageId: 'smtp-1' };
+});
+
+function notify(over: Partial<NotifyDeps> = {}) {
+  return createNotifyHandler({
+    db: {} as Database,
+    config,
+    log: (event) => logs.push(event),
+    sender: recording,
+    from: { address: 'bildirim@mevzudar.test', name: 'Mevzudar' },
+    ...over,
+  });
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  logs.length = 0;
+  posted.length = 0;
+  const s = await stubs();
+  s['dueNotifications']?.mockResolvedValue([lawyer]);
+  s['notificationLines']?.mockResolvedValue([
+    {
+      title: 'Ödeme Hizmetleri Yönetmeliğinde Değişiklik',
+      sourceNameTr: 'Resmî Gazete',
+      isCritical: true,
+      // A count, never a list. The shape itself is the rule.
+      recipientCount: 4,
+    },
+  ]);
+  s['digestFingerprint']?.mockReturnValue('fp-1');
+  s['alreadySent']?.mockResolvedValue(false);
+  s['organisationName']?.mockResolvedValue('Örnek Hukuk');
+});
+
+describe('notifying a lawyer', () => {
+  it('sends one message with what is waiting', async () => {
+    const s = await stubs();
+
+    const result = await notify()(message({ job: 'pending-drafts' }));
+
+    expect(result).toEqual({ ok: true });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.to.address).toBe('avukat@buro.example');
+    expect(s['markNotified']).toHaveBeenCalledWith({}, lawyer.orgId, lawyer.userId, 'fp-1');
+  });
+
+  /**
+   * The rule this handler exists under. The titles are public legislation; the
+   * client list is not, and it must not reach a mailbox we do not control.
+   */
+  it('puts no client of the firm into the message', async () => {
+    const s = await stubs();
+    s['notificationLines']?.mockResolvedValue([
+      {
+        title: 'Ödeme Hizmetleri Yönetmeliğinde Değişiklik',
+        sourceNameTr: 'Resmî Gazete',
+        isCritical: false,
+        recipientCount: 4,
+      },
+    ]);
+
+    await notify()(message({ job: 'pending-drafts' }));
+
+    const body = `${posted[0]?.textBody ?? ''}${posted[0]?.htmlBody ?? ''}${posted[0]?.subject ?? ''}`;
+    // Counts and public titles, yes.
+    expect(body).toContain('Ödeme Hizmetleri');
+    // The client list, and any hint of it, no. The handler is never given one.
+    expect(s['notificationLines']).toHaveBeenCalledWith({}, lawyer.orgId);
+    expect(body).not.toMatch(/@(?!buro\.example|mevzudar\.test)[a-z0-9.-]+\.[a-z]{2,}/i);
+  });
+
+  /** The lawyer's own address is personal data too, and a log is a copy of it. */
+  it('writes only a pseudonym of the recipient to the log', async () => {
+    await notify()(message({ job: 'pending-drafts' }));
+
+    const written = JSON.stringify(logs);
+    expect(written).not.toContain('avukat@buro.example');
+    expect(written).not.toContain('Deniz Arslan');
+    expect(logs.some((l) => l['event'] === 'notified')).toBe(true);
+  });
+
+  /**
+   * Sending the same message again teaches the reader it means nothing, and then
+   * the day it does mean something they have already stopped opening it.
+   */
+  it('says nothing when nothing has changed since last time', async () => {
+    const s = await stubs();
+    s['alreadySent']?.mockResolvedValue(true);
+
+    await notify()(message({ job: 'pending-drafts' }));
+
+    expect(posted).toHaveLength(0);
+    expect(s['markNotified']).not.toHaveBeenCalled();
+    expect(logs.some((l) => l['unchanged'] === 1)).toBe(true);
+  });
+
+  /**
+   * Running every fifteen minutes, this is the difference between one alert and
+   * ninety-six a day - which is how an alert channel gets muted, after which
+   * nothing works and nobody knows.
+   */
+  it('raises one deduplicated alert when SMTP is not configured, and sends nothing', async () => {
+    const s = await stubs();
+
+    const result = await notify({ sender: null })(message({ job: 'pending-drafts' }));
+
+    expect(result).toEqual({ ok: true });
+    expect(posted).toHaveLength(0);
+    expect(s['raiseAlert']).toHaveBeenCalledTimes(1);
+    expect(s['raiseAlert']?.mock.calls[0]?.[1]).toMatchObject({
+      dedupeKey: 'notify:not-configured',
+    });
+    expect(s['dueNotifications']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A rejected address will be rejected again in fifteen minutes. Marking it is
+   * what stops the loop; the alert is what brings a person to look.
+   */
+  it('stops retrying an address the provider rejects outright', async () => {
+    const s = await stubs();
+    const rejecting = senderThat(() => {
+      throw new EmailSendError('no such mailbox', false);
+    });
+
+    await notify({ sender: rejecting })(message({ job: 'pending-drafts' }));
+
+    expect(s['markNotified']).toHaveBeenCalled();
+    expect(s['raiseAlert']).toHaveBeenCalledWith({}, expect.objectContaining({
+      dedupeKey: 'notify:send-failures',
+    }));
+  });
+
+  /** A transient failure must stay retryable, or one bad minute skips a digest. */
+  it('leaves a transient failure to be retried', async () => {
+    const s = await stubs();
+    const busy = senderThat(() => {
+      throw new EmailSendError('greylisted', true);
+    });
+
+    await notify({ sender: busy })(message({ job: 'pending-drafts' }));
+
+    expect(s['markNotified']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The notify queue also carries the DSR deadline, the silence check and the
+   * operator alert push. Anything unrecognised belongs to a sibling handler, and
+   * retrying it here would only burn the retry budget.
+   */
+  it('refuses a payload that is not its own, without retrying it', async () => {
+    const result = await notify()(message({ job: 'silence-check' }));
+    expect(result).toMatchObject({ ok: false, permanent: true });
+  });
+});
