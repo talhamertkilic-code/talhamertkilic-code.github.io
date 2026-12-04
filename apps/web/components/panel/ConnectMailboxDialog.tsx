@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
+import { MICROSOFT_SENDING_AVAILABLE } from '@/lib/product';
 import type { MailProvider } from './PanelContext';
 
 /**
@@ -52,7 +53,7 @@ const PROVIDERS: Record<MailProvider, {
   },
   microsoft: {
     nameTr: 'Outlook / Microsoft 365',
-    hintTr: 'Büronuzun adresi Microsoft’ta barınıyorsa',
+    hintTr: MICROSOFT_SENDING_AVAILABLE ? 'Büronuzun adresi Microsoft’ta barınıyorsa' : 'Yakında',
     scope: 'Mail.Send',
     cannot: [
       'Gelen kutunuzu ya da herhangi bir iletinizi okumak (Mail.Read istenmez)',
@@ -142,17 +143,20 @@ export function ConnectMailboxDialog({
       <div role="radiogroup" aria-label="E-posta sağlayıcısı" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {(Object.keys(PROVIDERS) as MailProvider[]).map((key) => {
           const on = provider === key;
+          // Built and tested, not offered yet (product.ts): shown, not choosable.
+          const soon = key === 'microsoft' && !MICROSOFT_SENDING_AVAILABLE;
           return (
             <button
               key={key}
               type="button"
               role="radio"
               aria-checked={on}
-              disabled={stage === 'redirecting'}
+              aria-disabled={soon || undefined}
+              disabled={stage === 'redirecting' || soon}
               onClick={() => setProvider(key)}
-              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors duration-200 ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors duration-200 disabled:cursor-not-allowed ${
                 on ? 'border-seal-500 bg-seal-500/[0.06]' : 'border-black/10 bg-white hover:border-black/25'
-              }`}
+              } ${soon ? 'opacity-55 hover:border-black/10' : ''}`}
             >
               {key === 'gmail' ? <GoogleMark /> : <MicrosoftMark />}
               <span className="min-w-0">

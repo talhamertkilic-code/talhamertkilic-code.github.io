@@ -345,7 +345,7 @@ export const tr = {
       },
       {
         q: 'E-postalar kimin adına gidiyor?',
-        a: 'Sizin. Büro paketinde kendi Gmail ya da Outlook / Microsoft 365 hesabınızı bağlarsınız ve ileti büronuzun kendi adresinden çıkar. Biz yalnızca gönderme izni isteriz — posta kutunuzu okuma ya da taslak oluşturma izni istemeyiz.',
+        a: 'Sizin. Büro paketinde kendi Gmail hesabınızı bağlarsınız (Outlook / Microsoft 365 yakında) ve ileti büronuzun kendi adresinden çıkar. Biz yalnızca gönderme izni isteriz — posta kutunuzu okuma ya da taslak oluşturma izni istemeyiz.',
       },
       {
         q: 'KVKK açısından veri sorumlusu kim?',

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE } from '../catalogue.generated';
 import { LOCALES, type Locale } from '../i18n';
-import { CAPABILITIES, PLANS, PLAN_COMPARISON, SOURCES, SUMMARY_STYLES } from '../product';
+import { CAPABILITIES, MICROSOFT_SENDING_AVAILABLE, PLANS, PLAN_COMPARISON, SOURCES, SUMMARY_STYLES } from '../product';
+import { FEATURE_COPY } from '../plan';
 import { COPY, type SiteCopy } from './index';
 
 /**
@@ -133,3 +134,48 @@ function plainStrings(value: unknown, out: string[] = []): string[] {
   else if (value && typeof value === 'object') for (const item of Object.values(value)) plainStrings(item, out);
   return out;
 }
+
+/**
+ * Outlook / Microsoft 365 sending, said only as far as it is true.
+ *
+ * Built and tested, not offered yet (`MICROSOFT_SENDING_AVAILABLE`, product.ts):
+ * the app registration waits for an account the firm owns. Until then a page
+ * that names it has to say it is coming - in all three languages, on the cards,
+ * in the table and in the answers. The day the switch flips, this fails on
+ * every "yakında" still standing, which is the list of sentences to rewrite.
+ */
+describe('Microsoft sending, as the switch says', () => {
+  const SOON = /yakında|coming soon|folgt in Kürze/i;
+  const NAMES_IT = /Microsoft[ -]365/;
+
+  function everyString(value: unknown, out: string[] = []): string[] {
+    if (typeof value === 'string') out.push(value);
+    else if (typeof value === 'function') {
+      try {
+        everyString((value as (...args: number[]) => unknown)(22, 4), out);
+      } catch {
+        // A sentence that needs other arguments has none of these names in it.
+      }
+    } else if (Array.isArray(value)) for (const item of value) everyString(item, out);
+    else if (value && typeof value === 'object') for (const item of Object.values(value)) everyString(item, out);
+    return out;
+  }
+
+  const sentences = [
+    ...everyString(COPY),
+    ...everyString(PLANS),
+    ...everyString(CAPABILITIES),
+    ...everyString(PLAN_COMPARISON),
+    ...everyString(FEATURE_COPY),
+  ].filter((s) => NAMES_IT.test(s));
+
+  it('finds the sentences it is about', () => {
+    expect(sentences.length).toBeGreaterThan(0);
+  });
+
+  it(MICROSOFT_SENDING_AVAILABLE ? 'no longer calls it coming' : 'calls it coming wherever it is named', () => {
+    for (const sentence of sentences) {
+      expect(SOON.test(sentence), sentence).toBe(!MICROSOFT_SENDING_AVAILABLE);
+    }
+  });
+});

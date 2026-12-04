@@ -335,7 +335,7 @@ export const en: SiteCopy = {
       features: [
         'Everything in Solo',
         'A team: the assistant prepares, the lawyer approves',
-        'Sending from the firm’s own Gmail or Outlook / Microsoft 365 account',
+        'Sending from the firm’s own Gmail account (Outlook / Microsoft 365 coming soon)',
         'A list of up to 50 clients; bulk upload by Excel / CSV',
         'Targeting by client profile — approval covers the recipient list',
         'A daily or weekly client bulletin, in your firm’s colour',
@@ -400,7 +400,7 @@ export const en: SiteCopy = {
       body: 'The panel does not open empty on the day you sign up: this week’s changes are there with their summaries, and beside them every regulation whose compliance date has not yet arrived, however long ago it was announced. Not a month’s pile - most of it would already be spent.',
     },
     'own-mailbox': {
-      name: 'Sending from the firm’s own Gmail or Outlook / Microsoft 365 account',
+      name: 'Sending from the firm’s own Gmail account (Outlook / Microsoft 365 coming soon)',
       short: 'From your own address',
       body: 'Email to a client leaves from your firm’s own address. We ask only for permission to send; we do not read your mailbox and we do not write drafts.',
     },
@@ -479,7 +479,7 @@ export const en: SiteCopy = {
       },
       {
         q: 'Whose name do the emails go out under?',
-        a: 'Yours. On the Büro plan you connect your own Gmail or Outlook / Microsoft 365 account and the message leaves from your firm’s own address. We ask only for permission to send — never to read your mailbox or to create drafts.',
+        a: 'Yours. On the Büro plan you connect your own Gmail account (Outlook / Microsoft 365 coming soon) and the message leaves from your firm’s own address. We ask only for permission to send — never to read your mailbox or to create drafts.',
       },
       {
         q: 'Who is the data controller under KVKK?',

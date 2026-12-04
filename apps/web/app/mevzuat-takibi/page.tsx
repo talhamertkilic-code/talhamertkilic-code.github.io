@@ -225,8 +225,8 @@ export default function MevzuatTakibiPage() {
                   Ayrıntı: <Link href="/guvenlik">güvenlik kuralları</Link>.
                 </li>
                 <li>
-                  Müvekkil bilgilendirmesi büronun kendi Gmail ya da Microsoft 365 hesabından, avukat onayından
-                  sonra gider.
+                  Müvekkil bilgilendirmesi büronun kendi Gmail hesabından, avukat onayından sonra gider
+                  (Outlook / Microsoft 365 yakında).
                 </li>
               </ul>
               <p>

@@ -55,7 +55,7 @@ export function Onboarding() {
     {
       key: 'mailbox',
       title: 'Posta kutunu bağla',
-      body: 'Gmail ya da Outlook / Microsoft 365; yalnızca gönderme izni. Posta kutunuzu okuyamayız; iletiler büronuzun adresinden çıkar.',
+      body: 'Gmail (Outlook / Microsoft 365 yakında); yalnızca gönderme izni. Posta kutunuzu okuyamayız; iletiler büronuzun adresinden çıkar.',
       done: panel.mailbox !== null,
       locked: !delivers,
       action: delivers

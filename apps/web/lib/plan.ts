@@ -46,12 +46,12 @@ export const FEATURE_COPY: Record<GatedFeature, FeatureCopy> = {
   delivery: {
     titleTr: 'Müvekkile gönderim',
     whatTr:
-      'Onayladığınız özet, büronuzun kendi posta kutusundan — Gmail ya da Outlook / Microsoft 365 — müvekkillerinize gider. Onay hem metni hem alıcı listesini kapsar.',
+      'Onayladığınız özet, büronuzun kendi Gmail hesabından (Outlook / Microsoft 365 yakında) müvekkillerinize gider. Onay hem metni hem alıcı listesini kapsar.',
   },
   mailbox: {
     titleTr: 'Gönderim posta kutusu',
     whatTr:
-      'Büronuzun Gmail ya da Outlook / Microsoft 365 hesabını yalnızca gönderme izniyle (gmail.send / Mail.Send) bağlarsınız. Posta kutunuzu okuyamayız, taslak oluşturamayız.',
+      'Büronuzun Gmail hesabını yalnızca gönderme izniyle (gmail.send) bağlarsınız; Outlook / Microsoft 365 yakında. Posta kutunuzu okuyamayız, taslak oluşturamayız.',
   },
   dsr: {
     titleTr: 'Veri sahibi başvuruları',

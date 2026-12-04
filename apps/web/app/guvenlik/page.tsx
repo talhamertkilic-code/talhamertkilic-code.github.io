@@ -45,9 +45,9 @@ export default function SecurityPage() {
                 <strong>Yapay zekâya kişisel veri gitmez.</strong> Modele yalnızca kamuya açık mevzuat metni gider.
               </li>
               <li>
-                <strong>Posta kutunuz okunmaz.</strong> Gmail’de yalnızca gmail.send, Outlook / Microsoft 365’te
-                yalnızca Mail.Send isteriz; okuma ve taslak izinleri istenmez. Veritabanı da okuma izni taşıyan
-                bir bağlantıyı kaydetmeyi reddeder.
+                <strong>Posta kutunuz okunmaz.</strong> Gmail’de yalnızca gmail.send isteriz; yakında gelecek
+                Outlook / Microsoft 365’te de yalnızca Mail.Send. Okuma ve taslak izinleri istenmez. Veritabanı da
+                okuma izni taşıyan bir bağlantıyı kaydetmeyi reddeder.
               </li>
               <li>
                 <strong>Müvekkilden yalnızca gerekeni tutarız.</strong> E-posta, segment, sabit listelerden

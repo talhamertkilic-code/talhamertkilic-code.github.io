@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Shell } from '@/components/panel/Shell';
-import { CONTACT, LIVE_SOURCE_COUNT } from '@/lib/product';
+import { CONTACT, LIVE_SOURCE_COUNT, MICROSOFT_SENDING_AVAILABLE } from '@/lib/product';
 
 export const metadata = { title: 'Yardım' };
 
@@ -23,8 +23,8 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
           yayınlar <Link href="/panel">Yayımlananlar</Link> kutusuna flaş bültenle birlikte düşer.
         </p>
         <p>
-          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, posta kutunuzu (Gmail ya da
-          Outlook / Microsoft 365) bağlayın,
+          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, Gmail posta kutunuzu
+          bağlayın (Outlook / Microsoft 365 yakında),
           müvekkillerinizi onay kaynaklarıyla ekleyin. Bu adımlar Yayımlananlar sayfasının üstündeki
           kurulum kartında da durur.
         </p>
@@ -74,13 +74,14 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Yalnızca gönderme izni: Gmail’de <span className="cite">gmail.send</span>, Outlook / Microsoft
-          365’te <span className="cite">Mail.Send</span>. Posta kutunuzu okuma, taslak oluşturma ya da silme
+          Yalnızca gönderme izni: Gmail’de <span className="cite">gmail.send</span> (yakında gelecek Outlook /
+          Microsoft 365’te de yalnızca <span className="cite">Mail.Send</span>). Posta kutunuzu okuma, taslak
+          oluşturma ya da silme
           izni istemeyiz. Sağlayıcının verdiği erişim anahtarı veritabanımızda ayrıca şifrelenerek saklanır.
         </p>
         <p>
-          Bağlantıyı Ayarlar’dan ya da hesabınızın güvenlik sayfasından (Google’da “Üçüncü taraf erişimi”,
-          Microsoft’ta “Uygulamalar ve hizmetler”) istediğiniz an kaldırabilirsiniz. Bağlamak gönderim
+          Bağlantıyı Ayarlar’dan ya da Google hesabınızın güvenlik sayfasından (“Üçüncü taraf erişimi”)
+          istediğiniz an kaldırabilirsiniz. Bağlamak gönderim
           başlatmaz; hiçbir ileti onayınız olmadan çıkmaz.
         </p>
       </>
@@ -220,7 +221,7 @@ export default function HelpPage() {
     <Shell title="Yardım" lede="İlk haftada sorulanlar ve bize nasıl ulaşacağınız">
       <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-3">
-          {GUIDES.map((guide, i) => (
+          {GUIDES.filter((guide) => MICROSOFT_SENDING_AVAILABLE || guide.id !== 'microsoft-365').map((guide, i) => (
             <details
               key={guide.id}
               id={guide.id}

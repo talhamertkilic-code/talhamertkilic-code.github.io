@@ -38,8 +38,8 @@ export function SettingsScreen() {
       )}
       {returned === 'hata' && (
         <p role="alert" className="rounded-card border border-seal-500/30 bg-seal-500/[0.06] px-5 py-3.5 text-[13.5px] text-text-on-paper">
-          Posta kutusu bağlantısı tamamlanamadı. İzin ekranında onay verilmediyse, süre dolduysa ya da
-          Microsoft 365 yöneticinizin onayı gerekiyorsa tekrar deneyin; sorun sürerse bize yazın.
+          Posta kutusu bağlantısı tamamlanamadı. İzin ekranında onay verilmediyse ya da süre dolduysa
+          tekrar deneyin; sorun sürerse bize yazın.
         </p>
       )}
 
@@ -52,9 +52,9 @@ export function SettingsScreen() {
               {!delivers && <PlanChip label="Büro" />}
             </h2>
             <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-              Müvekkil e-postaları büronuzun kendi adresinden çıkar — Gmail / Google Workspace ya da Outlook /
-              Microsoft 365. Yalnızca gönderme izni isteriz (<span className="cite">gmail.send</span> ya da{' '}
-              <span className="cite">Mail.Send</span>); posta kutunuzu okuma izni istemeyiz.
+              Müvekkil e-postaları büronuzun kendi adresinden çıkar — Gmail / Google Workspace; Outlook /
+              Microsoft 365 yakında. Yalnızca gönderme izni isteriz (<span className="cite">gmail.send</span>);
+              posta kutunuzu okuma izni istemeyiz.
             </p>
           </div>
           {delivers ? (

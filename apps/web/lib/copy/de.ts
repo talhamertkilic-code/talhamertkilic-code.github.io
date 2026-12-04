@@ -337,7 +337,7 @@ export const de: SiteCopy = {
       features: [
         'Alles aus Solo',
         'Team: die Assistenz bereitet vor, die Kanzlei gibt frei',
-        'Versand aus dem eigenen Gmail- oder Outlook- / Microsoft-365-Konto der Kanzlei',
+        'Versand aus dem eigenen Gmail-Konto der Kanzlei (Outlook / Microsoft 365 folgt in Kürze)',
         'Liste mit bis zu 50 Mandanten; Massenimport per Excel / CSV',
         'Zielgruppenauswahl nach Mandantenprofil — die Freigabe umfasst die Empfängerliste',
         'Täglicher oder wöchentlicher Mandantenbrief in der Farbe Ihrer Kanzlei',
@@ -402,7 +402,7 @@ export const de: SiteCopy = {
       body: 'Am Tag Ihrer Anmeldung öffnet sich das Panel nicht leer: die Änderungen dieser Woche liegen mit ihren Zusammenfassungen bereit, und daneben jede Vorschrift, deren Umsetzungsfrist noch bevorsteht - gleich wann sie bekannt gemacht wurde. Kein Monatsstapel: das meiste davon wäre längst abgelaufen.',
     },
     'own-mailbox': {
-      name: 'Versand aus dem eigenen Gmail- oder Outlook- / Microsoft-365-Konto der Kanzlei',
+      name: 'Versand aus dem eigenen Gmail-Konto der Kanzlei (Outlook / Microsoft 365 folgt in Kürze)',
       short: 'Aus Ihrer eigenen Adresse',
       body: 'Die E-Mail an den Mandanten geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Wir bitten nur um die Erlaubnis zu senden; Ihr Postfach lesen wir nicht, Entwürfe schreiben wir dort nicht.',
     },
@@ -482,7 +482,7 @@ export const de: SiteCopy = {
       },
       {
         q: 'In wessen Namen gehen die E-Mails hinaus?',
-        a: 'In Ihrem. Im Paket Büro verbinden Sie Ihr eigenes Gmail- oder Outlook- / Microsoft-365-Konto, und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Wir bitten nur um die Erlaubnis zu senden — nicht darum, Ihr Postfach zu lesen oder Entwürfe anzulegen.',
+        a: 'In Ihrem. Im Paket Büro verbinden Sie Ihr eigenes Gmail-Konto (Outlook / Microsoft 365 folgt in Kürze), und die Nachricht geht aus der eigenen Adresse Ihrer Kanzlei hinaus. Wir bitten nur um die Erlaubnis zu senden — nicht darum, Ihr Postfach zu lesen oder Entwürfe anzulegen.',
       },
       {
         q: 'Wer ist nach KVKK verantwortlich?',
