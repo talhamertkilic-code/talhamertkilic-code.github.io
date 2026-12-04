@@ -24,6 +24,7 @@
     "worker:dev": "npm run dev -w @mr/worker"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/node": "26.5.0",
     "eslint": "10.10.0",
     "prettier": "3.9.6",

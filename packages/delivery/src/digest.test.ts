@@ -64,7 +64,6 @@ describe('links', () => {
    */
   it('refuses a javascript: source URL', () => {
     const { htmlBody } = render({
-      // eslint-disable-next-line no-script-url
       entries: [{ ...entry, sourceUrl: 'javascript:alert(1)' }],
     });
     expect(htmlBody).not.toContain('javascript:');

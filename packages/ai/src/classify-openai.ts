@@ -94,6 +94,9 @@ export function createOpenAiClassifier(options: {
           `classifier output failed validation: ${
             error instanceof z.ZodError ? error.message : String(error)
           }`,
+          // Keep the original: the zod issue list names the field that drifted,
+          // and re-deriving that from a flattened message is guesswork.
+          { cause: error },
         );
       }
 

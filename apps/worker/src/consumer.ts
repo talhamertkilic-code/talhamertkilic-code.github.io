@@ -143,7 +143,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
 
   const done = (async () => {
     while (running) {
-      let messages: QueueMessage[] = [];
+      let messages: QueueMessage[];
       try {
         messages = await readBatch(db, queue, visibilityTimeoutS, batchSize);
       } catch (error) {

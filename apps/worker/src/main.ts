@@ -4,6 +4,7 @@ import pino from 'pino';
 import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
 import { createFanoutHandler } from './handlers/fanout.js';
 import { createDeliverHandler } from './handlers/deliver.js';
+import { createMaintenanceHandler } from './handlers/maintenance.js';
 
 /**
  * Worker entry point.
@@ -28,6 +29,24 @@ const handles: ConsumerHandle[] = [];
  * rather than acknowledging them, so an unimplemented step is a growing backlog
  * somebody can see - not work that quietly disappeared.
  */
+/**
+ * Messages a queue receives that it has no handler for.
+ *
+ * Left visible rather than acknowledged, so an unimplemented step shows up as a
+ * growing backlog somebody can see instead of as work that quietly disappeared.
+ */
+function notImplemented(queue: string): Handler {
+  return async (message) => {
+    logger.warn({ queue, msgId: message.msgId }, 'no handler registered yet');
+    return { ok: false, error: 'handler not implemented' };
+  };
+}
+
+const maintenance = {
+  db: db.owner,
+  log: (event: Record<string, unknown>) => logger.info(event),
+};
+
 const handlers: Record<string, Handler> = {
   fanout: createFanoutHandler(db.owner, (event) => logger.info(event)),
   deliver: createDeliverHandler({
@@ -35,6 +54,10 @@ const handlers: Record<string, Handler> = {
     config,
     log: (event) => logger.info(event),
   }),
+  // The crawl queue carries both source fetches and the nightly window learner;
+  // the maintenance handler takes the jobs it recognises and hands back the rest.
+  crawl: createMaintenanceHandler(maintenance, notImplemented('crawl')),
+  notify: createMaintenanceHandler(maintenance, notImplemented('notify')),
 };
 
 function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S): void {
@@ -47,12 +70,7 @@ function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIM
       visibilityTimeoutS,
       idlePollMs: config.QUEUE_POLL_INTERVAL_MS,
       onLog: (event) => logger.info(event),
-      handler:
-        handler ??
-        (async (message) => {
-          logger.warn({ queue, msgId: message.msgId }, 'no handler registered yet');
-          return { ok: false, error: 'handler not implemented' };
-        }),
+      handler: handler ?? notImplemented(queue),
     }),
   );
 }

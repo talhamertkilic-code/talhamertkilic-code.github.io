@@ -1,0 +1,156 @@
+import { z } from 'zod';
+import { learnWindows, hoursCoveredOn, type PublicationWindow } from '@mr/core';
+import {
+  listActiveSources,
+  publicationObservations,
+  raiseAlert,
+  resolveAlert,
+  saveLearnedWindow,
+  silentSources,
+  type Database,
+} from '@mr/db';
+import type { Handler } from '../consumer.js';
+
+/**
+ * The two nightly and hourly jobs that keep the crawler honest.
+ *
+ * `learn-windows` measures when each institution actually publishes, so the
+ * schedule tracks reality instead of decaying away from it. `silence-check`
+ * notices when a source has stopped producing, which is the only way a broken
+ * parser announces itself - it does not throw, it returns nothing.
+ *
+ * Both are ordinary queue jobs rather than logic inside a cron expression, for
+ * the reason the migration gives: cron logic cannot be tested, does not show up
+ * in a diff anyone reviews, and fails silently.
+ */
+
+export const maintenancePayloadSchema = z.object({
+  job: z.enum(['learn-windows', 'silence-check']),
+});
+
+export interface MaintenanceDeps {
+  db: Database;
+  log: (event: Record<string, unknown>) => void;
+  /** Injected in tests; production wants the real clock. */
+  now?: () => Date;
+}
+
+export function createLearnWindowsHandler(deps: MaintenanceDeps): Handler {
+  return async () => {
+    const sources = await listActiveSources(deps.db);
+    let updated = 0;
+
+    for (const source of sources) {
+      const observations = await publicationObservations(deps.db, source.id);
+      const learned = learnWindows(observations, source.scheduleSeed);
+
+      // Nothing was learned - too few observations, or the same answer as last
+      // time. Writing it anyway would churn updated_at and make the audit trail
+      // say something changed when nothing did.
+      if (sameWindows(learned, source.learnedWindow ?? source.scheduleSeed)) continue;
+
+      await saveLearnedWindow(deps.db, source.id, learned);
+      updated += 1;
+
+      deps.log({
+        event: 'window_learned',
+        source: source.key,
+        observations: observations.length,
+        // The number worth watching. The learner caps a day at 14 hours, and a
+        // source drifting towards that ceiling is a source whose publication
+        // times we are not really modelling - which is a prompt to look, not an
+        // alert.
+        hoursOnBusiestDay: Math.max(...[0, 1, 2, 3, 4, 5, 6].map((d) => hoursCoveredOn(learned, d))),
+        windows: learned,
+      });
+    }
+
+    deps.log({ event: 'learn_windows_done', sources: sources.length, updated });
+    return { ok: true };
+  };
+}
+
+/**
+ * Has a source stopped producing?
+ *
+ * The threshold is each source's own measured rhythm rather than a fixed number
+ * of hours: a weekly bulletin and a daily gazette cannot share one, and a shared
+ * threshold would page every weekend for the first while staying silent through
+ * a week of breakage on the second.
+ *
+ * Severity follows how quiet it has gone. A source at three times its normal gap
+ * may just be having a slow fortnight; one at six times is broken.
+ */
+export function createSilenceCheckHandler(deps: MaintenanceDeps): Handler {
+  const now = deps.now ?? (() => new Date());
+
+  return async () => {
+    const silent = await silentSources(deps.db);
+    const silentKeys = new Set(silent.map((s) => s.source_key));
+
+    for (const source of silent) {
+      const gap = Number(source.typical_gap_days);
+      const ratio = gap > 0 ? source.quiet_days / gap : 0;
+
+      await raiseAlert(deps.db, {
+        // Stable across repeats: one problem is one alert, however many times the
+        // hourly check sees it. The occurrence count carries the rest.
+        dedupeKey: `${source.source_key}:silence`,
+        severity: ratio >= 6 ? 'p1' : 'p2',
+        messageTr:
+          `${source.name_tr}: ${source.quiet_days} gündür yeni belge yok ` +
+          `(normal aralık ~${gap.toFixed(1)} gün). Ayrıştırıcı bozulmuş olabilir — ` +
+          'kaynak sitesini elle kontrol edin.',
+        sourceId: source.source_id,
+      });
+    }
+
+    // A source that has started publishing again closes its own alert. An
+    // operator who arrives to a board of stale alerts stops reading the board,
+    // and then the real one is missed too.
+    const active = await listActiveSources(deps.db);
+    let resolved = 0;
+    for (const source of active) {
+      if (silentKeys.has(source.key)) continue;
+      await resolveAlert(
+        deps.db,
+        `${source.key}:silence`,
+        'Kaynak yeniden belge üretmeye başladı; otomatik kapatıldı.',
+      );
+      resolved += 1;
+    }
+
+    deps.log({
+      event: 'silence_check_done',
+      checkedAt: now().toISOString(),
+      silent: silent.length,
+      sources: silent.map((s) => s.source_key),
+      resolvedIfRecovered: resolved,
+    });
+    return { ok: true };
+  };
+}
+
+/** Routes the shared queue payload to whichever job it names. */
+export function createMaintenanceHandler(
+  deps: MaintenanceDeps,
+  fallback: Handler,
+): Handler {
+  const learn = createLearnWindowsHandler(deps);
+  const silence = createSilenceCheckHandler(deps);
+
+  return async (message) => {
+    const parsed = maintenancePayloadSchema.safeParse(message.payload);
+    if (!parsed.success) return fallback(message);
+
+    return parsed.data.job === 'learn-windows' ? learn(message) : silence(message);
+  };
+}
+
+/** Windows are small and order-stable, so a structural comparison is enough. */
+function sameWindows(
+  a: readonly PublicationWindow[],
+  b: readonly PublicationWindow[],
+): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}

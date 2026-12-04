@@ -116,7 +116,13 @@ function normaliseWhitespace(text: string): string {
   return text
     // Every run of source whitespace collapses to a single space: the line breaks
     // Word leaves inside sentences carry no meaning.
-    .replace(/[\s ​]+/g, ' ')
+    //
+    // The non-breaking and zero-width spaces are load-bearing - the Gazette's
+    // pages are Word exports and are full of both - but written as escapes
+    // rather than as the characters themselves. A literal invisible character in
+    // a character class is indistinguishable from a typo in review, and survives
+    // a copy-paste through an editor that normalises it only by luck.
+    .replace(/[\s\u00A0\u200B\uFEFF]+/g, ' ')
     // Only the markers we inserted at element boundaries become newlines.
     .replace(new RegExp(`\\s*${BLOCK_MARKER}\\s*`, 'g'), '\n')
     .replace(/\n{3,}/g, '\n\n')
