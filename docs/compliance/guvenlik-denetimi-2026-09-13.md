@@ -238,3 +238,33 @@ uygulanmadı. drizzle-kit güncellendiğinde yeniden bakılmalı.
 - Geçersiz `state` ile dönüş hata sayfasına gidiyor
 - Bilinmeyen/traversal yol → 404
 - Hata cevapları ayrıntı içermiyor
+
+## Ek: Kontrol listesi incelemesi (aynı gün, `482a76e`)
+
+Denetimden sonra 10 maddelik güvenlik kontrol listesi kodun tamamına uygulandı.
+
+| Madde | Sonuç |
+|---|---|
+| Sırlar | ✅ Kodda ve git geçmişinde sır yok; `.env*` git dışında; ortam değişkenleri zod ile doğrulanıyor |
+| Girdi doğrulama | ⚠️ → ✅ Taslak, müvekkil ve KVKK uçları elle kontrol yapıyordu; bozuk girdi 500 veriyordu. Artık zod ile doğrulanıyor |
+| SQL enjeksiyonu | ✅ Tüm sorgular parametreli (drizzle `sql` şablonu); `sql.unsafe` yalnızca depodaki migration dosyalarını çalıştırıyor |
+| Kimlik ve yetki | ✅ Rol kontrolü tüm hassas işlemlerde var; RLS açık. Asistanın taslak düzenleyip alıcı listesini değiştirebilmesi bilinçli bir tasarım; onay yalnızca avukat ve sahipte |
+| XSS | ✅ API tarafı sağlam. ⚠️ → ✅ Site ve panelde güvenlik başlığı yoktu, eklendi |
+| CSRF | ✅ Uygulanamaz: API çerez değil `Authorization` başlığı kullanıyor; abonelik POST'u gizli token istiyor; OAuth `state` ile korunuyor |
+| İstek sınırı | ⚠️ → ✅ Posta kutusu bağlantısını kesme ucunda sınır yoktu, eklendi. Sınır IP bazlı; kullanıcı bazlı sınır yok (bkz. öneriler) |
+| Hassas veri | ⚠️ → ✅ Kayıtlara tam istek adresi yazılıyordu (abonelik token'ı, OAuth kodu); artık maskeleniyor. Hata cevapları genel |
+| Blokzincir | Kapsam dışı |
+| Bağımlılıklar | ✅ Kilit dosyası commit'li; 4 orta seviye uyarı yalnızca geliştirme aracında. ⚠️ → ✅ Dependabot eklendi (GitHub'a push edilince devreye girer) |
+
+**Panel bağlanırken dikkat edilecekler:**
+
+- **Token saklama:** Supabase JS oturumu varsayılan olarak `localStorage`'da
+  tutar; XSS ile çalınabilir. Panel gerçek API'ye bağlanırken oturum çerezle
+  (`@supabase/ssr`) taşınmalı ve sıkı bir CSP (istek başına nonce ile
+  `script-src`) eklenmeli.
+- **CSRF:** Oturum çereze taşınırsa durum değiştiren isteklere CSRF koruması
+  (SameSite + token) gerekir.
+- **Kullanıcı bazlı istek sınırı:** Süreç içi IP sınırlayıcıya ek olarak,
+  kimliği doğrulanmış kullanıcı başına sınır eklenmeli.
+- **CORS:** Panel ile API farklı kökenlerdeyse CORS yalnızca panelin kökenine
+  açılmalı, asla `*`.
