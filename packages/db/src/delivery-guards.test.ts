@@ -445,6 +445,21 @@ describe('the watchman', () => {
     expect(fn).toContain('fetch_attempts');
   });
 
+  it('does not call a pause we chose an outage, and believes only live workers about it', () => {
+    const fn = liveDefinitionOf('app.watchdog_findings');
+    const nothingFetched = fn.slice(fn.indexOf('-- 3.'), fn.indexOf('-- 4.'));
+    // While PAID_WORK_PAUSED is set nothing is fetched on purpose; this finding
+    // woke the operators every night for a decision they had made themselves.
+    expect(nothingFetched).toContain(`'{"paidWorkPaused": true}'`);
+    // Every live worker has to say it: bool_and, not bool_or, so a restart with
+    // the pause lifted is not outvoted by the process it replaces.
+    expect(nothingFetched).toContain('bool_and(');
+    // A pause reported by a worker that has since gone silent says nothing
+    // about now - and no live worker at all means no known pause.
+    expect(nothingFetched).toMatch(/last_seen_at > now\(\) - interval '20 minutes'/);
+    expect(nothingFetched).toMatch(/NOT coalesce\([\s\S]*\), false\)/);
+  });
+
   it('records from inside the database, not through the queue', () => {
     const fn = liveDefinitionOf('app.watchdog_run');
     // The note lands in an outbox that the worker does not own. Two long-lived

@@ -190,6 +190,10 @@ yalnızca birincisini bir şey fark ediyordu:
 1. **Hiçbir işçi haber vermiyor** (20 dk) — süreç gitmiş.
 2. **Bir kuyrukta bir saatten eski mesaj var** — süreç ayakta ama takılmış.
 3. **12 saattir hiçbir kaynağa istek yok** — ikisi de iyi görünüyor, hiçbir şey akmıyor.
+   Veri çekimi bilerek durdurulduysa (`PAID_WORK_PAUSED`) bu arıza sayılmaz:
+   nöbetçi bunu, **şu an canlı olan her işçinin** kalp atışında bildirdiği
+   `paidWorkPaused` bilgisinden okur (`20260922100000`). Susmuş bir işçinin
+   "durduruldu" demesi geçmez; canlı iki işçi çelişirse bulgu yine konuşur.
 
 Sistem çalışıyorsa hiçbir satır dönmez; sessizlik "iyi" demektir. Arıza varsa
 `app.watchdog_run()` en fazla **3 saatte bir** konuşur: bir haftalık kesinti
