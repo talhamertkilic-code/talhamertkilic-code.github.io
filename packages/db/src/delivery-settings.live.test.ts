@@ -148,6 +148,101 @@ describe.skipIf(!handles)('the digest schedule', () => {
   });
 });
 
+/** A connected mailbox, so the firm is past onboarding and its letters are expected to leave. */
+async function withMailbox(tx: Database, orgId: string): Promise<string> {
+  const rows = await tx.execute<{ id: string }>(sql`
+    insert into email_accounts (org_id, provider, email_address, refresh_token_ciphertext, scopes_granted)
+    values (${orgId}::uuid, 'gmail', ${`buro-${orgId.slice(0, 8)}@probe.test`}, 'sealed',
+            array['https://www.googleapis.com/auth/gmail.send'])
+    returning id
+  `);
+  return String(rows[0]?.id);
+}
+
+async function findings(tx: Database): Promise<string[]> {
+  const rows = await tx.execute<{ finding: string }>(sql`select finding from app.watchdog_findings()`);
+  return rows.map((r) => r.finding);
+}
+
+/**
+ * The watchman checked the workers, the queues and the crawler - all of them
+ * ours - and nothing checked the thing the product promises: the letter.
+ */
+describe.skipIf(!handles)('approved letters that have not left', () => {
+  it('says so when a firm with a mailbox is still waiting long after its rhythm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const { orgId } = await firmWithApprovedWork(tx, 'probe-stuck-daily');
+      // Before a mailbox is connected the firm is mid-onboarding, not broken.
+      await tx.execute(sql`update delivery_items set created_at = now() - interval '3 days' where org_id = ${orgId}::uuid`);
+      expect((await findings(tx)).some((f) => f.startsWith('Onaylanmış müvekkil e-postası'))).toBe(false);
+
+      await withMailbox(tx, orgId);
+      expect((await findings(tx)).some((f) => f.startsWith('Onaylanmış müvekkil e-postası gitmiyor'))).toBe(true);
+    });
+  });
+
+  it('gives a weekly firm its week before saying anything', async () => {
+    await inRolledBackTx(async (tx) => {
+      const { orgId } = await firmWithApprovedWork(tx, 'probe-stuck-weekly');
+      await withMailbox(tx, orgId);
+      await setDeliverySettings(tx, orgId, { digestCadence: 'weekly', digestWeekday: 5 });
+      await tx.execute(sql`update delivery_items set created_at = now() - interval '3 days' where org_id = ${orgId}::uuid`);
+      expect((await findings(tx)).some((f) => f.startsWith('Onaylanmış müvekkil e-postası'))).toBe(false);
+
+      await tx.execute(sql`update delivery_items set created_at = now() - interval '9 days' where org_id = ${orgId}::uuid`);
+      expect((await findings(tx)).some((f) => f.startsWith('Onaylanmış müvekkil e-postası'))).toBe(true);
+    });
+  });
+
+  /**
+   * Bundling writes the delivery row and then enqueues the send. A worker that
+   * stops between the two leaves a letter nobody will ever send, and its items
+   * are already `bundled`, so the next bundling pass does not see them either.
+   */
+  it('writes the send message a stopped worker never wrote, and only once', async () => {
+    await inRolledBackTx(async (tx) => {
+      const { orgId } = await firmWithApprovedWork(tx, 'probe-orphan-delivery');
+      const accountId = await withMailbox(tx, orgId);
+      const recipient = await tx.execute<{ id: string }>(sql`
+        select id from recipients where org_id = ${orgId}::uuid limit 1
+      `);
+      const delivery = await tx.execute<{ id: string }>(sql`
+        insert into deliveries (org_id, recipient_id, email_account_id, subject_tr, digest_date, queued_at)
+        values (${orgId}::uuid, ${String(recipient[0]?.id)}::uuid, ${accountId}::uuid, 'Deneme', current_date,
+                now() - interval '1 hour')
+        returning id
+      `);
+      const deliveryId = String(delivery[0]?.id);
+
+      // The statement the schedule runs, exactly as it runs it.
+      const sweep = async (): Promise<number> => {
+        const rows = await tx.execute<{ queued: string | null }>(sql`
+          select app.enqueue_once('deliver', jsonb_build_object('orgId', org_id::text, 'deliveryId', id::text)) as queued
+            from app.unsent_deliveries()
+        `);
+        return rows.filter((r) => r.queued !== null).length;
+      };
+
+      expect(await sweep()).toBe(1);
+      const queued = await tx.execute<{ message: Record<string, string> }>(sql`
+        select message from pgmq.q_deliver where message->>'deliveryId' = ${deliveryId}
+      `);
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.message['orgId']).toBe(orgId);
+
+      // Its message is in the queue; a second sweep does not write another.
+      expect(await sweep()).toBe(0);
+
+      // A delivery that has been sent is not swept up at all. Claimed first: the
+      // database refuses a send that skipped the claim, and so the consent gate.
+      await tx.execute(sql`select app.claim_delivery_for_sending(${deliveryId}::uuid)`);
+      await tx.execute(sql`update deliveries set status = 'sent', sent_at = now() where id = ${deliveryId}::uuid`);
+      await tx.execute(sql`delete from pgmq.q_deliver where message->>'deliveryId' = ${deliveryId}`);
+      expect(await sweep()).toBe(0);
+    });
+  });
+});
+
 describe.skipIf(!handles)('delivery settings', () => {
   it('has the defaults without a row, and changes only what is given', async () => {
     await inRolledBackTx(async (tx) => {

@@ -501,6 +501,67 @@ vermiyorsa tarih yoktur, model kullanılmaz.
 
 ---
 
+## 6J. Faz 4 — haftalık derleme (2026-09-19)
+
+İki ayrı vaat var, ikisi de kontrol edildi:
+
+1. **Müvekkil bülteni:** "Siz seçersiniz: her akşam ya da haftada bir gün
+   (varsayılan cuma). Haftalık seçerseniz müvekkiliniz o haftanın onaylı
+   yazılarını tek bir derleme olarak alır. Kritik bir değişiklik ritmi
+   beklemez, onayladığınız an gider."
+2. **Web sitesi derlemesi:** "Haftanın yazıları tek bir derleme makalesi olarak
+   da çıkar."
+
+**Doğrulandı:**
+- Ritim gerçekten veritabanında: `app.due_digest_bundles` her firmayı kendi
+  saatinde, haftalıksa kendi gününde çağırıyor; ayar satırı hiç açılmamış firma
+  varsayılanlarla (18:00, cuma) çalışıyor. Canlı testlerle sabit.
+- Kritik belge ritmi beklemiyor: onay anında `immediate` paketleme kuyruğa
+  giriyor ve günlük paketi engellemiyor (tekillik kuralı `is_immediate = false`
+  satırlarında).
+- Bir alıcıya bir paket: gruplama alıcı bazında; aynı alıcıya aynı gün ikinci
+  paket veritabanınca reddediliyor.
+- Rıza iki kez okunuyor: paketlerken ve gönderirken (çıkmış, silinmiş,
+  bastırma listesindeki alıcı elenir), paket hakkı (`client_delivery.enabled`)
+  gönderim anında yeniden sorulur, gönderim "claim" olmadan `sent` yazılamaz.
+- Metin: haftalıkta konu ve giriş "bu hafta" diyor (TR/EN/DE), model çıktısı ve
+  başlık HTML'e kaçışla giriyor, yalnızca http(s) bağlantı kalıyor, antetten
+  sunucuda duran tek şey marka rengi.
+- Panel derlemesi: hafta pazartesi–pazar ve **onay tarihine** göre; sıra
+  düzenlenebilir, yazı çıkarılabilir; İngilizce/Almanca derleme ancak o
+  haftanın **her** yazısının onaylı çevirisi varsa çıkıyor. Ayar ekranı
+  (sıklık, gün, saat) API ile birebir.
+
+**Bulunup düzeltilen — ikisi de sessiz arıza:**
+1. **Kuyruğa yazılamadan kalan gönderim sonsuza kadar bekliyordu.** Paketleme
+   önce `deliveries` satırını yazıyor, sonra gönderim mesajını kuyruğa koyuyor.
+   İkisinin arasında işçi durursa (yeniden başlatma, kurulum, elektrik) ortada
+   kimsenin göndermeyeceği bir mektup kalıyor: kalemleri `bundled` olduğu için
+   sonraki paketleme de görmüyor, hata olmadığı için kimse duymuyor. Artık on
+   dakikada bir `app.unsent_deliveries` bunları buluyor ve mesaj yeniden
+   yazılıyor; ikinci kopya riski yok (`enqueue_once` + gönderim "claim"i).
+2. **Onaylanmış müvekkil e-postasının gitmediğini kimse izlemiyordu.** Nöbetçi
+   işçileri, kuyrukları ve tarayıcıyı kontrol ediyordu — hepsi bizim tarafımız;
+   ürünün vaadi ise mektubun kendisi. İki bulgu eklendi: posta kutusu bağlıyken
+   firmanın kendi ritmini çoktan geçmiş bekleyen kalemler (günlükte 36 saat,
+   haftalıkta 8 gün) ve yarıda kalmış gönderimler. Posta kutusu bağlanmamış
+   firma "kurulumu bitmemiş"tir, arıza değildir — bu yüzden sayılmıyor.
+   (`20260919220000`, `20260919230000`; canlı testlerle sabit.)
+
+**Açık kalan:**
+- Müvekkil bülteni bizim SMTP'mize bağlı **değil**: büronun kendi Gmail/M365
+  hesabından çıkar. Dolayısıyla buradaki canlıya çıkış şartı SMTP değil,
+  **gerçek bir Gmail hesabıyla uçtan uca bağlama ve gönderme denemesi** (Google
+  uygulaması hâlâ "Testing" modunda; §1).
+- Bir pakete girecek yazı sayısında üst sınır yok: posta kutusunu haftalar
+  sonra bağlayan bir büro müvekkiline tek seferde çok uzun bir mektup
+  gönderebilir. Bilinçli bırakıldı — hepsi büronun onayladığı işler.
+- Panel derlemesi örnek veriyle çalışıyor (panel ↔ API bağlantısı).
+- Gönderim başarısızlığı hukukçuya bildirilmiyor: kalıcı hata veritabanında
+  duruyor, panelde gösterilecek — bildirim fazı.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve
