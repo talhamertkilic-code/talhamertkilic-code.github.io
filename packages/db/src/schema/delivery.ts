@@ -155,6 +155,13 @@ export const deliveries = pgTable(
     providerMessageId: text('provider_message_id'),
     queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    /**
+     * When a worker took this for sending. Not updatedAt: the touch trigger
+     * rewrites that on every write, so a claim measured by it would never grow
+     * stale and a delivery abandoned by a dead worker would never be retried.
+     */
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+
     attemptCount: integer('attempt_count').notNull().default(0),
     /** Why it was cancelled or failed. Opt-out and suppression are ordinary outcomes. */
     failureReason: text('failure_reason'),

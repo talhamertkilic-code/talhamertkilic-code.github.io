@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { recipientListDigest } from '@mr/core';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 /**
  * The red lines, tried against the database rather than read out of it.
@@ -26,6 +26,17 @@ import { afterAll, describe, expect, it } from 'vitest';
  * to run `npm test`. `npm run db:audit` remains the check that runs against
  * production.
  */
+
+/**
+ * Room for a real network.
+ *
+ * Every test here is several round trips to a Postgres that is not on this
+ * machine, and they share one connection. Under the default timeout the suite
+ * passed alone and failed about one run in three alongside the other 47 files -
+ * and an intermittently red test is worse than a missing one, because it teaches
+ * everyone to re-run instead of read.
+ */
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -185,6 +196,29 @@ async function rejects(tx: Tx, body: (sp: Tx) => Promise<unknown>): Promise<stri
     return error instanceof Error ? error.message : String(error);
   }
   throw new Error('the database allowed it');
+}
+
+/** A delivery ready to be claimed, for one recipient. */
+async function delivery(tx: Tx, orgId: string, recipientId: string): Promise<string> {
+  const [account] = await tx`
+    insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                refresh_token_ciphertext, token_key_version)
+    values (${orgId}::uuid, 'gmail', ${`buro-${orgId}@probe.test`},
+            array['https://www.googleapis.com/auth/gmail.send'], 'x', 1)
+    returning id
+  `;
+  const [row] = await tx`
+    insert into deliveries (org_id, recipient_id, email_account_id, subject_tr, digest_date)
+    values (${orgId}::uuid, ${recipientId}::uuid, ${String(account?.['id'])}::uuid,
+            'Deneme bülteni', current_date)
+    returning id
+  `;
+  return String(row?.['id']);
+}
+
+async function claim(tx: Tx, deliveryId: string): Promise<boolean> {
+  const [row] = await tx`select app.claim_delivery_for_sending(${deliveryId}::uuid) as ok`;
+  return row?.['ok'] === true;
 }
 
 describe.skipIf(!sql)('red lines, tried against the database itself', () => {
@@ -435,6 +469,137 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
 
       const message = await rejects(tx, (sp) => recipient(sp, orgId, 'client@probe.test'));
       expect(message).toMatch(/DPA|sözleşme/i);
+    });
+  });
+
+  /**
+   * ETK. The opt-out check lived in one query's WHERE clause, which is one a
+   * second code path forgets - and "we forgot which query" is not a defence to
+   * having mailed somebody who asked us to stop.
+   */
+  it('refuses to send to a recipient who opted out', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'gone@probe.test');
+      const id = await delivery(tx, org, to);
+      await tx`update recipients set opted_out_at = now() where id = ${to}::uuid`;
+
+      const message = await rejects(tx, (sp) => sp`select app.claim_delivery_for_sending(${id}::uuid)`);
+      expect(message).toContain('ETK');
+    });
+  });
+
+  it('refuses to send to an address on the suppression list', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'bounced@probe.test');
+      const id = await delivery(tx, org, to);
+      await tx`
+        insert into suppression_list (org_id, email, reason)
+        values (${org}::uuid, 'bounced@probe.test', 'hard_bounce')
+      `;
+
+      const message = await rejects(tx, (sp) => sp`select app.claim_delivery_for_sending(${id}::uuid)`);
+      expect(message).toContain('bastırma');
+    });
+  });
+
+  it('refuses to send to a recipient who has been erased', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'erased@probe.test');
+      const id = await delivery(tx, org, to);
+      await tx`update recipients set deleted_at = now() where id = ${to}::uuid`;
+
+      const message = await rejects(tx, (sp) => sp`select app.claim_delivery_for_sending(${id}::uuid)`);
+      expect(message).toContain('silinmiş');
+    });
+  });
+
+  /**
+   * The duplicate this was mostly written for: a worker dying after the provider
+   * accepted the message and before the row was updated used to leave it
+   * `pending` for the next worker to send again.
+   */
+  it('lets only one worker claim a delivery', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'ok@probe.test');
+      const id = await delivery(tx, org, to);
+
+      expect(await claim(tx, id)).toBe(true);
+      expect(await claim(tx, id)).toBe(false);
+    });
+  });
+
+  /** A worker that died mid-send must not strand the delivery forever. */
+  it('lets a stale claim be taken again', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'ok@probe.test');
+      const id = await delivery(tx, org, to);
+
+      expect(await claim(tx, id)).toBe(true);
+      // claimed_at, not updated_at: the touch trigger rewrites updated_at on
+      // every write, so a claim measured by it would never grow stale.
+      await tx`update deliveries set claimed_at = now() - interval '1 hour' where id = ${id}::uuid`;
+
+      const [row] = await tx`
+        select app.claim_delivery_for_sending(${id}::uuid, interval '10 minutes') as ok
+      `;
+      expect(row?.['ok']).toBe(true);
+    });
+  });
+
+  /**
+   * Without this the gate is optional: any path could go straight to `sent` and
+   * never pass the consent check, which is exactly what the old code did.
+   */
+  it('refuses to mark a delivery sent that was never claimed', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'ok@probe.test');
+      const id = await delivery(tx, org, to);
+
+      const message = await rejects(
+        tx,
+        (sp) => sp`update deliveries set status = 'sent', sent_at = now() where id = ${id}::uuid`,
+      );
+      expect(message).toContain('claimed for sending');
+    });
+  });
+
+  it('records a send that went through the gate', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'ok@probe.test');
+      const id = await delivery(tx, org, to);
+
+      expect(await claim(tx, id)).toBe(true);
+      await expect(
+        tx`update deliveries set status = 'sent', sent_at = now() where id = ${id}::uuid`,
+      ).resolves.toBeTruthy();
+    });
+  });
+
+  /**
+   * An opt-out arriving between the claim and the provider's answer must not
+   * abort the write that records what has already gone out: that would strand
+   * the row as claimed, retry it, and send the very message the opt-out was
+   * meant to prevent.
+   */
+  it('still records a send when the client opts out mid-flight', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-a', 'buro');
+      const to = await recipient(tx, org, 'ok@probe.test');
+      const id = await delivery(tx, org, to);
+      expect(await claim(tx, id)).toBe(true);
+
+      await tx`update recipients set opted_out_at = now() where id = ${to}::uuid`;
+
+      await expect(
+        tx`update deliveries set status = 'sent', sent_at = now() where id = ${id}::uuid`,
+      ).resolves.toBeTruthy();
     });
   });
 

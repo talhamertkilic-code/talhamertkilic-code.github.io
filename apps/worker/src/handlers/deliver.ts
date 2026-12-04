@@ -5,6 +5,7 @@ import {
   activeEmailAccountId,
   cancelDelivery,
   cancelItemsForDepartedRecipients,
+  claimDeliveryForSending,
   createDelivery,
   loadDeliveryEntries,
   loadPendingItems,
@@ -220,6 +221,15 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
   if (entries.length === 0) {
     await cancelDelivery(deps.db, orgId, deliveryId, 'Gönderilecek içerik kalmadı.');
     return { ok: true };
+  }
+
+  // Taken immediately before the provider call, and not a moment earlier: the
+  // claim is what stops a crash between Gmail accepting the message and this row
+  // being updated from sending the client a second copy, and the trigger on the
+  // transition is where consent stops being a WHERE clause in one query.
+  if (!(await claimDeliveryForSending(deps.db, orgId, deliveryId))) {
+    deps.log({ event: 'delivery_not_claimed', orgId, deliveryId });
+    return { ok: false, error: 'delivery is held by another worker or no longer sendable' };
   }
 
   const rendered = renderDigest({

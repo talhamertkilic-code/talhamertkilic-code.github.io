@@ -280,6 +280,36 @@ export async function loadDeliveryEntries(
   });
 }
 
+/**
+ * Take the delivery, immediately before handing it to the provider.
+ *
+ * The step that was missing. A delivery went pending -> (provider call) -> sent
+ * with nothing recorded in between, so a worker dying after Gmail accepted the
+ * message and before the row was updated left it `pending` for the next worker
+ * to send again - a duplicate on every crash, not a rare race.
+ *
+ * It is also where consent is enforced now. `loadSendableDelivery` re-checks the
+ * gates and is right to, but a check that lives in one query is one a second
+ * code path forgets; the trigger on this transition refuses an opted-out,
+ * deleted or suppressed recipient whatever the caller believed.
+ *
+ * False means somebody else holds it, or the gates closed. Both are ordinary and
+ * neither is worth an alert: the next pass re-reads the gates and cancels the
+ * delivery if they are still shut.
+ */
+export async function claimDeliveryForSending(
+  db: Database,
+  orgId: string,
+  deliveryId: string,
+): Promise<boolean> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ claimed: boolean }>(sql`
+      select app.claim_delivery_for_sending(${deliveryId}::uuid) as claimed
+    `);
+    return rows[0]?.claimed === true;
+  });
+}
+
 export async function markDeliverySent(
   db: Database,
   orgId: string,
