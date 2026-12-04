@@ -13,6 +13,14 @@ import { runResmiGazete } from '../pipeline.js';
  */
 
 const config = loadConfig();
+
+// The worker refuses this while PAID_WORK_PAUSED is set; so does this. A pass
+// run by hand calls the same two models the queue does, and a switch that only
+// covers the queue is a switch with a door beside it (2026-09-21).
+if (config.PAID_WORK_PAUSED) {
+  process.stderr.write('PAID_WORK_PAUSED is set: this pass calls a model, so it will not run. Unset it first.\n');
+  process.exit(1);
+}
 const date = process.argv[2] ?? new Date().toISOString().slice(0, 10);
 const maxItems = Number(process.argv[3] ?? 2);
 

@@ -738,6 +738,78 @@ doğrulama, günlükler, model sınırı, paket yetkisi.
 
 ---
 
+## 6O. Supabase şeması ve kod kalitesi taraması (2026-09-21)
+
+Canlı veritabanına üç yoldan bakıldı: projenin kendi `db:audit`'i, Supabase'in
+güvenlik **ve performans** danışmanı (§6M yalnızca güvenliğe bakmıştı) ve
+katalog üzerinden elle sorular. Kodda: bağımlılık açıkları, SQL enjeksiyonu,
+ölü kod (`knip`), kalite işaretleri.
+
+**Temiz çıkanlar (tekrar bakmaya gerek yok):** 50 tablonun hepsinde birincil
+anahtar var; zaman damgalarının hepsi `timestamptz`; para kolonlarında float ya
+da numeric yok (tam sayı kuruş); `anon`/`authenticated` hiçbir tabloda yetki
+taşımıyor ve GraphQL kurulu değil — Supabase'in REST API'si açık olsa da
+okunacak bir şey yok; SECURITY DEFINER fonksiyonların hepsinde `search_path`
+sabit; üretim bağımlılıklarında **0 açık**; `sql.raw` yalnızca sabit
+kolon haritasından besleniyor (dil kullanıcıdan değil adresten geliyor);
+Gmail token'ları AES-256-GCM, her şifrelemede yeni IV; davet ve takvim kodları
+256 bit; API gövdesi akış hâlinde 64 KB'da kesiliyor (içe aktarma 1 MB, oturumla);
+kodda gerçek `any` sıfır, `@ts-ignore` sıfır, TODO sıfır, beş `eslint-disable`'ın
+hepsi gerekçeli.
+
+**Düzeltilenler** (`20260921110000_what_the_audit_did_not_ask`):
+1. **Yanlış gerekçeyle kabul edilmiş indeks.** `db:audit`, `drafts.summary_id`
+   anahtarını "(org_id, summary_id) benzersiz indeksi kapsıyor" diye kabul
+   ediyordu; o indeks 9 Eylül'de kaldırılmıştı. Özetler gerçekten siliniyor
+   (saklama işi `unused_summaries`) ve her silmede `drafts` baştan sona
+   taranıyordu. `drafts (summary_id, document_id)` eklendi.
+2. **Benim dünkü iki fonksiyonumda `REVOKE` unutulmuştu** —
+   `audit_membership_change`, `audit_invitation_issued` (SECURITY DEFINER) anon
+   dahil herkese çalıştırılabilir. Tetikleyici fonksiyonu oldukları için
+   doğrudan çağrılamaz, yani kapı değildi; kural gereği kapatıldı.
+3. **`org_delivery_settings` `FORCE ROW LEVEL SECURITY` taşımıyordu** (24
+   kiracı tablosundan tek istisna). API rolü üzerinde RLS zaten işliyordu.
+4. **`app.stalled_indexes` ölüydü** — 11 Eylül'ün ilk sessizlik dedektörü,
+   19 Eylül'de `silent_sources` yerini almış; API rolüne hâlâ açıktı. Kaldırıldı.
+
+**Denetim aracına üç soru eklendi** — üç bulgu da bu yüzden kaçmıştı:
+`definer-callable-by-public`, `tenant-table-rls-not-forced` ve
+`stale-acceptance` (artık hiçbir şeyle eşleşmeyen kabul kaydı sessizce yok
+sayılıyordu; yanlış gerekçe 12 gün böyle yaşadı). Yeni kurallar düzeltmeden
+önce 9 bulgu verdi, sonra 0.
+
+**Kodda:**
+- **`PAID_WORK_PAUSED`'ın yanında bir kapı vardı:** `run-once` ve
+  `run-announcements` boru hattını kuyruk yerine doğrudan çağırıyordu; anahtar
+  açıkken elle çalıştırılırsa model çağrısı yapardı. İkisi de artık reddediyor.
+- `demo-draft.ts` silindi: hiçbir script'e bağlı değildi, canlı veritabanına
+  demo büro yazıp siliyor ve model çağırıyordu.
+- Kullanılmayan bağımlılıklar kaldırıldı: `motion` (site), iki pakette boş
+  `@mr/core`/`@mr/fetcher`, Supabase CLI (kilit dosyasından 296 satır).
+
+**Bilerek bırakılanlar:**
+- Geliştirme araçlarında 4 orta seviye açık — tek zincir: `drizzle-kit` içindeki
+  eski `esbuild`'in *geliştirme sunucusu* açığı. O sunucu burada hiç çalışmıyor,
+  üretime girmiyor; "düzeltmesi" drizzle-kit'i geriye düşürmek.
+- 12 "hiç kullanılmamış indeks" (performans danışmanı): canlıya çıkmamış,
+  küçük tablolu bir veritabanında planlayıcı indeks kullanmaz; ölçüm canlıdan
+  sonra anlamlı.
+- `ConsentGate`: bugün kullanılmıyor, ama sitede bir analiz aracı eklenirse
+  çerez onayı olmadan yüklenemesin diye belgelenmiş tek yol.
+- `knip`'in 19 "kullanılmayan dışa aktarım" ve 30 tip bulgusu: çoğu yalnızca
+  dosya içinde ya da testte kullanılan şeylerin `export` anahtar kelimesi.
+
+**Kullanıcı kararı bekleyen — ölü yetki ayarları:** `plan_entitlements`'ta beş
+anahtar (`emails.daily`, `emails.monthly`, `sources.max`,
+`summary_styles.allowed`, `notification_channels`) ve onları saymak için
+kurulmuş `usage_counters` tablosu **hiçbir yerde uygulanmıyor**. Bugün açık
+değil: Solo'nun "0 e-posta"sı `client_delivery.enabled` ile gerçekten kapalı,
+diğer değerlerin hepsi `null` (sınırsız). Ama tuzak: biri yarın Büro'ya
+`emails.daily = 100` yazarsa sınır koyduğunu sanar, koymamış olur. Fiyatlar
+belli olduğuna göre ya kaldırılmalı ya da uygulanmalı — bu bir paket kararı.
+
+---
+
 ## 6N. SEO ve GEO — arama ve yapay zekâ motorlarında görünürlük (2026-09-20)
 
 İki dış beceri kurularak (seo-geo, seo-audit) site ölçüldü. Ölçüm yerel

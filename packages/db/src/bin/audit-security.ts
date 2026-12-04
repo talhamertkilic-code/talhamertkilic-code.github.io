@@ -50,8 +50,6 @@ const ACCEPTED = new Map<string, string>([
   // enough that a sequential scan is cheaper than an index nobody reads. An
   // index has a write cost on every insert; adding one "just in case" is not free.
   ['unindexed-fk:drafts.drafts_document_id_documents_id_fk', 'Never queried by document alone; drafts is read by org and status.'],
-  ['unindexed-fk:drafts.drafts_summary_id_summaries_id_fk', 'Covered by the unique index on (org_id, summary_id).'],
-  ['unindexed-fk:drafts.drafts_summary_matches_document_fk', 'Composite integrity constraint, not a lookup path.'],
   ['unindexed-fk:drafts.drafts_approved_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
   ['unindexed-fk:draft_recipients.draft_recipients_decided_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
   ['unindexed-fk:draft_revisions.draft_revisions_edited_by_user_id_users_id_fk', 'ON DELETE SET NULL; users are effectively never deleted.'],
@@ -108,6 +106,27 @@ async function run(databaseUrl: string): Promise<number> {
       record('tenant-table-without-policy', row.relname);
     }
 
+    /*
+     * A tenant table that does not force row security.
+     *
+     * FORCE binds the table's owner to its policies. mr_app is not an owner, so
+     * the API is isolated either way; this is about the day a job runs as an
+     * owner that does not bypass RLS. Every tenant table forces it, which is
+     * exactly why the one that does not is the one that would answer for every
+     * firm. Measured on 2026-09-21: org_delivery_settings, 23 of 24.
+     */
+    for (const row of await sql<{ relname: string }[]>`
+      select c.relname
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and a.attnum > 0 and not a.attisdropped
+      where n.nspname = 'public' and c.relkind = 'r'
+        and c.relrowsecurity and not c.relforcerowsecurity
+      order by 1
+    `) {
+      record('tenant-table-rls-not-forced', row.relname);
+    }
+
     // Two functions with one name.
     //
     // Never deliberate here, and the way it happens is a migration that copies
@@ -139,6 +158,28 @@ async function run(databaseUrl: string): Promise<number> {
       order by 1
     `) {
       record('function-without-search-path', row.proname);
+    }
+
+    /*
+     * A SECURITY DEFINER function anyone may call.
+     *
+     * Postgres grants EXECUTE to PUBLIC on every new function, so a definer
+     * function is open to anon unless the migration that creates it closes it -
+     * and every one here does, except when somebody forgets. Measured on
+     * 2026-09-21: two trigger functions from the day before carried the default.
+     * Trigger functions cannot be called directly, so those two were not a door;
+     * the next forgotten REVOKE may be on one that can.
+     */
+    for (const row of await sql<{ proname: string; grantee: string }[]>`
+      select p.proname, r.rolname as grantee
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      cross join (select 'public' as rolname union all select 'anon' union all select 'authenticated') r
+      where n.nspname = 'app' and p.prosecdef
+        and has_function_privilege(r.rolname, p.oid, 'EXECUTE')
+      order by 1, 2
+    `) {
+      record('definer-callable-by-public', `${row.proname} -> ${row.grantee}`);
     }
 
     // Nothing in this product uses Supabase's built-in roles, so a grant to one
@@ -223,6 +264,21 @@ async function run(databaseUrl: string): Promise<number> {
     }
   } finally {
     await sql.end({ timeout: 5 });
+  }
+
+  /*
+   * An accepted finding that no longer appears.
+   *
+   * Either the thing was fixed, or it was renamed and the acceptance now covers
+   * nothing while the real finding shows under a new name. Both mean the entry
+   * is wrong, and a wrong reason is worse than none: for twelve days this list
+   * excused an unindexed key as "covered by the unique index on (org_id,
+   * summary_id)" - an index that had been dropped. Nothing asked, because an
+   * entry that matches nothing was silently ignored.
+   */
+  const seen = new Set([...findings, ...accepted].map((f) => `${f.check}:${f.detail}`));
+  for (const key of ACCEPTED.keys()) {
+    if (!seen.has(key)) findings.push({ check: 'stale-acceptance', detail: key });
   }
 
   for (const f of findings) console.log(`  ISSUE     ${f.check}: ${f.detail}`);
