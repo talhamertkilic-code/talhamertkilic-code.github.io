@@ -12,6 +12,7 @@ import {
 import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
 import {
   extractItem,
+  extractPdf,
   looksExtracted,
   looksLikeFihrist,
   parseFihrist,
@@ -99,7 +100,8 @@ async function politeFetch<T>(
   url: string,
   sourceId: string | null,
   crawlRunId: string | null,
-  parse: (body: Uint8Array) => T | null,
+  /** May be async: reading a PDF is. */
+  parse: (body: Uint8Array) => T | null | Promise<T | null>,
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
 ): Promise<PoliteResult<T>> {
   const domain = domainOf(url);
@@ -149,7 +151,7 @@ async function politeFetch<T>(
   let parsed: T | null = null;
   if (outcome.ok && outcome.body) {
     try {
-      parsed = parse(outcome.body);
+      parsed = await parse(outcome.body);
     } catch (error) {
       deps.log({ event: 'parse_threw', url, error: String(error) });
       parsed = null;
@@ -282,21 +284,26 @@ export async function runResmiGazete(
   let totalCost = 0;
 
   for (const item of candidates) {
-    // PDF items need a different extractor; out of scope for this pass.
-    if (item.isPdf) {
-      processed.push({
-        item, classification: null, dropped: false, needsTriage: false,
-        summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'PDF — ayrı çıkarıcı gerekiyor',
-      });
-      continue;
-    }
-
     // Extraction is the fetch's success test, not a step after it. HTTP said 200
     // but nothing came out is the quiet failure, and it must reach the breaker.
-    const itemResult = await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
-      const candidate = extractItem(body);
-      return looksExtracted(candidate) ? candidate : null;
-    });
+    //
+    // PDFs go through the same gate with a different reader. They were skipped
+    // outright until now, which cost roughly half the relevant items in a
+    // typical issue - and the half that hurts: board decisions and court
+    // rulings, which is what a law firm most wants to hear about.
+    const itemResult = item.isPdf
+      ? await politeFetch(deps, item.url, sourceId, crawlRunId, async (body) => {
+          const pdf = await extractPdf(body);
+          // A rasterised body is a real document we cannot read, not a failed
+          // fetch, so it is returned rather than reported as an empty parse.
+          // Calling it a failure would trip the circuit breaker against an
+          // institution that served exactly what it meant to.
+          return pdf.outcome === 'unreadable' ? null : pdf;
+        })
+      : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
+          const candidate = extractItem(body);
+          return looksExtracted(candidate) ? candidate : null;
+        });
 
     if (!itemResult.ok) {
       const notes: Record<PoliteFailure, string> = {
@@ -315,7 +322,37 @@ export async function runResmiGazete(
       continue;
     }
 
-    const extracted = itemResult.value;
+    // Both readers answer the same four questions; only the PDF one can say the
+    // body was a picture. Normalising here keeps the rest of the loop from
+    // caring which reader ran.
+    const raw = itemResult.value as
+      | { title: string | null; issueNumber: number | null; bodyText: string; docType?: string | null }
+      | { title: string | null; issueNumber: number | null; bodyText: string; docType: string | null; outcome: string; noteTr?: string };
+
+    const extracted = {
+      title: raw.title,
+      issueNumber: raw.issueNumber,
+      bodyText: raw.bodyText,
+      docType: 'docType' in raw ? raw.docType : null,
+    };
+
+    // A PDF whose body is a scan is recorded and shown, and never summarised.
+    // Every claim in a summary has to be traceable to a verbatim quote in the
+    // source, and there is no source text here to quote - so a summary would be
+    // unverifiable by construction. Telling the lawyer "there is a decision here,
+    // we could not read it, here is the link" is the honest answer.
+    if ('outcome' in raw && raw.outcome === 'image_only') {
+      deps.log({ event: 'pdf_image_only', url: item.url, title: extracted.title });
+      processed.push({
+        item, classification: null, dropped: false,
+        // Not triage: nothing is broken, and flagging it would train an operator
+        // to ignore the flag. It is a property of how the Gazette publishes.
+        needsTriage: false,
+        summaries: [], citations: [], costUsd: 0, draftIds: [],
+        note: raw.noteTr ?? 'PDF gövdesi taranmış görüntü; özet üretilmedi.',
+      });
+      continue;
+    }
 
     // Already summarised on an earlier run? Then neither model is called again.
     //

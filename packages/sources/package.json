@@ -14,6 +14,7 @@
   "dependencies": {
     "@mr/core": "0.1.0",
     "@mr/fetcher": "0.1.0",
-    "cheerio": "1.2.0"
+    "cheerio": "1.2.0",
+    "pdfjs-dist": "6.3.289"
   }
 }
