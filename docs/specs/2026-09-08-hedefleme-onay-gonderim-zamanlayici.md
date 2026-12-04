@@ -502,6 +502,27 @@ ve **önce yapılması için gerekçe var**: §4.5(a) bugün canlıda duran bir 
 | Kırmızı çizgiler canlı veritabanında doğrulandı | ✅ | 2026-09-08, tümü geçti |
 | Canlı kaynak testi (Resmî Gazete) | ✅ | 200, sayı 33364, 13 kalem, ayrıştırma sağlam |
 
+### 7.1 Sonradan kapatılanlar (2026-09-10)
+
+Bu maddeler "yapıldı" sayılıyordu; ölçünce sayılmadıkları görüldü.
+
+| Ne | Durumu neydi | Şimdi |
+|---|---|---|
+| **Onay alıcı listesini kapsıyor** (kırmızı çizgi #2) | `approved_recipient_digest` yazılıyor, **hiçbir yerde okunmuyordu**. Statik test kolonun varlığını onaylıyordu — metin olarak karşılaştırılmayan bir özet, zorunlu kılınandan ayırt edilemez | `app.assert_delivery_is_permitted` hem alıcının onaylı listede olmasını hem listenin değişmemiş olmasını arıyor |
+| **Rıza kontrolü** (çıkmış / silinmiş / bastırılmış) | Tek bir sorgunun `WHERE`'inde | `deliveries` üzerinde tetikleyici; `sent` durumuna yalnızca `sending` üzerinden geçilebiliyor, yani kapı atlanamıyor |
+| **Aynı e-postanın iki kez gitmesi** | Sağlayıcı kabul ettikten sonra worker çökerse satır `pending` kalıyor ve tekrar gönderiliyordu | `app.claim_delivery_for_sending` — gönderimden hemen önce talep; `claimed_at` ile eski talep geri alınabiliyor |
+| **Sessizlik dedektörü** | Yalnızca `documents`'a bakıyordu; mevzuat.gov.tr `legislation_updates`'e yazdığı için **hiç görünmüyordu** | İki tabloyu birlikte sayıyor |
+| **Ölü adam düğmesi** | `.env.example`'da tarif ediliyordu, kodu yoktu | Worker dakikada bir, veritabanı cevap verdikten sonra ping atıyor |
+| **P3 alarmları** | Hesaplanıp tabloya yazılıyor, kimseye iletilmiyordu | Günlük Telegram özeti (09:00 TR) |
+| **"Üstlendim" düğmesi** | Her alarmda görünüyordu, hiçbir şey yapmıyordu | Long-poll ile okunuyor; ilk basan üstleniyor, diğerlerine kim aldığı bildiriliyor |
+
+**Kırmızı çizgiler artık deneniyor, okunmuyor.** `packages/db/src/red-lines.live.test.ts`
+ve `fanout.live.test.ts` yasak işlemleri gerçekten yapmayı deniyor ve
+veritabanının reddetmesini şart koşuyor; her test geri alınan bir transaction
+içinde koşuyor. `apps/api/src/authentication.test.ts` her ürün ucunu kimliksiz
+çağırıp reddedilmesini bekliyor. `packages/fetcher/src/http.server.test.ts`
+nezaket katmanını gerçek bir HTTP sunucusuna karşı çalıştırıyor.
+
 **Bekleyenler ve sebepleri:**
 
 - **22 kaynağın adaptörü yok, bu yüzden `paused`.** Yalnızca Resmî Gazete
