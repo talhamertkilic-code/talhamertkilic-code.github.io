@@ -102,6 +102,40 @@ describe('verifyAll', () => {
     // Unsourced text is exactly what this gate exists to stop.
     expect(verifyAll([], SOURCE).allVerified).toBe(false);
   });
+
+  it('survives a weak citation as long as a real one is present', () => {
+    // A live run produced "Sayı : 33360" alongside good quotes. It is true, it is
+    // in the document, and it proves nothing - sloppy, not dishonest. Discarding
+    // the whole summary for that would cost a lawyer a real document in order to
+    // punish a formatting habit.
+    const result = verifyAll(
+      [
+        { quote: 'Sayı : 33360' },
+        { quote: 'biyometrik yöntemlerle veya elektronik kimlik' },
+      ],
+      SOURCE,
+    );
+    expect(result.allVerified).toBe(true);
+  });
+
+  it('still fails when a weak citation is the only one', () => {
+    // Tolerating weak quotes must not amount to accepting no evidence.
+    expect(verifyAll([{ quote: 'MADDE 2' }], SOURCE).allVerified).toBe(false);
+  });
+
+  it('reports only fabrications, not weak quotes, as failures', () => {
+    // The reviewer needs to see the dangerous ones, undiluted.
+    const result = verifyAll(
+      [
+        { quote: 'Sayı : 33360' },
+        { quote: 'biyometrik yöntemlerle veya elektronik kimlik' },
+        { quote: 'otuz gün içinde Kuruma bildirim yapılması zorunludur' },
+      ],
+      SOURCE,
+    );
+    expect(result.allVerified).toBe(false);
+    expect(result.failedQuotes).toEqual(['otuz gün içinde Kuruma bildirim yapılması zorunludur']);
+  });
 });
 
 describe('extractFactualTokens', () => {

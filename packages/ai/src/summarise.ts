@@ -65,6 +65,8 @@ export function buildSystemPrompt(audience: Audience, styles: readonly SummarySt
     '1. Yalnızca sana verilen kaynak metne dayan. Genel bilgine veya hatırladığına dayanma.',
     '2. Kaynakta olmayan hiçbir yükümlülük, tarih, tutar veya eşik yazma.',
     '3. Her iddian için kaynaktan BİREBİR alıntı ver. Alıntıyı kelimesi kelimesine kopyala.',
+    '   Alıntılar TAM CÜMLE veya anlamlı cümle parçası olmalı; en az 15 karakter.',
+    '   "Sayı : 33360" gibi başlık/numara parçaları alıntı sayılmaz, onları yazma.',
     '4. Emin olmadığın bir şeyi yazma; yazmamak yanlış yazmaktan iyidir.',
     '5. Sayı, tarih, oran, madde numarası ve para tutarları kaynaktaki gibi aynen aktarılır.',
     '',

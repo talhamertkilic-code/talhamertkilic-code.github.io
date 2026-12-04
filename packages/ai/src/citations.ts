@@ -75,10 +75,23 @@ export function verifyAll(citations: readonly Citation[], sourceText: string): V
     verdict: verifyCitation(citation, sourceText),
   }));
 
+  // A quote that is not in the source is fabrication, and one is enough to
+  // discard the summary: the reader cannot tell which claim was invented.
+  //
+  // A quote that is merely too short is a different thing. "Sayı : 33360" is
+  // true, it is in the document, and it proves nothing - the model was being
+  // sloppy, not dishonest. Throwing away an otherwise sound summary for that
+  // costs a lawyer a real document to punish a formatting habit, so weak
+  // citations are dropped and the summary survives.
+  const fabricated = verdicts.filter((v) => !v.verdict.verified && v.verdict.reason === 'not_found');
+  const verified = verdicts.filter((v) => v.verdict.verified);
+
   return {
-    allVerified: citations.length > 0 && verdicts.every((v) => v.verdict.verified),
+    // Evidence is still required: a summary with nothing quotable behind it does
+    // not pass, however clean it looks.
+    allVerified: fabricated.length === 0 && verified.length > 0,
     verdicts,
-    failedQuotes: verdicts.filter((v) => !v.verdict.verified).map((v) => v.citation.quote),
+    failedQuotes: fabricated.map((v) => v.citation.quote),
   };
 }
 
