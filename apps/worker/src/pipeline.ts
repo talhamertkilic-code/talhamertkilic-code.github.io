@@ -45,6 +45,7 @@ import {
   createAnthropic,
   estimateCostUsd,
   estimateClassifyCostUsd,
+  transcribePdf,
   type Classification,
   type SummaryStyle,
 } from '@mr/ai';
@@ -763,7 +764,9 @@ export async function runResmiGazete(
           // fetch, so it is returned rather than reported as an empty parse.
           // Calling it a failure would trip the circuit breaker against an
           // institution that served exactly what it meant to.
-          return pdf.outcome === 'unreadable' ? null : pdf;
+          // The bytes travel with the extraction so a scan can be transcribed
+          // without being downloaded a second time.
+          return pdf.outcome === 'unreadable' ? null : { ...pdf, pdfBytes: body };
         })
       : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
           const candidate = extractItem(body);
@@ -796,33 +799,69 @@ export async function runResmiGazete(
     // Both readers answer the same four questions; only the PDF one can say the
     // body was a picture. Normalising here keeps the rest of the loop from
     // caring which reader ran.
-    const raw = itemResult.value as
-      | { title: string | null; issueNumber: number | null; bodyText: string; docType?: string | null }
-      | { title: string | null; issueNumber: number | null; bodyText: string; docType: string | null; outcome: string; noteTr?: string };
+    const raw = itemResult.value as {
+      title: string | null;
+      issueNumber: number | null;
+      bodyText: string;
+      docType?: string | null;
+      outcome?: string;
+      noteTr?: string;
+      pageCount?: number;
+      pdfBytes?: Uint8Array;
+    };
 
-    const extracted = {
+    const extracted: { title: string | null; issueNumber: number | null; bodyText: string; docType: string | null } = {
       title: raw.title,
       issueNumber: raw.issueNumber,
       bodyText: raw.bodyText,
       docType: 'docType' in raw ? raw.docType : null,
     };
 
-    // A PDF whose body is a scan is recorded and shown, and never summarised.
-    // Every claim in a summary has to be traceable to a verbatim quote in the
-    // source, and there is no source text here to quote - so a summary would be
-    // unverifiable by construction. Telling the lawyer "there is a decision here,
-    // we could not read it, here is the link" is the honest answer.
-    if ('outcome' in raw && raw.outcome === 'image_only') {
-      deps.log({ event: 'pdf_image_only', url: item.url, title: extracted.title });
-      processed.push({
-        item, classification: null, dropped: false,
-        // Not triage: nothing is broken, and flagging it would train an operator
-        // to ignore the flag. It is a property of how the Gazette publishes.
-        needsTriage: false,
-        summaries: [], citations: [], costUsd: 0, draftIds: [],
-        note: raw.noteTr ?? 'PDF gövdesi taranmış görüntü; özet üretilmedi.',
-      });
-      continue;
+    // A PDF whose body is a scan. Read it rather than giving up.
+    //
+    // The Gazette publishes a real share of its board decisions and court
+    // rulings this way - a picture of the page, no text layer - and those are
+    // precisely the items a law firm most wants to hear about. Refusing here
+    // meant the highest-value half of a working source arriving as a link and an
+    // apology.
+    //
+    // Transcription is verbatim by construction (packages/ai/src/transcribe.ts)
+    // and the result is marked `ocr` on the document, because a quote taken from
+    // it is our reading of a picture rather than the institution's sentence, and
+    // the lawyer signing the summary has to be able to tell those apart.
+    let bodySource: 'published' | 'ocr' = 'published';
+
+    if (raw.outcome === 'image_only') {
+      const transcription = raw.pdfBytes
+        ? await transcribePdf(anthropic, deps.summaryModel, raw.pdfBytes, {
+            title: extracted.title ?? item.title,
+            pageCount: raw.pageCount ?? 1,
+          })
+        : { ok: false as const, text: '', usage: null, reasonTr: 'PDF baytları elde yok.' };
+
+      if (transcription.usage) totalCost += estimateCostUsd(deps.summaryModel, transcription.usage);
+
+      if (transcription.ok) {
+        extracted.bodyText = transcription.text;
+        bodySource = 'ocr';
+        deps.log({
+          event: 'pdf_transcribed', url: item.url, chars: transcription.text.length,
+        });
+      } else {
+        deps.log({
+          event: 'pdf_transcription_failed', url: item.url, reason: transcription.reasonTr,
+        });
+        processed.push({
+          item, classification: null, dropped: false,
+          // Not triage: nothing is broken, and flagging it would train an
+          // operator to ignore the flag. It is a property of how the Gazette
+          // publishes, and the lawyer still gets the item and its link.
+          needsTriage: false,
+          summaries: [], citations: [], costUsd: 0, draftIds: [],
+          note: transcription.reasonTr ?? raw.noteTr ?? 'PDF gövdesi taranmış görüntü; özet üretilmedi.',
+        });
+        continue;
+      }
     }
 
     // Already summarised on an earlier run? Then neither model is called again.
@@ -960,6 +999,10 @@ export async function runResmiGazete(
         publishedAt: fihrist.date ? new Date(`${fihrist.date}T00:00:00+03:00`) : null,
         retrievedVia: 'structured/a',
         bodyText: extracted.bodyText,
+        // Carried into the row so the panel can say, next to every quote,
+        // whether it is the institution's sentence or our reading of a picture
+        // of it.
+        bodySource,
       });
       if (doc.alreadyKnown) documentsAlreadyKnown += 1;
       else documentsStored += 1;
