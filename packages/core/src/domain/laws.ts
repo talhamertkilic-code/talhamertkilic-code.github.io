@@ -19,7 +19,14 @@
  * are refused here.
  */
 
-export const LAW_REF_EXTRACTOR_VERSION = 'l1';
+/**
+ * Bumped when the reader changes, which is what re-reads the archive:
+ * `documentsToScanForLaws` selects whatever was not read by this version, so a
+ * new version is a rescan of every document that has a body.
+ *
+ * l2 (2026-09-19): apostrophe suffixes - "Kanun'un", "Kanunu'nun".
+ */
+export const LAW_REF_EXTRACTOR_VERSION = 'l2';
 
 export type LawRelation = 'amends' | 'mentions';
 
@@ -55,7 +62,14 @@ function namesALaw(after: string): boolean {
     const raw = words[i] ?? '';
     const word = raw.replace(/[,;:()"“”'’]+$/u, '').replace(/^["“(]+/u, '');
     if (word === '') continue;
-    if (/^Kanun\p{Ll}*$/u.test(word)) {
+    // "Kanunun" and "Kanun'un" are the same word; the apostrophe is a matter of
+    // house style, and the courts use it. Measured 2026-09-19 against the
+    // documents in the database: 45 citations in 141 documents were missed for
+    // this reason alone - every one of them in an AYM or Yargıtay decision,
+    // where "2577 sayılı Kanun'un 45. maddesi" is the ordinary way to write it.
+    // A firm following 2577 saw no mark on the decision that turned on it.
+    // Both apostrophes, because both are typed: U+2019 and the straight one.
+    if (/^Kanun\p{Ll}*(?:['’]\p{Ll}+)?$/u.test(word)) {
       // "Kanun Hükmünde Kararname" is a decree, not a law.
       const next = (words[i + 1] ?? '').replace(/[,;:.]+$/u, '');
       return next !== 'Hükmünde';

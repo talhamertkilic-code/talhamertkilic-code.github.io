@@ -367,6 +367,54 @@ tahminine izin vermiyor. Üretim bağımlılıklarında bilinen açık yok.
 
 ---
 
+## 6H. Faz 2 — takip listesi (2026-09-19)
+
+Vaat: "Takip listenize kanunu numarasıyla eklersiniz. O kanuna atıf yapan ya da
+onu değiştiren her yeni düzenleme gelen kutunuzda ayrıca işaretlenir ve hiçbir
+öncelik filtresi onu geri plana atamaz." Üç iddianın üçü de ayrı ayrı denendi.
+
+**Doğrulandı:** Kural gerçekten veritabanında — `app.demoting_rule`, belge takip
+edilen bir kanuna atıf yapıyorsa hiçbir kural döndürmüyor; bu hem taslak
+eklenirken (tetikleyici) hem liste değişince (`reprioritise_open_drafts`) hem de
+atıflar sonradan bulunduğunda (`storeLawRefs`) uygulanıyor. Gelen kutusu her
+taslakta `watchedLaws` taşıyor ve "yalnızca takip ettiklerim" süzgeci var.
+Kiracı ayrımı sağlam: bir büronun listesi diğerinin taslaklarını işaretlemiyor,
+API rolü başka büronun listesine satır yazamıyor (RLS reddediyor). Doğrulama üç
+katmanda (zod, TS, veritabanı CHECK): 0 ve 10000 reddediliyor, aynı kanun iki
+kez eklenmiyor. Hepsi `watch-list.live.test.ts` ile sabitlendi (7 test).
+
+**Bulunup düzeltilen:**
+- **Mahkeme yazımı kaçıyordu.** Atıf çıkarıcı `Kanunu'nun` / `Kanun'un`
+  biçimini tanımıyordu. Ölçüldü: son 141 belgede **45 atıf kaçmış**, hepsi AYM
+  ve Yargıtay kararlarında — yani 2577, 4721, 6100 gibi kanunları takip eden
+  büro, tam da o kanunun tartışıldığı kararda işaret görmüyordu. Düzeltildi
+  (`l2`), arşiv yeniden okundu: atıf kaydı 66 → 90, 6 belge daha işaretlendi.
+  Ölçüm tekrarlandı: kaçan atıf 0.
+- **Konsolide metin akışı takip listesine bağlı değildi.** mevzuat.gov.tr
+  "bugün hangi yürürlükteki metin değişti" diyor; bu liste tarih sırasıyla
+  dönüyordu ve büronun neyi takip ettiğini bilmiyordu. Artık her satırda
+  `takipte` işareti, `?takip=1` süzgeci ve aralığın `takipEttiginiz` sayısı var.
+  Eşleşme yalnızca `mevzuat_tur = 1` (Kanun) satırlarında: 6698 numaralı bir
+  yönetmelik, 6698 sayılı Kanun değildir.
+
+**Açık kalan — karar:**
+1. **Listede üst sınır yok.** Bir büro teorik olarak binlerce kanun ekleyebilir;
+   teknik zararı ihmal edilebilir (sorgular indeksli), asıl etki işaretin
+   anlamını yitirmesi. Panel bağlanırken ~200'lük bir sınır önerilir; sitede
+   böyle bir sınır yazmadığı için ürün kararı.
+2. **Kanun adı kataloğu 64 kanunla sınırlı.** Belgelerde atıf alan 39 kanunun
+   20'si katalogda yok; ekranda "3622 sayılı Kanun" görünüyor — yanlış değil ama
+   zayıf. Eksik adları elle yazmak risklidir (yanlış ad, numaradan beterdir);
+   temiz yol, adı atfın kendi metninden okumak ("4721 sayılı Türk Medeni
+   Kanunu'nun" → ad zaten cümlede). Ayrı bir iş olarak önerilir.
+3. **Takip listesini her üye değiştirebiliyor** (asistan dahil) ve silme işlemi
+   iz bırakmıyor (`created_by_user_id` yalnızca eklemede). Gönderim ya da
+   kişisel veri etkisi yok; istenirse silme de denetim kaydına yazılabilir.
+4. Kanunu takip eden büroya, o kanunun konsolide metni değiştiğinde **bildirim**
+   gönderilmiyor (ekranda işaretleniyor). Bildirim fazına aday.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve

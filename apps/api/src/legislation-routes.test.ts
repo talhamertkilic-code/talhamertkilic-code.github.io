@@ -66,6 +66,7 @@ const sut = {
   originalGazetteIssue: 28597,
   updatedOn: '2026-09-08',
   observedAt: new Date('2026-09-08T10:00:00Z'),
+  watched: false,
 };
 
 const karar = { ...sut, id: 'r2', mevzuatNo: 11782, title: 'KARAR', updatedOn: '2026-09-09' };
@@ -84,7 +85,9 @@ describe('what changed', () => {
     // 21:30 UTC is already the next day in Istanbul.
     await getLegislationUpdates(deps(), await bearer(), query(), at('2026-09-08T21:30:00Z'));
 
-    expect(s.legislationUpdatesBetween).toHaveBeenCalledWith({}, '2026-09-09', '2026-09-09');
+    // The firm comes with the call now: each row says whether the firm follows
+    // that law, which is read from its own watch list.
+    expect(s.legislationUpdatesBetween).toHaveBeenCalledWith({}, '2026-09-09', '2026-09-09', 500, ORG);
   });
 
   it('groups by day, so "what happened while I was away" reads as days', async () => {
@@ -173,6 +176,38 @@ describe('what it refuses', () => {
     s.resolveMembership.mockResolvedValue(solo);
 
     expect((await getLegislationUpdates(deps(), await bearer(), query('gun=0'))).status).toBe(400);
+  });
+
+  /**
+   * The other half of the watch list's promise. Until 2026-09-19 this screen
+   * was a date-ordered list with no idea what the firm follows, so "did
+   * anything I watch change today" meant reading a hundred rows by eye.
+   */
+  it('marks the laws the firm follows, and can show only those', async () => {
+    const s = await stubs();
+    s.resolveMembership.mockResolvedValue(solo);
+    s.legislationUpdatesBetween.mockResolvedValue([
+      { ...sut, watched: true },
+      { ...karar, watched: false },
+    ]);
+
+    const all = JSON.parse((await getLegislationUpdates(deps(), await bearer(), query('gun=2'))).body);
+    expect(all.takipEttiginiz).toBe(1);
+    expect(all.gunler.flatMap((d: { mevzuat: { takipte: boolean }[] }) => d.mevzuat).map((m: { takipte: boolean }) => m.takipte))
+      .toEqual([true, false]);
+
+    const only = JSON.parse((await getLegislationUpdates(deps(), await bearer(), query('gun=2&takip=1'))).body);
+    expect(only.toplam).toBe(1);
+    // The count is the whole range's answer either way, not the filtered one.
+    expect(only.takipEttiginiz).toBe(1);
+    expect(only.gunler.flatMap((d: { mevzuat: { mevzuatNo: number }[] }) => d.mevzuat).map((m: { mevzuatNo: number }) => m.mevzuatNo))
+      .toEqual([sut.mevzuatNo]);
+  });
+
+  it('refuses a takip value that is not 0 or 1', async () => {
+    const s = await stubs();
+    s.resolveMembership.mockResolvedValue(solo);
+    expect((await getLegislationUpdates(deps(), await bearer(), query('takip=evet'))).status).toBe(400);
   });
 
   it('never caches, since a panel showing yesterday would be wrong quietly', async () => {

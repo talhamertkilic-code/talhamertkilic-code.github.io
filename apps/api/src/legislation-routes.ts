@@ -40,6 +40,8 @@ const querySchema = z.object({
     .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'geçersiz tarih')
     .optional(),
   gun: z.coerce.number().int().min(1).max(30).optional(),
+  /** `takip=1`: only the laws on the firm's watch list. */
+  takip: z.enum(['0', '1']).optional(),
 });
 
 function json(status: number, payload: unknown): HttpResponse {
@@ -74,6 +76,9 @@ function view(row: LegislationUpdateRow): Record<string, unknown> {
     baslik: row.title,
     tur: row.typeLabel,
     baglanti: row.url,
+    // Whether this is one of the laws the firm asked us to watch. The feed says
+    // which consolidated text changed; the list says which ones they care about.
+    takipte: row.watched,
     pdfMi: row.isPdf,
     // Named for what it is. Calling this "tarih" would read as the date of the
     // change, and it is not: it is when the instrument was first published. The
@@ -98,11 +103,12 @@ export async function getLegislationUpdates(
   params: URLSearchParams,
   now: () => Date = () => new Date(),
 ): Promise<HttpResponse> {
-  await authenticate(deps, authorization);
+  const user = await authenticate(deps, authorization);
 
   const parsed = querySchema.safeParse({
     ...(params.get('tarih') !== null ? { tarih: params.get('tarih') } : {}),
     ...(params.get('gun') !== null ? { gun: params.get('gun') } : {}),
+    ...(params.get('takip') !== null ? { takip: params.get('takip') } : {}),
   });
 
   if (!parsed.success) {
@@ -116,7 +122,12 @@ export async function getLegislationUpdates(
   const days = parsed.data.gun ?? 1;
   const from = daysBefore(to, days);
 
-  const rows = await legislationUpdatesBetween(deps.db, from, to);
+  const all = await legislationUpdatesBetween(deps.db, from, to, 500, user.orgId);
+  const watchedCount = all.filter((row) => row.watched).length;
+  // `takip=1` is the question a lawyer actually asks of this screen: did
+  // anything I follow change? Filtered here rather than in SQL so the count
+  // above is the whole day's answer either way.
+  const rows = parsed.data.takip === '1' ? all.filter((row) => row.watched) : all;
 
   const byDay = new Map<string, Record<string, unknown>[]>();
   for (const row of rows) {
@@ -129,6 +140,8 @@ export async function getLegislationUpdates(
     baslangic: from,
     bitis: to,
     toplam: rows.length,
+    /** Of the whole range, how many touch a law on the watch list. */
+    takipEttiginiz: watchedCount,
     gunler: [...byDay.entries()].map(([gun, mevzuat]) => ({ gun, mevzuat })),
     notTr:
       'Bu liste, konsolide metni değişen mevzuatı gösterir. Resmî Gazete değiştiren ' +

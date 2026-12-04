@@ -28,6 +28,41 @@ describe('reading which laws a text cites', () => {
     ]);
   });
 
+  /**
+   * How the courts write it. Measured 2026-09-19 against the documents in the
+   * database: 45 citations in 141 documents were missed, every one of them of
+   * this shape and every one in an AYM or Yargıtay decision. A firm following
+   * 2577 or 4721 saw no mark on the decision that turned on it.
+   */
+  it('reads a citation with an apostrophe before the suffix', () => {
+    expect(extractLawReferences("2577 sayılı Kanun'un 45. maddesi uyarınca")).toEqual([
+      { number: 2577, relation: 'mentions' },
+    ]);
+    // The typographic apostrophe, which is what the Gazette and the courts type.
+    expect(extractLawReferences('2577 sayılı İdari Yargılama Usulü Kanunu’nun 18/6/2014 tarihli hâli')).toEqual([
+      { number: 2577, relation: 'mentions' },
+    ]);
+    expect(extractLawReferences("4721 sayılı Türk Medeni Kanunu'nun 1007. maddesi")).toEqual([
+      { number: 4721, relation: 'mentions' },
+    ]);
+    expect(extractLawReferences("6100 sayılı Kanun'un 371 inci maddesinde yer alan sebepler")).toEqual([
+      { number: 6100, relation: 'mentions' },
+    ]);
+    // Two laws in one sentence, the second one amending the first.
+    expect(
+      extractLawReferences("6831 sayılı Kanun'un 3302 sayılı Kanun ile değişik 2/b maddesi"),
+    ).toEqual([
+      { number: 3302, relation: 'mentions' },
+      { number: 6831, relation: 'mentions' },
+    ]);
+  });
+
+  /** An apostrophe does not turn a decree into a law. */
+  it('still refuses a decree with the law word in its name', () => {
+    expect(extractLawReferences('375 sayılı Kanun Hükmünde Kararnamenin ek 9 uncu maddesi')).toEqual([]);
+    expect(extractLawReferences("375 sayılı Kanun Hükmünde Kararname'nin ek 9 uncu maddesi")).toEqual([]);
+  });
+
   it('keeps the strongest relation when a law is cited twice', () => {
     const text = '6102 sayılı Türk Ticaret Kanununa dayanılarak. 6102 sayılı Kanunun 376 ncı maddesi değiştirilmiştir.';
     expect(extractLawReferences(text)).toEqual([{ number: 6102, relation: 'amends' }]);
