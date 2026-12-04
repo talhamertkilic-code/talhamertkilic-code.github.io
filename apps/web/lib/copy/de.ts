@@ -324,7 +324,7 @@ export const de: SiteCopy = {
         'Lernender Posteingang und die Leiste „Heute“',
         'Compliance-Kalender: Outlook / Google Kalender, Erinnerung 7 Tage und 1 Tag vorher',
         'Export für Ihre Website und für Word, dazu die Wochenübersicht',
-        'Vom ersten Tag an gefüllt: die Änderungen der letzten 30 Tage',
+        'Vom ersten Tag an gefüllt: die Änderungen dieser Woche und jede noch offene Frist',
       ],
       cta: `${TRIAL.days} Tage kostenlos testen`,
     },
@@ -394,9 +394,9 @@ export const de: SiteCopy = {
       body: 'Inkrafttretens- und Fristtermine landen in Ihrem Outlook- oder Google-Kalender, mit einer Erinnerung 7 Tage und 1 Tag vorher.',
     },
     'first-day': {
-      name: 'Vom ersten Tag an gefüllt: die Änderungen der letzten 30 Tage',
+      name: 'Vom ersten Tag an gefüllt: die Änderungen dieser Woche',
       short: 'Vom ersten Tag an gefüllt',
-      body: 'Am Tag Ihrer Anmeldung öffnet sich das Panel nicht leer: die Änderungen der letzten dreißig Tage liegen mit ihren Zusammenfassungen bereit. Die erste Stunde des Tests vergeht mit echter Arbeit.',
+      body: 'Am Tag Ihrer Anmeldung öffnet sich das Panel nicht leer: die Änderungen dieser Woche liegen mit ihren Zusammenfassungen bereit, und daneben jede Vorschrift, deren Umsetzungsfrist noch bevorsteht - gleich wann sie bekannt gemacht wurde. Kein Monatsstapel: das meiste davon wäre längst abgelaufen.',
     },
     'own-mailbox': {
       name: 'Versand aus dem eigenen Gmail- oder Outlook- / Microsoft-365-Konto der Kanzlei',
@@ -515,7 +515,7 @@ export const de: SiteCopy = {
       },
       {
         q: 'Ist das Panel während des Tests leer?',
-        a: 'Nein. Am Tag Ihrer Anmeldung liegen die Änderungen der letzten dreißig Tage mit ihren Zusammenfassungen in Ihrem Posteingang; von der ersten Stunde des Tests an arbeiten Sie mit echten Rechtstexten.',
+        a: 'Nein. Am Tag Ihrer Anmeldung liegen die Änderungen dieser Woche mit ihren Zusammenfassungen in Ihrem Posteingang - und daneben jede Vorschrift, deren Umsetzungsfrist noch bevorsteht, gleich wann sie bekannt gemacht wurde. Einen Monatsstapel geben wir nicht: das meiste wäre längst abgelaufen.',
       },
       {
         q: 'Wird am Ende des Tests automatisch abgebucht?',

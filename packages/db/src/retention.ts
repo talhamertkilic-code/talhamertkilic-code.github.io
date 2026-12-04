@@ -301,6 +301,34 @@ const SWEEPS: Record<string, Sweep> = {
    * address survives to be reversed.
    */
   /**
+   * Drafts nobody reviewed, about documents that stopped mattering.
+   *
+   * The product runs on what changed, and an inbox that keeps what changed last
+   * month teaches its owner that this is a place where things pile up. A
+   * regulation replaced by a newer one, one that has stopped applying, or one
+   * that is simply old and carries no date still ahead of it is nobody's work -
+   * it is the screen's clutter and our storage, which is the same waste counted
+   * twice.
+   *
+   * Closed with a reason rather than deleted, because the lawyer who goes
+   * looking should find out what happened to it; `discarded_drafts` (30 days)
+   * is what then frees the space. Only `pending_review`: an edited draft is
+   * work somebody did, and an approved one is evidence.
+   *
+   * The line is drawn by app.document_is_current, which the first-day backfill
+   * and the inbox ask too - three places, one answer.
+   */
+  stale_drafts: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n
+        from drafts d
+       where d.status = 'pending_review'
+         and not app.document_is_current(d.document_id, ${days})`),
+    apply: async (db, days, cap) =>
+      scalar(db, sql`select app.discard_stale_drafts(${days}, ${cap}) as n`),
+  },
+
+  /**
    * The mailbox key of a firm that stopped paying and never came back.
    *
    * A refresh token is the standing ability to send mail as a law firm. A firm

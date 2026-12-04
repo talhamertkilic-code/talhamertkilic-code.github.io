@@ -47,6 +47,8 @@ export interface DraftSummaryRow {
   /** Laws on the firm's watch list that this document cites or amends. */
   watchedLaws: number[];
   createdAt: Date;
+  /** Publication, or the day we first saw it. What the inbox is ordered by. */
+  sortAt: Date;
   approvedAt: Date | null;
 }
 
@@ -54,7 +56,7 @@ export interface ListDraftsOptions {
   /** Defaults to the two states that need a decision. */
   statuses?: readonly DraftStatus[];
   limit?: number;
-  /** `createdAt` of the last row of the previous page. */
+  /** `sortAt` of the last row of the previous page. */
   before?: Date;
   /** Only this priority; both when absent. */
   priority?: 'normal' | 'low';
@@ -118,6 +120,9 @@ export async function listDrafts(
         doc.title as document_title,
         doc.official_ref,
         doc.published_at,
+        -- What the page is ordered and paged by: the publication, with the day
+        -- we first saw it as the fallback for a source that prints no date.
+        coalesce(doc.published_at, doc.observed_at) as sort_at,
         src.name_tr as source_name_tr,
         t.audience,
         t.urgency::text as urgency,
@@ -134,13 +139,19 @@ export async function listDrafts(
       where d.org_id = ${orgId}::uuid
         and d.status::text = any(${sql.param(statuses as string[])}::text[])
         and (${options.before?.toISOString() ?? null}::timestamptz is null
-             or d.created_at < ${options.before?.toISOString() ?? null}::timestamptz)
+             or coalesce(doc.published_at, doc.observed_at)
+                < ${options.before?.toISOString() ?? null}::timestamptz)
         and (${options.priority ?? null}::text is null or d.priority = ${options.priority ?? null}::text)
         and (not ${options.watchedOnly === true} or exists (
               select 1 from document_law_refs lr
                 join watched_laws w on w.law_number = lr.law_number and w.org_id = d.org_id
                where lr.document_id = d.document_id))
-      order by d.created_at desc
+      -- Newest publication first, not newest row. They are the same thing for
+      -- a draft the pipeline wrote as it arrived, and quite different for the
+      -- handful a firm is given on its first morning: those are all created in
+      -- the same instant, so ordering by the row would scramble the week into
+      -- whatever order the query happened to return.
+      order by coalesce(doc.published_at, doc.observed_at) desc, d.created_at desc
       -- One more than asked for, so "is there another page" is a fact rather
       -- than a guess that shows an empty page at the end.
       limit ${limit + 1}
@@ -174,12 +185,13 @@ export async function listDrafts(
       priority: r.priority === 'low' ? 'low' : 'normal',
       watchedLaws: ((r.watched_laws as number[] | null) ?? []).map(Number),
       createdAt: new Date(String(r.created_at)),
+      sortAt: new Date(String(r.sort_at ?? r.created_at)),
       approvedAt: r.approved_at ? new Date(String(r.approved_at)) : null,
     }));
 
     return {
       drafts,
-      nextCursor: hasMore ? (drafts[drafts.length - 1]?.createdAt ?? null) : null,
+      nextCursor: hasMore ? (drafts[drafts.length - 1]?.sortAt ?? null) : null,
       pendingTotal: Number(pending[0]?.n ?? 0),
       lowPriorityPending: Number(pending[0]?.low ?? 0),
     };

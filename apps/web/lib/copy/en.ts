@@ -321,7 +321,7 @@ export const en: SiteCopy = {
         'A learning inbox and the “Today” strip',
         'Compliance calendar: Outlook / Google Calendar, reminders 7 days and 1 day ahead',
         'Export for your website and for Word, plus a weekly digest',
-        'Full from day one: the last 30 days of changes, ready',
+        'Full from day one: this week’s changes, and every obligation still ahead',
       ],
       cta: `Try ${TRIAL.days} days free`,
     },
@@ -391,9 +391,9 @@ export const en: SiteCopy = {
       body: 'Entry-into-force dates and deadlines land in your Outlook or Google Calendar, with a reminder 7 days and 1 day ahead.',
     },
     'first-day': {
-      name: 'Full from day one: the last 30 days of changes',
+      name: 'Full from day one: this week’s changes',
       short: 'Full from day one',
-      body: 'The panel does not open empty on the day you sign up: the last thirty days of changes are there with their summaries. The first hour of the trial goes on real work.',
+      body: 'The panel does not open empty on the day you sign up: this week’s changes are there with their summaries, and beside them every regulation whose compliance date has not yet arrived, however long ago it was announced. Not a month’s pile - most of it would already be spent.',
     },
     'own-mailbox': {
       name: 'Sending from the firm’s own Gmail or Outlook / Microsoft 365 account',
@@ -511,7 +511,7 @@ export const en: SiteCopy = {
       },
       {
         q: 'Will the panel open empty during the trial?',
-        a: 'No. On the day you sign up, the last thirty days of changes are in your inbox with their summaries; from the first hour of the trial you are working with real legislation.',
+        a: 'No. On the day you sign up, this week’s changes are in your inbox with their summaries - and beside them every regulation whose compliance date is still ahead, whenever it was announced. We do not hand over a month of it: most would already be spent, and opening your first morning on forty items you will not read teaches the wrong thing about what this panel is for.',
       },
       {
         q: 'Am I charged automatically when the trial ends?',

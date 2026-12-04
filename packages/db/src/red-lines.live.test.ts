@@ -1449,3 +1449,151 @@ describe('closing the account', () => {
     });
   });
 });
+
+/**
+ * What counts as still worth reading.
+ *
+ * The trap here is that "new" looks like it means "published recently", and it
+ * does not. A tebliğ announced three weeks ago whose compliance date is next
+ * year is the most valuable row in the panel, because the thing it announces
+ * has not happened yet. A regulation published this morning that was superseded
+ * this afternoon is worth nothing. These hold both ends.
+ */
+describe('old news is not news', () => {
+  async function document(
+    tx: Tx,
+    title: string,
+    publishedDaysAgo: number,
+    extra: { supersededBy?: string; effectiveUntilDaysAgo?: number } = {},
+  ): Promise<string> {
+    const [src] = await tx`select id from sources where status = 'active' limit 1`;
+    const [row] = await tx`
+      insert into documents (source_id, source_url, title, published_at, observed_at,
+                             retrieved_via, content_hash, lifecycle,
+                             superseded_by_document_id, effective_until)
+      values (${String(src?.['id'])}::uuid,
+              ${`https://probe.test/${title}`}, ${title},
+              now() - make_interval(days => ${publishedDaysAgo}),
+              now() - make_interval(days => ${publishedDaysAgo}),
+              'http', encode(sha256(${title}::bytea), 'hex'), 'active',
+              ${extra.supersededBy ?? null},
+              ${extra.effectiveUntilDaysAgo === undefined ? null : sqlDaysAgo(extra.effectiveUntilDaysAgo)})
+      returning id
+    `;
+    return String(row?.['id']);
+  }
+
+  /** `null` or a date that many days in the past, as a bound parameter. */
+  function sqlDaysAgo(days: number): string {
+    const d = new Date(Date.now() - days * 86_400_000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  async function isCurrent(tx: Tx, id: string, days = 7): Promise<boolean> {
+    const [row] = await tx`select app.document_is_current(${id}::uuid, ${days}) as ok`;
+    return row?.['ok'] === true;
+  }
+
+  it('counts this week', async () => {
+    await inRolledBackTx(async (tx) => {
+      expect(await isCurrent(tx, await document(tx, 'probe-fresh', 2))).toBe(true);
+    });
+  });
+
+  it('does not count last month on its own', async () => {
+    await inRolledBackTx(async (tx) => {
+      expect(await isCurrent(tx, await document(tx, 'probe-old', 40))).toBe(false);
+    });
+  });
+
+  /**
+   * The one that matters. Dropping this would throw away exactly what the
+   * compliance calendar is sold for.
+   */
+  it('counts last month when its deadline has not arrived', async () => {
+    await inRolledBackTx(async (tx) => {
+      const id = await document(tx, 'probe-old-with-deadline', 40);
+      await tx`
+        insert into document_deadlines (document_id, kind, due_on, basis, quote,
+                                        start_offset, end_offset, extractor_version)
+        values (${id}::uuid, 'deadline', current_date + 200, 'explicit_date',
+                '01.01.2027 tarihine kadar', 0, 25, 1)
+      `;
+      expect(await isCurrent(tx, id)).toBe(true);
+    });
+  });
+
+  it('does not count a deadline that has already passed', async () => {
+    await inRolledBackTx(async (tx) => {
+      const id = await document(tx, 'probe-old-past-deadline', 40);
+      await tx`
+        insert into document_deadlines (document_id, kind, due_on, basis, quote,
+                                        start_offset, end_offset, extractor_version)
+        values (${id}::uuid, 'deadline', current_date - 5, 'explicit_date',
+                'geçmiş bir tarih', 0, 16, 1)
+      `;
+      expect(await isCurrent(tx, id)).toBe(false);
+    });
+  });
+
+  it('does not count one that has been replaced, however fresh', async () => {
+    await inRolledBackTx(async (tx) => {
+      const newer = await document(tx, 'probe-newer', 1);
+      const older = await document(tx, 'probe-superseded', 1, { supersededBy: newer });
+      expect(await isCurrent(tx, older)).toBe(false);
+      expect(await isCurrent(tx, newer)).toBe(true);
+    });
+  });
+
+  it('does not count one that has stopped applying', async () => {
+    await inRolledBackTx(async (tx) => {
+      const id = await document(tx, 'probe-expired', 2, { effectiveUntilDaysAgo: 3 });
+      expect(await isCurrent(tx, id)).toBe(false);
+    });
+  });
+
+  it('closes an unreviewed draft about it, and leaves the lawyer’s work alone', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-stale-inbox', 'buro');
+      const stale = await document(tx, 'probe-stale-doc', 40);
+      const [summary] = await tx`
+        insert into summaries (document_id, style, audience, prompt_version, model, body_tr, subject_tr)
+        values (${stale}::uuid, 'flash', 'entrepreneur', 'v1', 'probe-model', 'gövde', 'konu')
+        returning id
+      `;
+      const summaryId = String(summary?.['id']);
+
+      const [pending] = await tx`
+        insert into drafts (org_id, document_id, summary_id, status)
+        values (${org}::uuid, ${stale}::uuid, ${summaryId}::uuid, 'pending_review') returning id
+      `;
+      // One draft per firm per document, so the lawyer's own work sits on a
+      // second stale document rather than a second draft of the same one.
+      const alsoStale = await document(tx, 'probe-stale-doc-2', 45);
+      const [summary2] = await tx`
+        insert into summaries (document_id, style, audience, prompt_version, model, body_tr, subject_tr)
+        values (${alsoStale}::uuid, 'flash', 'entrepreneur', 'v1', 'probe-model', 'gövde', 'konu')
+        returning id
+      `;
+      const [edited] = await tx`
+        insert into drafts (org_id, document_id, summary_id, status, body_tr)
+        values (${org}::uuid, ${alsoStale}::uuid, ${String(summary2?.['id'])}::uuid,
+                'edited', 'hukukçunun kendi metni')
+        returning id
+      `;
+
+      const [swept] = await tx`select app.discard_stale_drafts(7, 100) as n`;
+      expect(Number(swept?.['n'])).toBeGreaterThanOrEqual(1);
+
+      const [closed] = await tx`
+        select status::text as status, discard_reason from drafts where id = ${String(pending?.['id'])}::uuid
+      `;
+      expect(closed?.['status']).toBe('discarded');
+      expect(closed?.['discard_reason']).toBe('stale');
+
+      // Somebody edited this one. It is work, not clutter.
+      const [kept] = await tx`select status::text as status from drafts where id = ${String(edited?.['id'])}::uuid`;
+      expect(kept?.['status']).toBe('edited');
+    });
+  });
+});

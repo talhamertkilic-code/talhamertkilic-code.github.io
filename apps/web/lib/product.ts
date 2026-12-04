@@ -213,7 +213,7 @@ const SOLO_CORE: readonly string[] = [
   'Öğrenen gelen kutusu ve “Bugün” şeridi',
   'Uyum takvimi: Outlook / Google Takvim, 7 ve 1 gün önce hatırlatma',
   'Web siteniz ve Word için dışa aktarma, haftalık derleme',
-  'İlk gün dolu: son 30 günün değişiklikleri hazır',
+  'İlk gün dolu: bu haftanın değişiklikleri ve süresi dolmamış her yükümlülük',
 ];
 
 export const PLANS: readonly Plan[] = [
@@ -370,11 +370,11 @@ export const CAPABILITIES: readonly Capability[] = [
   {
     key: 'first-day',
     shortTr: 'İlk gün dolu',
-    nameTr: 'İlk gün dolu: son 30 günün değişiklikleri',
+    nameTr: 'İlk gün dolu: bu haftanın değişiklikleri',
     desk: 'solo',
     plans: EVERY_PLAN,
     bodyTr:
-      'Kaydolduğunuz gün panel boş açılmaz: son otuz günün değişiklikleri özetleriyle hazırdır. Denemenin ilk saati, gerçek işle geçer.',
+      'Kaydolduğunuz gün panel boş açılmaz: bu haftanın değişiklikleri özetleriyle hazırdır — yanında da, ne zaman yayımlanmış olursa olsun, uyum tarihi henüz gelmemiş her düzenleme. Bir aylık yığın değil: çoğu çoktan geçmiş olurdu.',
   },
   {
     key: 'own-mailbox',

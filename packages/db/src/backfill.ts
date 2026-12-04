@@ -5,17 +5,28 @@ import { withTenant } from './client.js';
 /**
  * A new firm's first morning.
  *
- * Documents and their summaries are global content, produced whether or not
- * any firm follows the source yet - so the last thirty days are already read,
- * classified, summarised and verified. Giving them to a new firm is a matter of
- * pointing drafts at summaries that exist: no model call, no cost, and an inbox
- * with the month's regulations in it instead of a promise about tomorrow.
+ * Documents and their summaries are global content, produced whether or not any
+ * firm follows the source yet, so filling a new inbox is a matter of pointing
+ * drafts at summaries that already exist: no model call, no cost.
+ *
+ * It used to hand over thirty days, and that was wrong in the way that is easy
+ * to miss - it looked generous. Most of a month of regulation is already spent
+ * by the time somebody signs up, and an inbox that opens with forty items
+ * nobody will read teaches its owner, on the first morning, that this is a
+ * place where things pile up. The product runs on what changed; a lawyer opens
+ * it to find out what changed *now*.
+ *
+ * So: the week, plus anything still ahead of us. The second half is the part
+ * worth keeping - a tebliğ from three weeks ago whose compliance date is next
+ * year is not old news, because the thing it announces has not happened yet,
+ * and it is the most valuable row in the panel. `app.document_is_current` draws
+ * that line in one place, and the nightly sweep and the inbox ask it too.
  *
  * The drafts are marked `origin = 'backfill'`. The inbox shows them; the
  * "N summaries await you" email does not count them.
  */
 
-export const BACKFILL_DAYS = 30;
+export const BACKFILL_DAYS = 7;
 /** More than a month of any source's relevant output; a ceiling, not a target. */
 const MAX_DRAFTS_PER_FIRM = 400;
 
@@ -57,7 +68,11 @@ export async function backfillFirm(db: Database, orgId: string, days = BACKFILL_
         join summaries s    on s.document_id = doc.id and s.body_tr is not null
        where os.org_id = ${orgId}::uuid
          and os.is_enabled
-         and coalesce(doc.published_at, doc.observed_at) >= now() - make_interval(days => ${days})
+         -- The window and the exception to it in one call: the last N days,
+         -- plus anything whose compliance date has not arrived however long ago
+         -- it was announced. A date predicate here as well would make the
+         -- second half unreachable - which it did, for one commit.
+         and app.document_is_current(doc.id, ${days})
          and not exists (
            select 1 from drafts d where d.org_id = ${orgId}::uuid and d.document_id = doc.id
          )

@@ -364,7 +364,7 @@ export const tr = {
       },
       {
         q: 'Deneme süresinde panel boş mu açılacak?',
-        a: 'Hayır. Kaydolduğunuz gün son otuz günün değişiklikleri, özetleriyle birlikte gelen kutunuzda olur; denemenin ilk saatinden gerçek mevzuatla çalışırsınız.',
+        a: 'Hayır. Kaydolduğunuz gün bu haftanın değişiklikleri özetleriyle birlikte gelen kutunuzda olur — yanına da, ne zaman yayımlanmış olursa olsun, uyum tarihi henüz gelmemiş olan her düzenleme. Bir aylık yığın vermiyoruz: çoğu çoktan geçmiş olurdu ve ilk sabahınızı okumadığınız kırk satırla açmak, bu panelin ne işe yaradığını yanlış öğretirdi.',
       },
       {
         q: 'Deneme süresi sonunda otomatik ücret alınıyor mu?',
