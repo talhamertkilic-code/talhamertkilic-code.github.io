@@ -91,25 +91,38 @@ export interface LegislationUpdateRow extends LegislationUpdateInput {
   observedAt: Date;
 }
 
+/**
+ * What changed over a range of days, newest day first.
+ *
+ * A range rather than a day because of what a lawyer actually does: opening the
+ * panel on Monday, the question is what happened since Friday. A single-day
+ * endpoint would push that into three round trips and a loop in the browser, and
+ * the loop would be written differently on every screen that needed it.
+ */
+export async function legislationUpdatesBetween(
+  db: Database,
+  from: string,
+  to: string,
+  limit = 500,
+): Promise<LegislationUpdateRow[]> {
+  const rows = await db.execute<LegislationRow>(sql`
+    select id, mevzuat_no, mevzuat_tur, tertip, title, type_label, url, is_pdf,
+           original_gazette_date, original_gazette_issue, updated_on, observed_at
+    from legislation_updates
+    where updated_on between ${from}::date and ${to}::date
+    order by updated_on desc, mevzuat_no desc
+    limit ${limit}
+  `);
+
+  return rows.map(toRow2);
+}
+
 /** What changed on a given day, newest instrument first. */
 export async function legislationUpdatesOn(
   db: Database,
   updatedOn: string,
 ): Promise<LegislationUpdateRow[]> {
-  const rows = await db.execute<{
-    id: string;
-    mevzuat_no: number;
-    mevzuat_tur: number;
-    tertip: number;
-    title: string;
-    type_label: string | null;
-    url: string;
-    is_pdf: boolean;
-    original_gazette_date: string | null;
-    original_gazette_issue: number | null;
-    updated_on: string;
-    observed_at: Date;
-  }>(sql`
+  const rows = await db.execute<LegislationRow>(sql`
     select id, mevzuat_no, mevzuat_tur, tertip, title, type_label, url, is_pdf,
            original_gazette_date, original_gazette_issue, updated_on, observed_at
     from legislation_updates
@@ -117,7 +130,27 @@ export async function legislationUpdatesOn(
     order by mevzuat_no desc
   `);
 
-  return rows.map((r) => ({
+  return rows.map(toRow2);
+}
+
+interface LegislationRow extends Record<string, unknown> {
+  id: string;
+  mevzuat_no: number;
+  mevzuat_tur: number;
+  tertip: number;
+  title: string;
+  type_label: string | null;
+  url: string;
+  is_pdf: boolean;
+  original_gazette_date: string | null;
+  original_gazette_issue: number | null;
+  updated_on: string;
+  observed_at: Date;
+}
+
+/** One mapper for both queries, so the two cannot drift apart. */
+function toRow2(r: LegislationRow): LegislationUpdateRow {
+  return {
     id: r.id,
     mevzuatNo: r.mevzuat_no,
     mevzuatTur: r.mevzuat_tur,
@@ -130,5 +163,5 @@ export async function legislationUpdatesOn(
     originalGazetteIssue: r.original_gazette_issue,
     updatedOn: r.updated_on,
     observedAt: r.observed_at,
-  }));
+  };
 }

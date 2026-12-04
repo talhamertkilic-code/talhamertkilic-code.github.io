@@ -41,6 +41,11 @@ import {
   verifyDomain,
   type DomainDeps,
 } from './domain-routes.js';
+import {
+  getNotificationSettings,
+  patchNotificationSettings,
+} from './notification-routes.js';
+import { getLegislationUpdates } from './legislation-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -342,6 +347,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (
     url.pathname.startsWith('/taslaklar') ||
     url.pathname.startsWith('/muvekkiller') ||
+    url.pathname.startsWith('/mevzuat/') ||
     url.pathname.startsWith('/ayarlar/')
   ) {
     if (!product) {
@@ -403,6 +409,27 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       }
       if (url.pathname === '/ayarlar/alan-adi/dogrula' && method === 'POST' && domainSettings) {
         send(res, await verifyDomain(domainSettings, req.headers.authorization));
+        return;
+      }
+
+      // The address every notification email prints. It has to answer.
+      if (url.pathname === '/ayarlar/bildirimler') {
+        if (method === 'GET') {
+          send(res, await getNotificationSettings(product, req.headers.authorization));
+          return;
+        }
+        if (method === 'PATCH') {
+          send(res, await patchNotificationSettings(
+            product, req.headers.authorization, await readJsonBody(req),
+          ));
+          return;
+        }
+      }
+
+      // Which consolidated instruments changed. Global content, so no tenant
+      // scoping - but behind the same authentication as the rest of the panel.
+      if (url.pathname === '/mevzuat/guncellenenler' && method === 'GET') {
+        send(res, await getLegislationUpdates(product, req.headers.authorization, url.searchParams));
         return;
       }
 
