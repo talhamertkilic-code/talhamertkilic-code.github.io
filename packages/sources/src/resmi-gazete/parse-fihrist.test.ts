@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { looksLikeFihrist, normalise, parseFihrist, relevantItems } from './parse-fihrist.js';
+import { fihristUrl, looksLikeFihrist, normalise, parseFihrist, relevantItems } from './parse-fihrist.js';
 
 /**
  * Parsed from a recorded copy of the real page, never from the live site
@@ -174,5 +174,58 @@ describe('the day the site changes', () => {
   it('invents nothing to fill the gap', () => {
     expect(redesigned.items).toEqual([]);
     expect(relevantItems(redesigned)).toEqual([]);
+  });
+});
+
+/**
+ * Supplementary issues - "mükerrer" - recorded from 31 December 2025, the day
+ * with six of them.
+ *
+ * The main index carries only a line of text and a link to each supplement's
+ * own index. Parsed as items, those links inherited the İLÂN section's
+ * "likely irrelevant" flag and were dropped with the tender notices: the 2026
+ * budget law, the import regime and dozens of communiqués, never read.
+ */
+describe('a day with supplementary issues', () => {
+  const main = parseFihrist(readFileSync(join(FIXTURES, 'fihrist-2025-12-31.html'), 'utf8'), '2025-12-31');
+
+  it('lists each supplement with the address of its own index', () => {
+    expect(main.supplements.map((s) => s.number)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(main.supplements[0]).toEqual({
+      number: 1,
+      url: 'https://www.resmigazete.gov.tr/fihrist?tarih=2025-12-31&mukerrer=1',
+      title:
+        '31/12/2025 tarihli ve 33124 mükerrer sayılı Resmî Gazete’de, 2026 Yılı Merkezi Yönetim Bütçe Kanunu yayımlanmıştır.',
+    });
+  });
+
+  it('no longer mistakes a supplement for an item', () => {
+    expect(main.items.some((i) => i.url.includes('/fihrist?'))).toBe(false);
+  });
+
+  it('reads a supplement’s index like any other issue', () => {
+    const third = parseFihrist(
+      readFileSync(join(FIXTURES, 'fihrist-2025-12-31-mukerrer-3.html'), 'utf8'),
+      '2025-12-31',
+    );
+    expect(looksLikeFihrist(third)).toBe(true);
+    expect(third.issueNumber).toBe(33124);
+    // Twenty-eight items in the third supplement alone, every one of them
+    // relevant: import regime decisions and communiqués.
+    const kept = relevantItems(third);
+    expect(kept).toHaveLength(28);
+    expect(kept[0]!.url).toBe('https://www.resmigazete.gov.tr/eskiler/2025/12/20251231M3-1.pdf');
+    expect(kept[0]!.docType).toBe('CUMHURBAŞKANI KARARLARI');
+    // A supplement does not announce supplements of its own.
+    expect(third.supplements).toEqual([]);
+  });
+
+  it('builds the index address for a day and for its supplements', () => {
+    expect(fihristUrl('2025-12-31')).toBe('https://www.resmigazete.gov.tr/fihrist?tarih=2025-12-31');
+    expect(fihristUrl('2025-12-31', 3)).toBe('https://www.resmigazete.gov.tr/fihrist?tarih=2025-12-31&mukerrer=3');
+  });
+
+  it('finds none on an ordinary day', () => {
+    expect(fihrist.supplements).toEqual([]);
   });
 });

@@ -63,8 +63,10 @@ const ADAPTERS: Record<string, Adapter> = {
       const result = await runResmiGazete(deps, date, {
         // The probe is a question, not a crawl: it asks whether anything was
         // published outside the window we believe in. One item is enough to
-        // answer it, and the window learner does the rest on its own schedule.
-        maxItems: tier === 'off_window' ? 1 : 5,
+        // answer it; the rest are left marked unread and the next pass takes
+        // them. Eight inside the window: a supplementary issue can bring
+        // thirty items, and each pass is one index request plus these.
+        maxItems: tier === 'off_window' ? 1 : 8,
       });
 
       // Rekabet Kurumu and SEDDK, through the Gazette they publish in - read
@@ -74,16 +76,29 @@ const ADAPTERS: Record<string, Adapter> = {
       // A failure here is logged, not thrown. The Gazette pass itself succeeded,
       // and reporting it as failed would feed the circuit breaker against the one
       // source every firm depends on, over a notice page.
-      let notices: AnnouncementResult | null = null;
+      //
+      // Also a notices index an earlier pass did not finish: it is not re-read
+      // for being unchanged, only for having unread items, and today's index
+      // no longer points at it once the date has moved on.
+      const noticeIndexes = new Set<string>(await unfinishedNoticeIndexes(deps));
       if (result.miscNoticesUrl && !(await indexAlreadyRead(deps.db, result.miscNoticesUrl))) {
+        noticeIndexes.add(result.miscNoticesUrl);
+      }
+      const passes: AnnouncementResult[] = [];
+      for (const url of noticeIndexes) {
         try {
-          notices = await runAnnouncementSource(deps, gazetteNoticesSpec(result.miscNoticesUrl), {
-            maxItems: 5,
-          });
+          passes.push(await runAnnouncementSource(deps, gazetteNoticesSpec(url), { maxItems: 5 }));
         } catch (error) {
-          deps.log({ event: 'gazette_notices_failed', url: result.miscNoticesUrl, error: String(error) });
+          deps.log({ event: 'gazette_notices_failed', url, error: String(error) });
         }
       }
+      const notices: AnnouncementResult | null = passes[0]
+        ? {
+            ...passes[0],
+            listed: passes.reduce((n, p) => n + p.listed, 0),
+            documentsStored: passes.reduce((n, p) => n + p.documentsStored, 0),
+          }
+        : null;
       return { ...result, notices };
     },
     describe: (r: {
@@ -92,9 +107,16 @@ const ADAPTERS: Record<string, Adapter> = {
       documentsStored: number;
       documentsAlreadyKnown: number;
       totalCostUsd: number;
+      indexesRead: string[];
+      itemsAlreadyRead: number;
+      leftForNextPass: number;
       notices: AnnouncementResult | null;
     }) => ({
       itemsInIndex: r.itemsInIndex,
+      // Today's issue, its supplements, yesterday's last look, the backlog.
+      indexesRead: r.indexesRead.length,
+      alreadyRead: r.itemsAlreadyRead,
+      leftForNextPass: r.leftForNextPass,
       // Attempted and produced, separately. `processed` counts everything the
       // pass touched - unfetchable items, scanned PDFs, classifier drops - so
       // reporting it alone reads as output when it is only effort.
@@ -144,6 +166,7 @@ const ADAPTERS: Record<string, Adapter> = {
           outOfHorizon: r.outOfHorizon,
           fetched: r.fetched,
           noticed: r.noticed,
+          leftForNextPass: r.leftForNextPass,
           stored: r.documentsStored,
           costUsd: Number(r.totalCostUsd.toFixed(4)),
         }),
@@ -266,4 +289,19 @@ function istanbulToday(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+/**
+ * The Gazette's notices indexes that an earlier pass left unfinished.
+ *
+ * Kept under the Gazette's own source, because that is whose site they are on
+ * and whose budget they spend.
+ */
+async function unfinishedNoticeIndexes(deps: PipelineDeps): Promise<string[]> {
+  const rows = await deps.db.execute<{ url: string }>(sql`
+    select f.url from index_fingerprints f
+      join sources s on s.id = f.source_id
+     where s.key = 'resmi-gazete' and f.unread_items and f.url like '%/ilanlar/%'
+  `);
+  return rows.map((r) => r.url);
 }

@@ -121,7 +121,19 @@ ikinci bir yol açıldığı gün baypas edilir.
   `learnWindows`); pencere günde **14 saati asla geçemez**, yoksa bozuk bir
   histogram bu kuralı 7/24 taramaya çevirirdi.
 - `ETag`/`Last-Modified` varsa koşullu istek; yoksa içerik SHA-256 ile karşılaştır.
-  (Resmî Gazete `no-store` döner ve ETag vermez — orada hash zorunlu.)
+  (Resmî Gazete `no-store` döner ve ETag vermez — orada hash zorunlu.) Hash ham
+  baytların değil **ayrıştırılmış listenin** hash'idir: ölçüldü (2026-09-13), RG
+  fihristi her istekte değişen bir `__RequestVerificationToken` taşıyor; bayt
+  hash'i hiç tutmuyor, her yoklama "değişti" sayılıyor ve sessizlik dedektörü
+  kör kalıyordu.
+- **Değişmemiş liste bitmiş liste değildir.** Geçiş başına kalem sınırı var;
+  sınıra takılan, isteği/sınıflandırması başarısız olan kalemler kalırsa liste
+  `index_fingerprints.unread_items` ile işaretlenir ve sonraki geçiş parmak izine
+  bakmadan listeyi baştan okur. İşaret kalemler okunmadan konur, hepsi bitince
+  kalkar (yarıda çöken geçiş de işaretli bırakır). Başarısız kalem sonsuza dek
+  denenmez: 14 günde 3 "yok" (404/403/boş) ya da 12 herhangi hata → okunamadı
+  olarak kaydedilir. RG'de mükerrer sayılar kendi fihristlerinden
+  (`&mukerrer=N`) okunur, bitmeyen sayı 7 güne kadar sonraki günlerde tamamlanır.
 - **Node `--use-system-ca` olmadan çalıştırılmaz.** resmigazete.gov.tr eksik
   sertifika zinciri sunuyor; bayrak olmadan istek TLS aşamasında
   `UNABLE_TO_VERIFY_LEAF_SIGNATURE` ile düşer ve bu, `fetch_attempts`'e

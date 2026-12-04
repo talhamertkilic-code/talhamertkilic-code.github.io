@@ -7,21 +7,33 @@ import {
   type AnnouncementItem,
   type ArticleExtraction,
 } from '@mr/sources';
-import { createOpenAiClassifier, createAnthropic, summarise, transcribePdf } from '@mr/ai';
+import {
+  createOpenAiClassifier,
+  createAnthropic,
+  estimateClassifyCostUsd,
+  estimateCostUsd,
+  summarise,
+  transcribePdf,
+} from '@mr/ai';
 import type { SummaryStyle } from '@mr/core';
 import {
   bumpUseCount,
   findCachedSummaries,
+  findCollectionByUrl,
   findDocumentByUrl,
   persistSummary,
   upsertDocument,
   upsertTags,
 } from './persist.js';
 import {
+  decideFailedItem,
   fanOutToSubscribers,
+  indexHasUnreadItems,
+  markIndexUnread,
   politeFetch,
   politeFetchIndex,
   PROMPT_VERSION,
+  recentFailureCounts,
   type FetchRequest,
   type PipelineDeps,
   type PoliteFailure,
@@ -167,6 +179,13 @@ export interface AnnouncementResult {
   fetched: number;
   /** Items turned into title notices, with no request made for the document. */
   noticed: number;
+  /**
+   * Items left for the next pass - the cap, a refused lease, a request or a
+   * classifier that failed and will be tried again. Their lists are marked as
+   * having unread items, so the next pass reads them whatever their fingerprint
+   * says.
+   */
+  leftForNextPass: number;
   documentsStored: number;
   outcomes: AnnouncementItemOutcome[];
   totalCostUsd: number;
@@ -225,6 +244,7 @@ export async function runAnnouncementSource(
     outOfHorizon: 0,
     fetched: 0,
     noticed: 0,
+    leftForNextPass: 0,
     documentsStored: 0,
     outcomes: [],
     totalCostUsd: 0,
@@ -234,14 +254,24 @@ export async function runAnnouncementSource(
 
   /* --------------------------- the lists --------------------------- */
 
-  const candidates: AnnouncementItem[] = [];
+  const candidates: { item: AnnouncementItem; indexUrl: string }[] = [];
   let anyIndexRead = false;
+
+  // Lists read in full this pass, keyed as their fingerprints are: by the URL
+  // the request went to. Whether each still has unread items is written back
+  // at the end.
+  const readIndexes = new Set<string>();
+  const unreadKey = sourceId && !deps.dryRun ? sourceId : null;
 
   for (const index of spec.indexes) {
     const listRequest = spec.indexRequest?.(index);
+    const fetchUrl = listRequest?.url ?? index.url;
+    // The last pass left items on this list unread. Read it in full whatever
+    // its fingerprint says: an unchanged list is not a finished one.
+    const force = unreadKey ? await indexHasUnreadItems(deps.db, unreadKey, fetchUrl) : false;
     const indexResult = await politeFetchIndex(
       deps,
-      listRequest?.url ?? index.url,
+      fetchUrl,
       sourceId,
       crawlRunId,
       (body) => {
@@ -256,6 +286,7 @@ export async function runAnnouncementSource(
       spec.channel ?? 'structured',
       spec.browserWait,
       listRequest,
+      force,
     );
 
     if (!indexResult.ok) {
@@ -275,7 +306,14 @@ export async function runAnnouncementSource(
     }
 
     result.listed += indexResult.value.length;
-    candidates.push(...indexResult.value);
+    for (const item of indexResult.value) candidates.push({ item, indexUrl: fetchUrl });
+    readIndexes.add(fetchUrl);
+
+    // Set before any item is read and cleared only when all of them are, so a
+    // pass that dies half way leaves the next one reading this list again.
+    if (unreadKey && indexResult.value.length > 0) {
+      await markIndexUnread(deps.db, unreadKey, fetchUrl, true);
+    }
   }
 
   // Every list refused us. That is a failed pass, and it must be reported as one
@@ -302,15 +340,34 @@ export async function runAnnouncementSource(
   // preserve that order. Items with no date sort last rather than first: an
   // undated item is usually a standing page that drifted into the list, and
   // spending the budget on it ahead of a dated decision would be the wrong call.
-  candidates.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
+  candidates.sort((a, b) => (b.item.publishedAt ?? '').localeCompare(a.item.publishedAt ?? ''));
+
+  // Items that failed before go behind the ones never tried, so a few items a
+  // server keeps refusing cannot spend every pass's cap on retries while newer
+  // items wait. See `recentFailureCounts`.
+  if (unreadKey && candidates.length > maxItems) {
+    const failures = await recentFailureCounts(deps.db, candidates.map((c) => c.item.url));
+    if (failures.size > 0) {
+      const order = new Map(candidates.map((c, i) => [c, i]));
+      candidates.sort(
+        (a, b) =>
+          (failures.get(a.item.url) ?? 0) - (failures.get(b.item.url) ?? 0) || order.get(a)! - order.get(b)!,
+      );
+    }
+  }
 
   const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });
   const anthropic = createAnthropic(deps.anthropicKey);
 
-  let budget = maxItems;
-  for (const item of candidates) {
-    if (budget <= 0) break;
+  // Lists with an item this pass did not finish. See `leftForNextPass`.
+  const unfinished = new Set<string>();
+  const leaveForNextPass = (indexUrl: string) => {
+    unfinished.add(indexUrl);
+    result.leftForNextPass += 1;
+  };
 
+  let budget = maxItems;
+  for (const { item, indexUrl } of candidates) {
     // Too old to be news, and not worth a request.
     //
     // Most of these lists run back months or years, and a source's first days
@@ -335,11 +392,23 @@ export async function runAnnouncementSource(
     // Before any request. This is what keeps an hourly poll of a weekly list
     // from being an hourly download of the same ten documents.
     if (sourceId && !deps.dryRun) {
-      const known = await findDocumentByUrl(deps.db, item.url);
+      // A bulletin that is split is stored as its parts, never under its own
+      // URL - asking for the URL alone would fetch it again on every full read.
+      const known = spec.split
+        ? await findCollectionByUrl(deps.db, item.url)
+        : await findDocumentByUrl(deps.db, item.url);
       if (known) {
         result.alreadyKnown += 1;
         continue;
       }
+    }
+
+    // The cap, checked after the free skips rather than before them, so that
+    // "left for the next pass" counts only items that really are waiting. The
+    // next pass reads their list again because it is marked unread.
+    if (budget <= 0) {
+      leaveForNextPass(indexUrl);
+      continue;
     }
 
     // What the list already gave us, read before deciding whether to ask for more.
@@ -376,6 +445,7 @@ export async function runAnnouncementSource(
       result.totalCostUsd += unitOutcome.costUsd;
       result.documentsStored += unitOutcome.stored;
       result.outcomes.push(unitOutcome.outcome);
+      if (unitOutcome.retry) leaveForNextPass(indexUrl);
       continue;
     }
 
@@ -411,6 +481,9 @@ export async function runAnnouncementSource(
         result.outcomes.push({
           item, noteTr: notes[answered.reason], summaries: 0, draftIds: [], costUsd: 0,
         });
+        const settled = await settleFailedItem(deps, item, sourceId, itemRequest.url, answered.reason);
+        if (settled === 'retry') leaveForNextPass(indexUrl);
+        else result.documentsStored += settled;
         continue;
       }
       const unit = {
@@ -424,6 +497,7 @@ export async function runAnnouncementSource(
       result.totalCostUsd += unitOutcome.costUsd;
       result.documentsStored += unitOutcome.stored;
       result.outcomes.push(unitOutcome.outcome);
+      if (unitOutcome.retry) leaveForNextPass(indexUrl);
       continue;
     }
 
@@ -436,6 +510,9 @@ export async function runAnnouncementSource(
     let inlineAttachment: string | null = null;
     if (inline) {
       if (inline.kind === 'unreadable') {
+        // Recorded, so it is not weighed again on every pass: the list's own
+        // body will not become readable by being asked twice.
+        result.documentsStored += await recordUnreadable(deps, item, sourceId, inline.reasonTr);
         result.outcomes.push({ item, noteTr: inline.reasonTr, summaries: 0, draftIds: [], costUsd: 0 });
         continue;
       }
@@ -449,6 +526,7 @@ export async function runAnnouncementSource(
         result.totalCostUsd += unitOutcome.costUsd;
         result.documentsStored += unitOutcome.stored;
         result.outcomes.push(unitOutcome.outcome);
+        if (unitOutcome.retry) leaveForNextPass(indexUrl);
         continue;
       }
 
@@ -461,6 +539,9 @@ export async function runAnnouncementSource(
     // wrapper-following below would otherwise read a PDF extraction as a page
     // and look for links in it.
     const fetchingPdf = item.isPdf || inlineAttachment !== null;
+    // The URL whose failures the retry rule counts: the ledger records the
+    // request, and the request may have gone to an attachment.
+    let requestedUrl = inlineAttachment ?? item.url;
 
     let fetched = fetchingPdf
       ? await politeFetch(deps, inlineAttachment ?? item.url, sourceId, crawlRunId, readPdf)
@@ -485,7 +566,8 @@ export async function runAnnouncementSource(
       const attachments = (fetched.value as ArticleExtraction).pdfLinks;
       if (attachments.length === 1) {
         deps.log({ event: 'following_attachment', source: spec.key, url: attachments[0] });
-        fetched = await politeFetch(deps, attachments[0]!, sourceId, crawlRunId, readPdf);
+        requestedUrl = attachments[0]!;
+        fetched = await politeFetch(deps, requestedUrl, sourceId, crawlRunId, readPdf);
       } else {
         const noteTr =
           attachments.length === 0
@@ -507,6 +589,9 @@ export async function runAnnouncementSource(
       result.outcomes.push({
         item, noteTr: notes[fetched.reason], summaries: 0, draftIds: [], costUsd: 0,
       });
+      const settled = await settleFailedItem(deps, item, sourceId, requestedUrl, fetched.reason);
+      if (settled === 'retry') leaveForNextPass(indexUrl);
+      else result.documentsStored += settled;
       continue;
     }
 
@@ -551,7 +636,7 @@ export async function runAnnouncementSource(
           };
 
       if (transcription.usage) {
-        result.totalCostUsd += estimateSummary(deps.summaryModel, transcription.usage);
+        result.totalCostUsd += estimateCostUsd(deps.summaryModel, transcription.usage);
       }
 
       if (transcription.ok) {
@@ -601,6 +686,7 @@ export async function runAnnouncementSource(
       deps.log({ event: 'document_split', source: spec.key, url: item.url, parts: parts.length });
     }
 
+    let retry = false;
     for (const unit of units) {
       const unitOutcome = await processUnit(deps, spec, {
         item, unit, sourceId, styles, classifier, anthropic, bodySource,
@@ -608,6 +694,19 @@ export async function runAnnouncementSource(
       result.totalCostUsd += unitOutcome.costUsd;
       result.documentsStored += unitOutcome.stored;
       result.outcomes.push(unitOutcome.outcome);
+      if (unitOutcome.retry) retry = true;
+    }
+    // A single document that failed classification is read again next pass.
+    // A collection is not: one stored part marks the whole bulletin as read, so
+    // a retry would find it known and do nothing but re-read the list.
+    if (retry && parts.length === 0) leaveForNextPass(indexUrl);
+  }
+
+  // Every list read in full this pass is settled only if nothing on it was
+  // left: the rest keep their flag, and the next pass reads them again.
+  if (unreadKey) {
+    for (const url of readIndexes) {
+      await markIndexUnread(deps.db, unreadKey, url, unfinished.has(url));
     }
   }
 
@@ -620,7 +719,8 @@ export async function runAnnouncementSource(
              `${result.listed} kalem, ${result.alreadyKnown} zaten kayıtlı, ` +
              `${result.outOfHorizon} ufuk dışı, ` +
              `${result.fetched} çekildi` +
-             (result.noticed > 0 ? `, ${result.noticed} başlık bildirimi.` : '.')
+             (result.noticed > 0 ? `, ${result.noticed} başlık bildirimi` : '') +
+             (result.leftForNextPass > 0 ? `, ${result.leftForNextPass} sonraki geçişe kaldı.` : '.')
            }
      where id = ${crawlRunId}::uuid
   `);
@@ -652,6 +752,30 @@ export function noticeBody(institutionTr: string, item: AnnouncementItem): strin
     'Duyurunun metni kurumun sitesinde; siteye otomatik erişimimiz kurumun onayını beklediği için ' +
     'metni okumadık ve özetlemedik. Başlığa göre sizi ilgilendirebilir — ayrıntı için kaynağa bakın.'
   );
+}
+
+/* ------------------------------------------------------------------ *
+ * An item whose request failed: again next pass, or never again.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Decide what a failed item is now: waiting for the next pass, or settled.
+ *
+ * Returns `'retry'` when it should be tried again - its list stays marked as
+ * having unread items - or the number of documents stored when it is settled.
+ * The rule itself is shared with the Gazette pass: `decideFailedItem`.
+ */
+async function settleFailedItem(
+  deps: PipelineDeps,
+  item: AnnouncementItem,
+  sourceId: string | null,
+  requestedUrl: string,
+  reason: PoliteFailure,
+): Promise<'retry' | number> {
+  if (!sourceId) return reason === 'robots_excluded' ? 0 : 'retry';
+  const decision = await decideFailedItem(deps, requestedUrl, reason);
+  if (decision.retry) return 'retry';
+  return decision.noteTr ? recordUnreadable(deps, item, sourceId, decision.noteTr) : 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -717,6 +841,11 @@ interface UnitResult {
   costUsd: number;
   /** 1 when a new row landed in `documents`, 0 when it was already known. */
   stored: number;
+  /**
+   * Nothing was stored and the item should be read again next pass - a
+   * classifier that errored says nothing about the document.
+   */
+  retry?: boolean;
 }
 
 /**
@@ -810,14 +939,18 @@ async function processUnit(
     return {
       outcome: {
         ...blank,
-        noteTr: `${unit.title}: sınıflandırma başarısız — insan kontrolü gerekiyor`,
+        noteTr: `${unit.title}: sınıflandırma başarısız — sonraki geçişte yeniden denenecek`,
       },
       costUsd: 0,
       stored: 0,
+      retry: true,
     };
   }
 
-  const classifyCost = estimateClassify(deps.classifyModel, classifyUsage);
+  // The rates the pipeline uses everywhere else. This pass had its own, a
+  // third to a half of the real prices, and the run log and the budget alarm
+  // read them.
+  const classifyCost = classifyUsage ? estimateClassifyCostUsd(deps.classifyModel, classifyUsage) : 0;
 
   if (classification.audience === 'none' || classification.topics.length === 0) {
     // Stored, even though nobody is told about it.
@@ -909,7 +1042,7 @@ async function processUnit(
       styles,
     });
 
-    if (summary.usage) cost += estimateSummary(deps.summaryModel, summary.usage);
+    if (summary.usage) cost += estimateCostUsd(deps.summaryModel, summary.usage);
 
     if (!summary.ok) {
       deps.log({ event: 'summary_rejected', source: spec.key, url: unit.url, reason: summary.reason });
@@ -1006,28 +1139,4 @@ async function processUnit(
     costUsd: cost,
     stored,
   };
-}
-
-/* ------------------------------------------------------------------ *
- * Cost. Kept local and deliberately approximate: it drives the run log
- * and the budget alarm, not an invoice.
- * ------------------------------------------------------------------ */
-
-function estimateClassify(
-  model: string,
-  usage: { inputTokens: number; outputTokens: number } | undefined,
-): number {
-  if (!usage) return 0;
-  const perMillionIn = model.includes('luna') ? 0.05 : 0.15;
-  const perMillionOut = model.includes('luna') ? 0.4 : 0.6;
-  return (usage.inputTokens * perMillionIn + usage.outputTokens * perMillionOut) / 1_000_000;
-}
-
-function estimateSummary(
-  model: string,
-  usage: { inputTokens: number; outputTokens: number },
-): number {
-  const perMillionIn = model.includes('haiku') ? 1 : 3;
-  const perMillionOut = model.includes('haiku') ? 5 : 15;
-  return (usage.inputTokens * perMillionIn + usage.outputTokens * perMillionOut) / 1_000_000;
 }

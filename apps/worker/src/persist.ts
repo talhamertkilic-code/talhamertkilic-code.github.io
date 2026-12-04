@@ -260,3 +260,26 @@ export async function findDocumentByUrl(
   );
   return rows[0] ? { id: rows[0].id } : null;
 }
+
+/**
+ * Has this collection already been read - is any of its parts stored?
+ *
+ * A split bulletin is stored as its parts (`…/bulten.pdf#karar-1`), never under
+ * its own URL, so an exact lookup never finds it and the bulletin was fetched
+ * again on every full read of its list. Its parts are processed together, in
+ * one pass, so one stored part means the bulletin was read.
+ */
+export async function findCollectionByUrl(
+  db: Database,
+  collectionUrl: string,
+): Promise<{ id: string } | null> {
+  // Wildcards in a URL are literal here: an underscore in a path must not match
+  // any character. `!` is the escape character, so it is escaped too.
+  const prefix = `${collectionUrl.replace(/[!%_]/g, (c) => `!${c}`)}#%`;
+  const rows = await db.execute<{ id: string }>(sql`
+    select id from documents
+     where source_url = ${collectionUrl} or source_url like ${prefix} escape '!'
+     limit 1
+  `);
+  return rows[0] ? { id: rows[0].id } : null;
+}

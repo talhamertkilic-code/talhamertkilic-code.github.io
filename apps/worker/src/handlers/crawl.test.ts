@@ -96,6 +96,10 @@ const emptyRun = {
   documentsStored: 0,
   documentsAlreadyKnown: 0,
   totalCostUsd: 0,
+  miscNoticesUrl: null,
+  indexesRead: ['https://www.resmigazete.gov.tr/fihrist?tarih=2026-09-08'],
+  itemsAlreadyRead: 0,
+  leftForNextPass: 0,
 };
 
 beforeEach(() => vi.clearAllMocks());
@@ -207,10 +211,12 @@ describe('dispatching', () => {
     );
 
     expect(result).toEqual({ ok: true });
+    // Eight inside the window: a supplementary issue can bring thirty items,
+    // and what a pass does not reach it leaves marked for the next one.
     expect(pipeline.runResmiGazete).toHaveBeenCalledWith(
       expect.anything(),
       '2026-09-08',
-      { maxItems: 5 },
+      { maxItems: 8 },
     );
   });
 

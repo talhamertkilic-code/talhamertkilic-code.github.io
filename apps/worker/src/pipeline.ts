@@ -12,6 +12,7 @@ import {
   bumpUseCount,
   findCachedSummaries,
   findDocumentByText,
+  findDocumentByUrl,
   persistSummary,
   upsertDocument,
   upsertTags,
@@ -31,12 +32,14 @@ import {
 import {
   extractItem,
   extractPdf,
+  fihristUrl,
   looksExtracted,
   looksLikeFihrist,
   looksLikeGuncellenenler,
   parseFihrist,
   parseGuncellenenler,
   relevantItems,
+  type Fihrist,
   type FihristItem,
 } from '@mr/sources';
 import {
@@ -377,6 +380,18 @@ async function runFetch<T>(
    * not change what a request costs the institution.
    */
   request?: FetchRequest | undefined,
+  /**
+   * Read the page in full even if it has not changed.
+   *
+   * For an index the last pass left items on (`index_fingerprints.unread_items`).
+   * An unchanged hash says the institution published nothing new; it does not
+   * say we have read what it published before, and treating the two as the same
+   * is how the items after a pass's cap used to wait for ever. The validators
+   * are not sent - a 304 carries no body to read the items from - but the check
+   * is still recorded as the same or changed, so the silence detector sees the
+   * page as it really is.
+   */
+  force = false,
 ): Promise<PoliteIndexResult<T>> {
   const domain = domainOf(url);
 
@@ -489,8 +504,8 @@ async function runFetch<T>(
         ...(request?.body !== undefined ? { body: request.body } : {}),
         ...(request?.contentType ? { contentType: request.contentType } : {}),
         ...(request?.headers ? { headers: request.headers } : {}),
-        ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
-        ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
+        ...(previous?.etag && !force ? { ifNoneMatch: previous.etag } : {}),
+        ...(previous?.last_modified && !force ? { ifModifiedSince: previous.last_modified } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       });
     }
@@ -560,19 +575,16 @@ async function runFetch<T>(
     return { ok: true, unchanged: true };
   }
 
-  // Servers that offer no validators at all - the Gazette returns `no-store` -
-  // still cost only the download. Comparing the hash skips the parse, both model
-  // calls and every write behind them, which is where the real expense lives.
+  // What was served, byte for byte. Recorded in the ledger as it came.
   const bodyHash = outcome.body
     ? contentHash(new TextDecoder('latin1').decode(outcome.body))
     : null;
-  const sameAsLast = conditional && bodyHash !== null && bodyHash === previous?.content_hash;
 
   // Parse before releasing the lease, so the breaker judges the content rather
   // than the status line. A parser that throws is an unusable response too, not
   // a crash: whatever came back was not the page we asked for.
   let parsed: T | null = null;
-  if (outcome.ok && outcome.body && !sameAsLast) {
+  if (outcome.ok && outcome.body) {
     try {
       parsed = await parse(outcome.body);
     } catch (error) {
@@ -581,10 +593,27 @@ async function runFetch<T>(
     }
   }
 
-  const emptyParse = outcome.ok && outcome.body != null && parsed === null && !sameAsLast;
+  // Servers that offer no validators at all - the Gazette returns `no-store` -
+  // are compared by hash, and the hash is of what the page says, not of how it
+  // was served. Measured 2026-09-13: the Gazette's index carries an anti-forgery
+  // token (`__RequestVerificationToken`) that changes on every request, so its
+  // bytes never hashed the same twice. Every poll was "changed": the silence
+  // detector saw a page that moved every half hour, and the old pass re-fetched
+  // the day's first five items each time - which is where its budget of ten
+  // went by seven in the morning. The parsed list carries no token. Parsing
+  // costs milliseconds; what the comparison saves is the model calls and every
+  // write behind them.
+  const pageHash =
+    conditional && parsed !== null ? contentHash(JSON.stringify(parsed)) : bodyHash;
+  const sameAsLast = conditional && pageHash !== null && pageHash === previous?.content_hash;
+  // What the caller is told. A forced read reports the page as read even when
+  // its hash is the same, because the caller asked for its items, not its news.
+  const skipParse = sameAsLast && !force;
+
+  const emptyParse = outcome.ok && outcome.body != null && parsed === null;
   // An unchanged page is a successful request. Counting it as a failure would
   // open the circuit breaker on the quietest, healthiest sources we have.
-  const succeeded = outcome.ok && (parsed !== null || sameAsLast);
+  const succeeded = outcome.ok && parsed !== null;
 
   await deps.db.execute(sql`
     insert into fetch_attempts
@@ -658,12 +687,12 @@ async function runFetch<T>(
     await deps.db.execute(sql`
       select app.record_index_check(
         ${sourceId}::uuid, ${url}, ${sameAsLast ? 'same_hash' : 'changed'},
-        ${outcome.etag ?? null}, ${outcome.lastModified ?? null}, ${bodyHash}
+        ${outcome.etag ?? null}, ${outcome.lastModified ?? null}, ${pageHash}
       )
     `);
   }
 
-  if (sameAsLast) {
+  if (skipParse) {
     deps.log({ event: 'index_same_hash', url, bytes: outcome.body?.byteLength });
     return { ok: true, unchanged: true };
   }
@@ -700,6 +729,147 @@ export async function politeFetch<T>(
   return { ok: true, value: result.value };
 }
 
+/* ------------------------------------------------------------------ *
+ * An index is not settled until every item on it is.
+ * ------------------------------------------------------------------ */
+
+/**
+ * Whether the last pass over this index left items on it unread.
+ *
+ * The fingerprint is recorded when a list is read, before its items are, and a
+ * pass is capped. Without this flag the items after the cap waited for the list
+ * to change again - on a quiet list, for ever. See the migration
+ * `20260913110000_index_unread_items.sql`.
+ */
+export async function indexHasUnreadItems(
+  db: PipelineDeps['db'],
+  sourceId: string,
+  url: string,
+): Promise<boolean> {
+  const rows = await db.execute<{ unread: boolean }>(sql`
+    select unread_items as unread from index_fingerprints
+     where source_id = ${sourceId}::uuid and url = ${url}
+  `);
+  return rows[0]?.unread === true;
+}
+
+/**
+ * Record whether this index still has items to read.
+ *
+ * Set as soon as a list with new items is read, cleared only when the pass has
+ * dealt with every one of them - so a pass that crashes half way leaves it set,
+ * and the next one reads the list again rather than trusting its fingerprint.
+ */
+export async function markIndexUnread(
+  db: PipelineDeps['db'],
+  sourceId: string,
+  url: string,
+  unread: boolean,
+): Promise<void> {
+  await db.execute(sql`
+    update index_fingerprints set unread_items = ${unread}, updated_at = now()
+     where source_id = ${sourceId}::uuid and url = ${url}
+  `);
+}
+
+/** Failures that say the item is not there, rather than that the route is unwell. */
+const PERMANENT_FAILURES = ['not_found', 'forbidden', 'empty_parse'] as const;
+
+/**
+ * Should an item whose request failed be tried again on the next pass?
+ *
+ * Yes, mostly: a timeout, a 503 or a refused lease says nothing about the item.
+ * But an item that will never open would cost the institution a request on
+ * every pass for ever, so the ledger decides - three answers that say "not
+ * there", or twelve failures of any kind, within a fortnight, and the item is
+ * recorded as unreadable, linked for the lawyer, and left alone.
+ *
+ * Counted from `fetch_attempts`, which records every request already. A refused
+ * lease is not a request and is not in it, so it never counts against an item.
+ */
+export async function shouldRetryItem(
+  db: PipelineDeps['db'],
+  url: string,
+): Promise<{ retry: boolean; failures: number; lastKind: string | null }> {
+  const rows = await db.execute<{ failures: number; permanent: number; last_kind: string | null }>(sql`
+    select count(*)::int as failures,
+           count(*) filter (
+             where failure_kind::text in (${sql.join(PERMANENT_FAILURES.map((k) => sql`${k}`), sql`, `)})
+           )::int as permanent,
+           (array_agg(failure_kind::text order by attempted_at desc))[1] as last_kind
+      from fetch_attempts
+     where url = ${url}
+       and failure_kind is not null
+       and failure_kind <> 'robots_excluded'
+       and attempted_at > now() - interval '14 days'
+  `);
+  const row = rows[0];
+  const failures = Number(row?.failures ?? 0);
+  const permanent = Number(row?.permanent ?? 0);
+  return { retry: permanent < 3 && failures < 12, failures, lastKind: row?.last_kind ?? null };
+}
+
+/**
+ * Failed requests per URL over the last fortnight, for ordering a pass.
+ *
+ * Items that failed before go to the back of the queue. Without this, a few
+ * items a server keeps refusing sat at the front of every pass, spent its whole
+ * cap on retries, and the items behind them waited until the retry rule gave
+ * up on the front ones - hours, for items that would have opened at once.
+ */
+export async function recentFailureCounts(
+  db: PipelineDeps['db'],
+  urls: readonly string[],
+): Promise<Map<string, number>> {
+  if (urls.length === 0) return new Map();
+  const rows = await db.execute<{ url: string; failures: number }>(sql`
+    select url, count(*)::int as failures
+      from fetch_attempts
+     where url = any(${sql.param([...urls])}::text[])
+       and failure_kind is not null
+       and failure_kind <> 'robots_excluded'
+       and attempted_at > now() - interval '14 days'
+     group by url
+  `);
+  return new Map(rows.map((r) => [r.url, Number(r.failures)]));
+}
+
+const FAILURE_TR: Record<string, string> = {
+  timeout: 'zaman aşımı',
+  connection: 'bağlantı kurulamadı',
+  rate_limited: 'istek sınırı (429)',
+  forbidden: 'erişim reddedildi (403)',
+  not_found: 'bulunamadı (404)',
+  server_error: 'sunucu hatası (5xx)',
+  empty_parse: 'sayfa geldi, metin çıkmadı',
+};
+
+/**
+ * What a failed item is now: waiting for the next pass, or given up.
+ *
+ * A refused lease made no request and costs nothing to repeat. A robots
+ * exclusion is the institution's answer, already raised as an alert: nothing
+ * is retried and nothing is stored. A request that failed is retried until the
+ * ledger says the item will not open (`shouldRetryItem`); then the caller
+ * records it as unreadable - linked and named for the lawyer, never requested
+ * again - with the note returned here.
+ */
+export async function decideFailedItem(
+  deps: PipelineDeps,
+  requestedUrl: string,
+  reason: PoliteFailure,
+): Promise<{ retry: true } | { retry: false; noteTr: string | null }> {
+  if (reason === 'robots_excluded') return { retry: false, noteTr: null };
+  if (reason === 'politeness' || deps.dryRun) return { retry: true };
+
+  const verdict = await shouldRetryItem(deps.db, requestedUrl);
+  if (verdict.retry) return { retry: true };
+
+  const lastTr = verdict.lastKind ? (FAILURE_TR[verdict.lastKind] ?? verdict.lastKind) : 'bilinmiyor';
+  deps.log({ event: 'item_given_up', url: requestedUrl, failures: verdict.failures, last: verdict.lastKind });
+  return { retry: false, noteTr: `${verdict.failures} denemede açılamadı (son hata: ${lastTr})` };
+}
+
 /**
  * Check an index page, sending back the validators it gave us last time.
  *
@@ -716,9 +886,11 @@ export async function politeFetchIndex<T>(
   strategy: 'structured' | 'browser' = 'structured',
   browserWait?: { selector?: string; settleMs?: number } | undefined,
   request?: FetchRequest | undefined,
+  /** Read in full even if unchanged: the last pass left items unread. See `runFetch`. */
+  force = false,
 ): Promise<PoliteIndexResult<T>> {
   return runFetch(
-    deps, url, sourceId, crawlRunId, parse, plan, true, strategy, browserWait, request,
+    deps, url, sourceId, crawlRunId, parse, plan, true, strategy, browserWait, request, force,
   );
 }
 
@@ -757,6 +929,15 @@ export interface PipelineResult {
    * at all.
    */
   miscNoticesUrl: string | null;
+  /**
+   * Every index this pass read in full: today's issue when it changed, its
+   * supplementary issues, yesterday's last look, the backlog.
+   */
+  indexesRead: string[];
+  /** Relevant items skipped because they were already stored - no request made. */
+  itemsAlreadyRead: number;
+  /** Items left for the next pass, whose indexes stay marked unread. */
+  leftForNextPass: number;
 }
 
 export async function runResmiGazete(
@@ -765,6 +946,7 @@ export async function runResmiGazete(
   options: { maxItems?: number; styles?: SummaryStyle[] } = {},
 ): Promise<PipelineResult> {
   const styles = options.styles ?? (['flash', 'executive', 'action_list'] as SummaryStyle[]);
+  const maxItems = options.maxItems ?? 3;
 
   const source = await deps.db.execute<{ id: string }>(
     sql`select id from sources where key = 'resmi-gazete'`,
@@ -776,18 +958,43 @@ export async function runResmiGazete(
   `);
   const crawlRunId = run[0]?.id ?? null;
 
+  // Unread flags are written only by a pass that stores what it reads: a dry
+  // run that marked an index finished would hide real items from the next pass.
+  const unreadKey = sourceId && !deps.dryRun ? sourceId : null;
+
   // The index is UTF-8 even though the item pages are Windows-1254. Parsing runs
   // inside the polite fetch so that a challenge page - 200 OK, no gazette in it -
   // is recorded as a failure and counts towards the circuit breaker.
-  const indexResult = await politeFetchIndex(
-    deps,
-    `${RG_BASE}/fihrist?tarih=${date}`,
-    sourceId,
-    crawlRunId,
-    (body) => {
-      const parsed = parseFihrist(new TextDecoder('utf-8').decode(body), date);
-      return looksLikeFihrist(parsed) ? parsed : null;
-    },
+  const readIndex = (url: string, issueDate: string, force: boolean) =>
+    politeFetchIndex(
+      deps,
+      url,
+      sourceId,
+      crawlRunId,
+      (body) => {
+        const parsed = parseFihrist(new TextDecoder('utf-8').decode(body), issueDate);
+        return looksLikeFihrist(parsed) ? parsed : null;
+      },
+      'a',
+      'structured',
+      undefined,
+      undefined,
+      force,
+    );
+
+  /* ---------------------------- the indexes ---------------------------- */
+
+  // Indexes read in full this pass, in the order their items are taken: today's
+  // issue, the supplements it announces, yesterday's last look, the backlog.
+  const read: { url: string; fihrist: Fihrist }[] = [];
+  const take = (url: string, fihrist: Fihrist) => read.push({ url, fihrist });
+  const taken = (url: string) => read.some((r) => r.url === url);
+
+  // 1. Today's issue. Its failure is the pass's failure: this is the one page
+  // the source cannot do without, and the breaker has to hear about it.
+  const mainUrl = fihristUrl(date);
+  const indexResult = await readIndex(
+    mainUrl, date, sourceId ? (await indexState(deps.db, sourceId, mainUrl)) === 'unread' : false,
   );
 
   if (!indexResult.ok) {
@@ -804,19 +1011,107 @@ export async function runResmiGazete(
     throw new Error(`fihrist could not be fetched: ${indexResult.reason}`);
   }
 
-  // The index for this date has not moved since we last looked. Nothing was
-  // published in between, so there is nothing to parse, classify or summarise -
-  // and the pass ends having spent one conditional request.
+  // Unchanged means nothing was published since we last looked. It no longer
+  // ends the pass: yesterday's supplements and the backlog are still to check.
+  const today = indexResult.unchanged ? null : indexResult.value;
+
+  if (today) {
+    take(mainUrl, today);
+
+    /**
+     * An index that read its own heading and listed nothing.
+     *
+     * `looksLikeFihrist` accepts this on purpose: the heading proves we reached
+     * the right page, and calling it a parse failure would trip the circuit
+     * breaker and stop the source for a day over a quiet afternoon. But it is
+     * also exactly what a redesign looks like from here - the recorded
+     * regression fixture `fihrist-yeniden-tasarim.html` is the real index with
+     * the item class renamed, and it lands in this branch - and the Gazette does
+     * not publish nothing on a weekday.
+     *
+     * So the crawl succeeds and somebody is told. Without this the only detector
+     * is the silence check, which waits three times the source's typical gap:
+     * for a daily gazette, three days of publishing nothing to anyone.
+     */
+    if (today.items.length === 0 && today.supplements.length === 0) {
+      await deps.db.execute(sql`
+        select app.raise_alert(
+          ${'resmi-gazete:empty-index'},
+          ${'p2'}::alert_severity,
+          ${`Resmî Gazete fihristi okundu (sayı ${today.issueNumber ?? '?'}) ama içinde hiç kalem yok. ` +
+            'Sayfanın yapısı değişmiş olabilir — ayrıştırıcı sessizce boş dönüyor. ' +
+            'Tatil günü ise normaldir; iş gününde değildir.'},
+          ${sourceId}::uuid,
+          NULL
+        )
+      `);
+      deps.log({ event: 'fihrist_empty', date, issueNumber: today.issueNumber });
+    }
+  }
+
+  // 2. Yesterday's issue, one last time after midnight.
   //
-  // This is what lets the off-window probe run hourly instead of four-hourly. A
-  // supplementary issue that appears at five in the afternoon used to be able to
-  // hide until the evening; now the longest it can hide is until the next hour.
-  if (indexResult.unchanged) {
+  // A supplementary issue appears as a new link on its own day's index, and the
+  // Gazette publishes them late: the evening window closes at nine, and
+  // measured, supplements land after it. Tomorrow's pass reads tomorrow's index,
+  // so without this look a supplement published at half past ten was never
+  // seen by anything. One request a day - the first pass after midnight, and
+  // only for a day we had already been reading.
+  const yesterday = shiftIsoDate(date, -1);
+  const yesterdayUrl = fihristUrl(yesterday);
+  if (sourceId && (await needsLastLook(deps.db, sourceId, yesterdayUrl, date))) {
+    const state = await indexState(deps.db, sourceId, yesterdayUrl);
+    const last = await readIndex(yesterdayUrl, yesterday, state === 'unread');
+    if (last.ok && !last.unchanged) take(yesterdayUrl, last.value);
+    // Not the pass's failure: today's issue was read. The next pass looks again,
+    // because the check that asks for this look has not been satisfied.
+    if (!last.ok) deps.log({ event: 'fihrist_last_look_failed', url: yesterdayUrl, reason: last.reason });
+  }
+
+  // 3. Supplementary issues announced on what was just read.
+  //
+  // Each has its own index and, once published, never changes, so it is read
+  // the first time it is announced and again only while items on it are
+  // unread. Measured on 31 December 2025: six in one day, dozens of items each.
+  for (const { fihrist } of [...read]) {
+    for (const supplement of fihrist.supplements) {
+      if (taken(supplement.url)) continue;
+      const state = sourceId ? await indexState(deps.db, sourceId, supplement.url) : 'new';
+      if (state === 'settled') continue;
+      const result = await readIndex(supplement.url, fihrist.date, state === 'unread');
+      if (result.ok && !result.unchanged) take(supplement.url, result.value);
+      if (!result.ok) {
+        deps.log({ event: 'supplement_failed', url: supplement.url, reason: result.reason });
+      }
+    }
+  }
+
+  // 4. The backlog: earlier issues and supplements with items still unread.
+  //
+  // A busy day - thirty items in the issue, twenty-eight in one supplement - is
+  // more than a day's passes can read at five items each. The rest are not
+  // abandoned when the date changes; they are read in the passes that follow,
+  // for a week, oldest last so that today's news is never queued behind them.
+  if (sourceId) {
+    for (const url of await gazetteBacklog(deps.db, sourceId, date)) {
+      if (taken(url)) continue;
+      const issueDate = /tarih=(\d{4}-\d{2}-\d{2})/.exec(url)?.[1];
+      if (!issueDate) continue;
+      const result = await readIndex(url, issueDate, true);
+      if (result.ok && !result.unchanged) take(url, result.value);
+      if (!result.ok) deps.log({ event: 'backlog_index_failed', url, reason: result.reason });
+    }
+  }
+
+  if (read.length === 0) {
+    // Nothing moved and nothing is waiting: the pass cost one conditional
+    // request. This is what lets the off-window probe run hourly instead of
+    // four-hourly.
     await deps.db.execute(sql`
       update crawl_runs
          set finished_at = now(), outcome = 'success', plan_used = 'a',
              documents_found = 0, documents_new = 0,
-             notes_tr = ${'Fihrist değişmemiş (koşullu istek) — ayrıştırma ve model çağrısı yapılmadı.'}
+             notes_tr = ${'Fihrist değişmemiş, bekleyen kalem yok — ayrıştırma ve model çağrısı yapılmadı.'}
        where id = ${crawlRunId}::uuid
     `);
     return {
@@ -830,42 +1125,57 @@ export async function runResmiGazete(
       totalCostUsd: 0,
       // Unchanged since we last read it, so its notices were read then.
       miscNoticesUrl: null,
+      indexesRead: [],
+      itemsAlreadyRead: 0,
+      leftForNextPass: 0,
     };
   }
 
-  const fihrist = indexResult.value;
+  /* ----------------------------- the items ----------------------------- */
 
-  /**
-   * An index that read its own heading and listed nothing.
-   *
-   * `looksLikeFihrist` accepts this on purpose: the heading proves we reached
-   * the right page, and calling it a parse failure would trip the circuit
-   * breaker and stop the source for a day over a quiet afternoon. But it is also
-   * exactly what a redesign looks like from here - the recorded regression
-   * fixture `fihrist-yeniden-tasarim.html` is the real index with the item class
-   * renamed, and it lands in this branch - and the Gazette does not publish
-   * nothing on a weekday.
-   *
-   * So the crawl succeeds and somebody is told. Without this the only detector
-   * is the silence check, which waits three times the source's typical gap: for
-   * a daily gazette, three days of publishing nothing to anyone.
-   */
-  if (fihrist.items.length === 0) {
-    await deps.db.execute(sql`
-      select app.raise_alert(
-        ${'resmi-gazete:empty-index'},
-        ${'p2'}::alert_severity,
-        ${`Resmî Gazete fihristi okundu (sayı ${fihrist.issueNumber ?? '?'}) ama içinde hiç kalem yok. ` +
-          'Sayfanın yapısı değişmiş olabilir — ayrıştırıcı sessizce boş dönüyor. ' +
-          'Tatil günü ise normaldir; iş gününde değildir.'},
-        ${sourceId}::uuid,
-        NULL
-      )
-    `);
-    deps.log({ event: 'fihrist_empty', date, issueNumber: fihrist.issueNumber });
+  // Every relevant item on every index read, minus the ones already stored -
+  // asked of the database, before any request. Items used to be sliced first
+  // and checked after fetching, so a pass always took the first five items of
+  // the day, fetched them again, found them known, and never reached the sixth.
+  const candidates: { item: FihristItem; indexUrl: string; issueDate: string }[] = [];
+  let itemsAlreadyRead = 0;
+  let itemsListed = 0;
+
+  for (const { url, fihrist } of read) {
+    const relevant = relevantItems(fihrist);
+    itemsListed += fihrist.items.length;
+
+    // Set before any item is read and cleared only when all of them are, so a
+    // pass that dies half way leaves the next one reading this index again.
+    if (unreadKey && relevant.length > 0) await markIndexUnread(deps.db, unreadKey, url, true);
+
+    for (const item of relevant) {
+      if (unreadKey && (await findDocumentByUrl(deps.db, item.url))) {
+        itemsAlreadyRead += 1;
+        continue;
+      }
+      candidates.push({ item, indexUrl: url, issueDate: fihrist.date });
+    }
   }
 
-  const candidates = relevantItems(fihrist).slice(0, options.maxItems ?? 3);
+  // Never-tried items first, then the ones that failed before, each group in
+  // reading order. See `recentFailureCounts`.
+  if (unreadKey && candidates.length > maxItems) {
+    const failures = await recentFailureCounts(deps.db, candidates.map((c) => c.item.url));
+    const order = new Map(candidates.map((c, i) => [c, i]));
+    candidates.sort(
+      (a, b) =>
+        (failures.get(a.item.url) ?? 0) - (failures.get(b.item.url) ?? 0) || order.get(a)! - order.get(b)!,
+    );
+  }
+
+  // Indexes with an item this pass did not finish.
+  const unfinished = new Set<string>();
+  let leftForNextPass = 0;
+  const leave = (indexUrl: string) => {
+    unfinished.add(indexUrl);
+    leftForNextPass += 1;
+  };
 
   const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });
   const anthropic = createAnthropic(deps.anthropicKey);
@@ -884,7 +1194,16 @@ export async function runResmiGazete(
   let documentsStored = 0;
   let documentsAlreadyKnown = 0;
 
-  for (const item of candidates) {
+  let budget = maxItems;
+  for (const { item, indexUrl, issueDate } of candidates) {
+    // The cap. What is left waits for the next pass, which reads this index
+    // again because it is still marked unread.
+    if (budget <= 0) {
+      leave(indexUrl);
+      continue;
+    }
+    budget -= 1;
+
     // Extraction is the fetch's success test, not a step after it. HTTP said 200
     // but nothing came out is the quiet failure, and it must reach the breaker.
     //
@@ -915,6 +1234,12 @@ export async function runResmiGazete(
         empty_parse: 'Boş ayrıştırma (empty_parse) — sayfa geldi, içerik çıkmadı',
         robots_excluded: 'robots.txt bu yolu kapatmış — istek yapılmadı',
       };
+      // Again next pass, or never again: the ledger decides (`decideFailedItem`).
+      const decision = await decideFailedItem(deps, item.url, itemResult.reason);
+      if (decision.retry) leave(indexUrl);
+      else if (decision.noteTr && unreadKey) {
+        documentsStored += await recordUnreadableItem(deps, unreadKey, item, issueDate, decision.noteTr);
+      }
       processed.push({
         item, classification: null, dropped: false,
         // Two of these want a human. An empty parse is the failure that looks
@@ -926,7 +1251,9 @@ export async function runResmiGazete(
         needsTriage:
           itemResult.reason === 'empty_parse' || itemResult.reason === 'robots_excluded',
         summaries: [], citations: [], costUsd: 0, draftIds: [],
-        note: notes[itemResult.reason],
+        note: decision.retry
+          ? `${notes[itemResult.reason]} — sonraki geçişte yeniden denenecek`
+          : decision.noteTr ?? notes[itemResult.reason],
       });
       continue;
     }
@@ -986,6 +1313,11 @@ export async function runResmiGazete(
         deps.log({
           event: 'pdf_transcription_failed', url: item.url, reason: transcription.reasonTr,
         });
+        const note =
+          transcription.reasonTr ?? raw.noteTr ?? 'PDF gövdesi taranmış görüntü; özet üretilmedi.';
+        // Recorded, linked and named, so the lawyer knows it exists - and so the
+        // next pass does not download the same picture to fail on it again.
+        if (unreadKey) documentsStored += await recordUnreadableItem(deps, unreadKey, item, issueDate, note);
         processed.push({
           item, classification: null, dropped: false,
           // Not triage: nothing is broken, and flagging it would train an
@@ -993,7 +1325,7 @@ export async function runResmiGazete(
           // publishes, and the lawyer still gets the item and its link.
           needsTriage: false,
           summaries: [], citations: [], costUsd: 0, draftIds: [],
-          note: transcription.reasonTr ?? raw.noteTr ?? 'PDF gövdesi taranmış görüntü; özet üretilmedi.',
+          note,
         });
         continue;
       }
@@ -1056,17 +1388,61 @@ export async function runResmiGazete(
       classifyUsage = out.usage;
     } catch (error) {
       deps.log({ event: 'classify_failed', url: item.url, error: String(error) });
+      // A classifier that errored says nothing about the document: read it again
+      // next pass rather than letting it drop out of the day.
+      leave(indexUrl);
       processed.push({
         item, classification: null, dropped: false, needsTriage: true,
         summaries: [], citations: [], costUsd: 0, draftIds: [],
-        note: 'Sınıflandırma başarısız — insan kontrolü gerekiyor',
+        note: 'Sınıflandırma başarısız — sonraki geçişte yeniden denenecek',
       });
       continue;
     }
     const classifyCost = estimateClassifyCostUsd(deps.classifyModel, classifyUsage);
     totalCost += classifyCost;
 
+    const storeDocument = async () => {
+      if (deps.dryRun || !sourceId) return null;
+      const doc = await upsertDocument(deps.db, {
+        sourceId,
+        sourceUrl: item.url,
+        fetchedFromUrl: item.url,
+        title: extracted.title ?? item.title,
+        officialRef: extracted.issueNumber ? String(extracted.issueNumber) : null,
+        publishedAt: new Date(`${issueDate}T00:00:00+03:00`),
+        retrievedVia: 'structured/a',
+        bodyText: extracted.bodyText,
+        // Carried into the row so the panel can say, next to every quote,
+        // whether it is the institution's sentence or our reading of a picture
+        // of it.
+        bodySource,
+      });
+      if (doc.alreadyKnown) documentsAlreadyKnown += 1;
+      else documentsStored += 1;
+
+      await upsertTags(deps.db, {
+        documentId: doc.id,
+        audience: classification.audience,
+        topics: classification.topics,
+        urgency: classification.urgency,
+        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
+        confidence: classification.confidence,
+        classifierVersion: deps.classifyModel,
+      });
+      return doc;
+    };
+
     if (shouldDrop(classification)) {
+      // Stored, even though nobody is told about it.
+      //
+      // Not storing it was a loop waiting to happen. An item is recognised as
+      // read by finding its URL in `documents`; an item classified as irrelevant
+      // and then discarded was never found, so every full read of its index
+      // fetched it again, classified it again and discarded it again - and
+      // spent the pass's cap doing so, ahead of the items after it. The
+      // retention policy already expects this: irrelevant documents lose their
+      // body at once and keep their hash.
+      await storeDocument();
       processed.push({
         item, classification, dropped: true, needsTriage: false,
         summaries: [], citations: [], costUsd: classifyCost, draftIds: [],
@@ -1120,38 +1496,14 @@ export async function runResmiGazete(
 
     totalCost += itemCost - classifyCost;
 
-    // Persist only what survived verification. A summary that failed its
-    // citation check must not reach the database, because anything in `drafts`
-    // is something a lawyer may approve without looking further.
+    // The document is stored whether or not a summary survived - otherwise an
+    // item whose summaries failed verification would be fetched and paid for
+    // again on every full read. Only what survived verification becomes a
+    // summary, because anything in `drafts` is something a lawyer may approve
+    // without looking further.
     let draftIds: string[] = [];
-    if (!deps.dryRun && sourceId && summaries.length > 0) {
-      const doc = await upsertDocument(deps.db, {
-        sourceId,
-        sourceUrl: item.url,
-        fetchedFromUrl: item.url,
-        title: extracted.title ?? item.title,
-        officialRef: extracted.issueNumber ? String(extracted.issueNumber) : null,
-        publishedAt: fihrist.date ? new Date(`${fihrist.date}T00:00:00+03:00`) : null,
-        retrievedVia: 'structured/a',
-        bodyText: extracted.bodyText,
-        // Carried into the row so the panel can say, next to every quote,
-        // whether it is the institution's sentence or our reading of a picture
-        // of it.
-        bodySource,
-      });
-      if (doc.alreadyKnown) documentsAlreadyKnown += 1;
-      else documentsStored += 1;
-
-      await upsertTags(deps.db, {
-        documentId: doc.id,
-        audience: classification.audience,
-        topics: classification.topics,
-        urgency: classification.urgency,
-        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
-        confidence: classification.confidence,
-        classifierVersion: deps.classifyModel,
-      });
-
+    const doc = await storeDocument();
+    if (doc && sourceId && summaries.length > 0) {
       // Every variant is stored, because the cache is global: the hundredth firm
       // following this regulation reads a summary already paid for. Which
       // variant each firm's draft points at is decided below, per firm.
@@ -1179,29 +1531,145 @@ export async function runResmiGazete(
       item, classification, dropped: false,
       needsTriage: needsHumanTriage(classification),
       summaries, citations, costUsd: itemCost, draftIds,
+      ...(summaries.length === 0 ? { note: 'Özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi' } : {}),
     });
+  }
+
+  // Every index read in full is settled only if nothing on it was left.
+  if (unreadKey) {
+    for (const { url } of read) await markIndexUnread(deps.db, unreadKey, url, unfinished.has(url));
   }
 
   await deps.db.execute(sql`
     update crawl_runs
       set finished_at = now(), outcome = 'success', plan_used = 'a',
-          documents_found = ${fihrist.items.length}, documents_new = ${documentsStored}
+          documents_found = ${itemsListed}, documents_new = ${documentsStored},
+          notes_tr = ${
+            `${read.length} fihrist okundu, ${candidates.length} yeni kalem, ` +
+            `${itemsAlreadyRead} zaten kayıtlı` +
+            (leftForNextPass > 0 ? `, ${leftForNextPass} sonraki geçişe kaldı.` : '.')
+          }
     where id = ${crawlRunId}::uuid
   `);
 
   return {
     date,
-    issueNumber: fihrist.issueNumber,
-    itemsInIndex: fihrist.items.length,
-    itemsAfterStructuralFilter: relevantItems(fihrist).length,
+    issueNumber: today?.issueNumber ?? null,
+    itemsInIndex: today?.items.length ?? 0,
+    itemsAfterStructuralFilter: read.reduce((n, r) => n + relevantItems(r.fihrist).length, 0),
     processed,
     documentsStored,
     documentsAlreadyKnown,
     totalCostUsd: totalCost,
     miscNoticesUrl:
-      fihrist.items.find((item) => item.section === 'ilan' && /Çeşitli\s+İl[aâ]nlar/i.test(item.title))
+      today?.items.find((item) => item.section === 'ilan' && /Çeşitli\s+İl[aâ]nlar/i.test(item.title))
         ?.url ?? null,
+    indexesRead: read.map((r) => r.url),
+    itemsAlreadyRead,
+    leftForNextPass,
   };
+}
+
+/* ------------------------------------------------------------------ *
+ * The Gazette's indexes: which to read, and in what state.
+ * ------------------------------------------------------------------ */
+
+/** A calendar date moved by whole days. `YYYY-MM-DD` in, `YYYY-MM-DD` out. */
+export function shiftIsoDate(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Where an index stands: never read, read and finished, or read with items left.
+ */
+export async function indexState(
+  db: PipelineDeps['db'],
+  sourceId: string,
+  url: string,
+): Promise<'new' | 'settled' | 'unread'> {
+  const rows = await db.execute<{ unread: boolean }>(sql`
+    select unread_items as unread from index_fingerprints
+     where source_id = ${sourceId}::uuid and url = ${url}
+  `);
+  if (!rows[0]) return 'new';
+  return rows[0].unread ? 'unread' : 'settled';
+}
+
+/**
+ * Does yesterday's index need its one look after midnight?
+ *
+ * Only for a day we were already reading - a fresh install does not reach
+ * back - and only if the last look was before today began in Istanbul.
+ */
+export async function needsLastLook(
+  db: PipelineDeps['db'],
+  sourceId: string,
+  url: string,
+  today: string,
+): Promise<boolean> {
+  const rows = await db.execute<{ stale: boolean }>(sql`
+    select last_checked_at < (${today}::date)::timestamp at time zone 'Europe/Istanbul' as stale
+      from index_fingerprints
+     where source_id = ${sourceId}::uuid and url = ${url}
+  `);
+  return rows[0]?.stale === true;
+}
+
+/** How far back the Gazette's unread issues are still read. */
+const GAZETTE_BACKLOG_DAYS = 7;
+
+/**
+ * Earlier issues and supplements that still have unread items, newest first.
+ *
+ * A week, then they are left: past that, a regulation is not news, and an index
+ * that cannot be finished in a week has a problem an operator should see - the
+ * miss detector reads the same table.
+ */
+export async function gazetteBacklog(
+  db: PipelineDeps['db'],
+  sourceId: string,
+  today: string,
+): Promise<string[]> {
+  const oldest = shiftIsoDate(today, -GAZETTE_BACKLOG_DAYS);
+  const rows = await db.execute<{ url: string }>(sql`
+    select url from index_fingerprints
+     where source_id = ${sourceId}::uuid and unread_items
+       and url like ${`${RG_BASE}/fihrist?tarih=%`}
+  `);
+  return rows
+    .map((r) => r.url)
+    .filter((url) => (/tarih=(\d{4}-\d{2}-\d{2})/.exec(url)?.[1] ?? '') >= oldest)
+    .sort()
+    .reverse();
+}
+
+/**
+ * An item we will not read, stored so it is not requested again.
+ *
+ * Named and linked for the lawyer: a decision we cannot read is a decision they
+ * should know exists. The URL is in the body so two unreadable items never
+ * share a content hash and collapse into one row.
+ */
+async function recordUnreadableItem(
+  deps: PipelineDeps,
+  sourceId: string,
+  item: FihristItem,
+  issueDate: string,
+  reasonTr: string,
+): Promise<number> {
+  const doc = await upsertDocument(deps.db, {
+    sourceId,
+    sourceUrl: item.url,
+    fetchedFromUrl: item.url,
+    title: item.title || '(başlıksız)',
+    officialRef: null,
+    publishedAt: new Date(`${issueDate}T00:00:00+03:00`),
+    retrievedVia: 'structured/a',
+    bodyText: `[Okunamadı: ${reasonTr}] ${item.title} — ${item.url}`,
+  });
+  return doc.alreadyKnown ? 0 : 1;
 }
 
 export interface MevzuatResult {

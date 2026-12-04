@@ -41,6 +41,24 @@ export interface FihristItem {
   likelyIrrelevant: boolean;
 }
 
+/**
+ * A supplementary issue - "mükerrer" - announced on a day's index.
+ *
+ * Not an item: a separate issue with its own index at
+ * `/fihrist?tarih=YYYY-MM-DD&mukerrer=N`, listing its own items. Measured on
+ * 31 December 2025: six of them in one day, the 2026 budget law and dozens of
+ * import communiqués among them, and the day's main index carried only a line
+ * of text and a link to each.
+ */
+export interface GazetteSupplement {
+  /** 1 for the first supplementary issue of the day, 2 for the second, ... */
+  number: number;
+  /** Absolute URL of the supplement's own index. */
+  url: string;
+  /** "31/12/2025 tarihli ve 33124 mükerrer sayılı Resmî Gazete'de, ... yayımlanmıştır." */
+  title: string;
+}
+
 export interface Fihrist {
   /** ISO date of the issue. */
   date: string;
@@ -52,6 +70,23 @@ export interface Fihrist {
   previousDate: string | null;
   nextDate: string | null;
   items: FihristItem[];
+  /**
+   * The day's supplementary issues, each to be read from its own index.
+   *
+   * They used to be parsed as items. They sit after the İLÂN section, so they
+   * inherited its "likely irrelevant" flag and were dropped with the tender
+   * notices - every supplementary issue, unread, without a trace.
+   */
+  supplements: GazetteSupplement[];
+}
+
+const SUPPLEMENT_HREF_RE = /[?&]tarih=(\d{4}-\d{2}-\d{2})&mukerrer=(\d{1,2})\b/;
+
+/** The index URL of a day's issue, or of one of its supplements. */
+export function fihristUrl(date: string, supplement?: number): string {
+  return supplement
+    ? `${BASE}/fihrist?tarih=${date}&mukerrer=${supplement}`
+    : `${BASE}/fihrist?tarih=${date}`;
 }
 
 const BASE = 'https://www.resmigazete.gov.tr';
@@ -113,6 +148,7 @@ export function parseFihrist(html: string, requestedDate: string): Fihrist {
     .filter((d): d is string => d !== null);
 
   const items: FihristItem[] = [];
+  const supplements: GazetteSupplement[] = [];
   let section: GazetteSection = 'bilinmeyen';
   let docType: string | null = null;
 
@@ -143,6 +179,20 @@ export function parseFihrist(html: string, requestedDate: string): Fihrist {
         const href = anchor.attr('href');
         if (!href) return;
 
+        // A supplementary issue, announced at the foot of the day's index.
+        const supplement = SUPPLEMENT_HREF_RE.exec(href);
+        if (supplement) {
+          const number = Number(supplement[2]);
+          if (!supplements.some((s) => s.number === number)) {
+            supplements.push({
+              number,
+              url: fihristUrl(supplement[1]!, number),
+              title: anchor.text().replace(/\s+/g, ' ').trim(),
+            });
+          }
+          return;
+        }
+
         const url = absolute(href);
         items.push({
           url,
@@ -162,6 +212,7 @@ export function parseFihrist(html: string, requestedDate: string): Fihrist {
     previousDate: navDates[0] ?? null,
     nextDate: navDates[1] ?? null,
     items,
+    supplements,
   };
 }
 

@@ -133,9 +133,15 @@ const handlers: Record<string, Handler> = {
           summaryModel: config.ANTHROPIC_MODEL_SUMMARY,
           classifyModel: config.OPENAI_MODEL_CLASSIFY,
           minDelayMs: config.CRAWLER_MIN_DELAY_MS,
-          // A ceiling for this worker; app.domain_daily_budget applies the
-          // stricter per-domain figure from the catalogue underneath it.
-          dailyBudget: 50,
+          // A ceiling for this worker, above every budget the catalogue sets;
+          // app.domain_daily_budget applies the per-domain figure underneath it.
+          //
+          // It was 50, below two of those figures, and silently won: TCMB's 150
+          // - twelve requests a render, set so the central bank gets seven passes
+          // a day - became four, and the Gazette could not read a busy day's
+          // supplements. The catalogue is the policy; this only stops a typo in
+          // it (the column allows 5000) from becoming a flood.
+          dailyBudget: 200,
           workerId: `${config.WORKER_ID}:crawl`,
           log: (event) => logger.info(event),
           // Launched lazily on the first source that needs it, and kept alive
@@ -177,7 +183,11 @@ const handlers: Record<string, Handler> = {
   retention: createRetentionHandler(maintenance),
 };
 
-function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S): void {
+function consume(
+  queue: string,
+  visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S,
+  batchSize?: number,
+): void {
   const handler = handlers[queue];
 
   handles.push(
@@ -185,6 +195,7 @@ function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIM
       queue,
       workerId: `${config.WORKER_ID}:${queue}`,
       visibilityTimeoutS,
+      ...(batchSize ? { batchSize } : {}),
       idlePollMs: config.QUEUE_POLL_INTERVAL_MS,
       onLog: (event) => logger.info(event),
       handler: handler ?? notImplemented(queue),
@@ -199,9 +210,16 @@ function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIM
 // each consumer writes a `worker_heartbeats` row, so the table an external
 // monitor reads to detect our death showed eight healthy roles where five exist.
 // A liveness signal that reports work nobody does is worse than none.
-for (const queue of ['crawl', 'fanout', 'notify', 'retention']) {
+for (const queue of ['fanout', 'notify', 'retention']) {
   consume(queue);
 }
+// A crawl pass is several polite requests five seconds apart plus a model call
+// per item - minutes, not the two the default allows. Past its visibility
+// timeout a message is handed to the next read while the first pass is still
+// running, and the document is summarised twice. One at a time, too: the fifth
+// message of a batch would otherwise wait out four passes with its clock
+// already running.
+consume('crawl', 900, 1);
 // Sending is the slowest step and the one that must never be handed to a second
 // worker mid-flight, so it gets a longer lease.
 consume('deliver', 300);

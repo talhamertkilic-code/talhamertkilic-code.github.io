@@ -198,6 +198,24 @@ async function sources(sql: Sql): Promise<void> {
     select count(*)::int as n from sources where status = 'paused'
   `;
   say('ok', 'duraklatılmış kaynak', String(paused?.n ?? 0), 'Adaptörü olmayan kaynak iş üretmez.');
+
+  // Lists a pass has not finished. A few on a busy day is the cap doing its
+  // job; one whose items stopped arriving days ago and is still marked is an
+  // item the passes cannot get past.
+  const [unread] = await sql<{ n: number; stuck: number }[]>`
+    select count(*)::int as n,
+           count(*) filter (where last_changed_at < now() - interval '2 days')::int as stuck
+      from index_fingerprints
+     where unread_items
+  `;
+  const unreadCount = unread?.n ?? 0;
+  const stuck = unread?.stuck ?? 0;
+  say(
+    stuck > 0 ? 'watch' : 'ok',
+    'okunmamış kalemi olan liste',
+    stuck > 0 ? `${unreadCount} (${stuck} tanesi 2 günden eski)` : String(unreadCount),
+    'Sonraki geçişler tamamlar; günlerce işaretli kalan liste takılmış bir kalem demektir.',
+  );
 }
 
 /**
