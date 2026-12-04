@@ -10,7 +10,7 @@ import {
   storeRobots,
   type Database,
 } from '@mr/db';
-import { contentHash, publicationWindowSchema, type PublicationWindow } from '@mr/core';
+import { contentHash, jitter, publicationWindowSchema, type PublicationWindow } from '@mr/core';
 import { noteSpend } from './spend.js';
 import {
   bumpUseCount,
@@ -23,6 +23,7 @@ import {
 } from './persist.js';
 import {
   CRAWLER_UA,
+  crawlDelayMs,
   decideAlert,
   domainOf,
   type BrowserPool,
@@ -156,7 +157,13 @@ async function robotsVerdictFor(
   domain: string,
   sourceId: string | null,
   crawlRunId: string | null,
-): Promise<{ allowed: boolean; source: 'cache' | 'fetched'; state: 'present' | 'absent' }> {
+): Promise<{
+  allowed: boolean;
+  source: 'cache' | 'fetched';
+  state: 'present' | 'absent';
+  /** The file's `Crawl-delay` for us, in milliseconds; null when it sets none. */
+  crawlDelayMs: number | null;
+}> {
   // robots.txt belongs to the host the request goes to, not to the politeness
   // bucket. RFC 9309 scopes a robots file to scheme, host and port, and the two
   // were conflated here: `domain` has `www.` stripped because that is the right
@@ -238,7 +245,7 @@ async function robotsVerdictFor(
     // own contract: one request at a time, five seconds apart, inside a learned
     // window, under a daily ceiling, with a kill switch. Every one of those still
     // applies below.
-    return { allowed: true, source: from, state: 'absent' };
+    return { allowed: true, source: from, state: 'absent', crawlDelayMs: null };
   }
 
   const file = parseRobots(state.body);
@@ -246,7 +253,23 @@ async function robotsVerdictFor(
     allowed: pathVerdict(file, robotsPath(url), CRAWLER_UA) === 'allowed',
     source: from,
     state: 'present',
+    crawlDelayMs: crawlDelayMs(file, CRAWLER_UA),
   };
+}
+
+/**
+ * The gap to leave after this request before the next one to the same domain.
+ *
+ * Our own floor, or the institution's `Crawl-delay` when it asks for more - the
+ * file was parsed for that line from the start and nothing obeyed it until
+ * 2026-10-09, so a site asking for ten seconds got five. Then up to half again
+ * at random: the contract has always said "five seconds plus jitter", and a
+ * request that lands every 5.0 seconds is the most machine-like rhythm there is
+ * - exactly the pattern a rate rule is written to catch.
+ */
+export function politeGapMs(minDelayMs: number, robotsDelayMs: number | null, random: () => number = Math.random): number {
+  const floor = Math.max(minDelayMs, robotsDelayMs ?? 0);
+  return floor + jitter(Math.floor(floor / 2), random);
 }
 
 /** How to ask, when a GET is not how the institution publishes. */
@@ -476,6 +499,7 @@ async function runFetch<T>(
   // attempts and the caller gives up - which is also correct.
   const maxAttempts = 4;
   let claimed = false;
+  const gapMs = politeGapMs(deps.minDelayMs, robots.crawlDelayMs);
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     // The budget is the domain's, not this source's. Two sources on one host
@@ -486,7 +510,7 @@ async function runFetch<T>(
     const rows = await deps.db.execute<{ ok: boolean }>(sql`
       select app.acquire_domain_lease(
         ${domain}, ${deps.workerId},
-        ${`${Math.ceil(deps.minDelayMs / 1000)} seconds`}::interval,
+        ${`${gapMs} milliseconds`}::interval,
         least(app.domain_daily_budget(${domain}), ${deps.dailyBudget})
       ) as ok
     `);
@@ -496,8 +520,9 @@ async function runFetch<T>(
     }
     if (attempt < maxAttempts) {
       // Sleep the full politeness delay, plus a little, so the next attempt is
-      // past `next_allowed_at` rather than racing it.
-      await sleep(deps.minDelayMs + 250);
+      // past `next_allowed_at` rather than racing it. Capped: a long Crawl-delay
+      // is waited out by the next pass, not by a worker asleep on one item.
+      await sleep(Math.min(Math.max(deps.minDelayMs, robots.crawlDelayMs ?? 0), 30_000) + 250);
     }
   }
 
@@ -672,6 +697,21 @@ async function runFetch<T>(
   // limit says we are the problem. Reporting it separately is what lets the lease
   // slow this domain down for the rest of the day instead of relearning the same
   // limit every few minutes until somebody blocks us outright.
+  //
+  // A 403 says the same thing more firmly, and so does an index page that came
+  // back as something other than the list - a WAF's challenge page is the first
+  // thing a crawler sees before the block. Until 2026-10-09 neither slowed us:
+  // we kept the full pace until five failures in a row froze the domain, which
+  // is five requests at the speed that got us noticed. Now each one doubles the
+  // gap for the rest of the day, as a 429 does (×8 at most, forgiven at
+  // midnight). Only index pages for the empty case: a document that parses to
+  // nothing is far more often a scanned PDF than a wall, and slowing a whole
+  // domain for it would cost freshness and buy nothing.
+  const refused =
+    outcome.failureKind === 'rate_limited' || outcome.failureKind === 'forbidden' || (conditional && emptyParse);
+  if (refused) {
+    deps.log({ event: 'domain_slowed', domain, url, kind: outcome.failureKind ?? 'empty_parse', status: outcome.status });
+  }
   await deps.db.execute(sql`
     select app.release_domain_lease(
       p_domain      => ${domain},
@@ -679,7 +719,7 @@ async function runFetch<T>(
       p_retry_after => ${
         outcome.retryAfterMs ? `${Math.ceil(outcome.retryAfterMs / 1000)} seconds` : null
       }::interval,
-      p_rate_limited => ${outcome.failureKind === 'rate_limited'}
+      p_rate_limited => ${refused}
     )
   `);
 

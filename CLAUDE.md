@@ -370,10 +370,14 @@ ikinci bir yol açıldığı gün baypas edilir.
 
 `packages/fetcher` bunları zorunlu kılar; adaptörler atlayamaz.
 
-- Domain başına eşzamanlılık **1**, istekler arası **>= 5 sn + jitter**. Bir domain
-  bir kez 429/503 dediyse gecikme o gün için ×2 olur (en fazla ×8), gece yarısı
-  1.0'a döner. Tek bir `Retry-After`'ı unutmak, aynı sınırı gün boyu yeniden
-  keşfetmek demektir.
+- Domain başına eşzamanlılık **1**, istekler arası **>= 5 sn + jitter** (taban
+  üzerine %0–50 rastgele; robots.txt daha uzun bir `Crawl-delay` istiyorsa taban
+  odur — `politeGapMs`). Bir domain bir kez 429/503 dediyse, 403 verdiyse ya da
+  fihrist sayfası yerine boş/doğrulama sayfası döndüyse gecikme o gün için ×2
+  olur (en fazla ×8), gece yarısı 1.0'a döner. Tek bir `Retry-After`'ı unutmak,
+  aynı sınırı gün boyu yeniden keşfetmek demektir. (2026-10-09'a kadar jitter
+  yoktu, `Crawl-delay` ayrıştırılıp uygulanmıyordu ve 403 yavaşlatmıyordu:
+  `pipeline.politeness.test.ts`.)
 - Günlük istek tavanı **domain başınadır**, kaynak başına değil
   (`app.domain_daily_budget`): aynı alan adında iki kaynak varsa kova ortaktır.
 - **7/24 tarama yok.** Yalnızca öğrenilmiş yayın penceresinde tarama yapılır.
