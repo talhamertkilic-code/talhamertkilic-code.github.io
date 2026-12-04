@@ -149,35 +149,6 @@ export async function persistSummary(db: Database, input: PersistSummaryInput): 
   });
 }
 
-/**
- * Create the firm's draft for a summary.
- *
- * `bodyTr` starts null, meaning "identical to the shared summary". It only gains
- * a value when the lawyer edits, which is what keeps the machine's original
- * recoverable no matter how many times the text is rewritten.
- */
-export async function createDraft(
-  db: Database,
-  input: { orgId: string; documentId: string; summaryId: string },
-): Promise<{ id: string; created: boolean }> {
-  const rows = await db.execute<{ id: string; created: boolean }>(sql`
-    insert into drafts (org_id, document_id, summary_id)
-    values (${input.orgId}::uuid, ${input.documentId}::uuid, ${input.summaryId}::uuid)
-    on conflict (org_id, summary_id) do nothing
-    returning id, true as created
-  `);
-
-  if (rows[0]) return { id: rows[0].id, created: true };
-
-  const existing = await db.execute<{ id: string }>(sql`
-    select id from drafts
-    where org_id = ${input.orgId}::uuid and summary_id = ${input.summaryId}::uuid
-  `);
-  const id = existing[0]?.id;
-  if (!id) throw new Error('draft neither created nor found');
-  return { id, created: false };
-}
-
 export interface CachedSummary {
   id: string;
   style: string;

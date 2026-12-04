@@ -226,6 +226,18 @@ export const drafts = pgTable(
 
     approvedByUserId: uuid('approved_by_user_id').references(() => users.id, { onDelete: 'set null' }),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
+
+    /**
+     * The recipient list as it stood at the moment of approval: SHA-256 over the
+     * sorted recipient ids.
+     *
+     * Approval covers the list as well as the text (CLAUDE.md red line #2), and
+     * fan-out can run again between the lawyer reading the screen and pressing
+     * approve. Pinning the list here is what makes "this is what they agreed to"
+     * a fact rather than an assumption, and lets a later audit prove it.
+     */
+    approvedRecipientDigest: text('approved_recipient_digest'),
+    approvedRecipientCount: integer('approved_recipient_count'),
     discardedAt: timestamp('discarded_at', { withTimezone: true }),
     /** Why it was rejected. Feeds source tuning as much as prompt tuning. */
     discardReason: text('discard_reason'),

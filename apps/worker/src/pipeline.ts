@@ -1,9 +1,8 @@
 import { sql } from 'drizzle-orm';
-import type { Database } from '@mr/db';
+import { createDraftAndQueueTargeting, type Database } from '@mr/db';
 import { contentHash } from '@mr/core';
 import {
   bumpUseCount,
-  createDraft,
   findCachedSummaries,
   findDocumentByText,
   persistSummary,
@@ -114,11 +113,16 @@ async function politeFetch<T>(
   let claimed = false;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    // The budget is the domain's, not this source's. Two sources on one host
+    // share a bucket, and passing a per-source figure let each of them believe it
+    // had a full allowance - quietly doubling the ceiling for exactly the hosts
+    // there is most reason to be careful with. `least` keeps whichever of the
+    // configured and the catalogued limit is stricter.
     const rows = await deps.db.execute<{ ok: boolean }>(sql`
       select app.acquire_domain_lease(
         ${domain}, ${deps.workerId},
         ${`${Math.ceil(deps.minDelayMs / 1000)} seconds`}::interval,
-        ${deps.dailyBudget}
+        least(app.domain_daily_budget(${domain}), ${deps.dailyBudget})
       ) as ok
     `);
     if (rows[0]?.ok) {
@@ -170,10 +174,22 @@ async function politeFetch<T>(
     )
   `);
 
+  // Named arguments, because `p_rate_limited` sits behind two defaulted ones and
+  // a positional call would have to restate the failure limit and circuit pause
+  // - duplicating policy at a call site that has no business knowing it.
+  //
+  // A 429 is not just another failure: a timeout says the route is unwell, a rate
+  // limit says we are the problem. Reporting it separately is what lets the lease
+  // slow this domain down for the rest of the day instead of relearning the same
+  // limit every few minutes until somebody blocks us outright.
   await deps.db.execute(sql`
     select app.release_domain_lease(
-      ${domain}, ${succeeded},
-      ${outcome.retryAfterMs ? `${Math.ceil(outcome.retryAfterMs / 1000)} seconds` : null}::interval
+      p_domain      => ${domain},
+      p_succeeded   => ${succeeded},
+      p_retry_after => ${
+        outcome.retryAfterMs ? `${Math.ceil(outcome.retryAfterMs / 1000)} seconds` : null
+      }::interval,
+      p_rate_limited => ${outcome.failureKind === 'rate_limited'}
     )
   `);
 
@@ -319,7 +335,7 @@ export async function runResmiGazete(
           const draftIds: string[] = [];
           for (const c of cached) {
             await bumpUseCount(deps.db, c.id);
-            const draft = await createDraft(deps.db, {
+            const draft = await createDraftAndQueueTargeting(deps.db, {
               orgId: deps.persistForOrgId,
               documentId: known.id,
               summaryId: c.id,
@@ -463,7 +479,7 @@ export async function runResmiGazete(
           outputTokens: 0,
           citations: verifiedForPersist,
         });
-        const draft = await createDraft(deps.db, {
+        const draft = await createDraftAndQueueTargeting(deps.db, {
           orgId: deps.persistForOrgId,
           documentId: doc.id,
           summaryId,

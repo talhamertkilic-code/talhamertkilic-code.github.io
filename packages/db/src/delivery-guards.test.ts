@@ -1,0 +1,223 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+/**
+ * The red lines, read back out of the SQL that is supposed to enforce them.
+ *
+ * These are not a substitute for exercising the triggers against a live
+ * Postgres. They exist because the rules below are the ones whose absence is
+ * invisible: a dropped trigger, a widened grant or a scope quietly added to a
+ * whitelist all leave a system that works perfectly until the day it sends
+ * something nobody approved. A test that reads the migration catches the diff
+ * that removes them, which is the moment it is cheapest to catch.
+ */
+
+const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+
+const migration = readdirSync(migrationsDir)
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+  .map((f) => readFileSync(join(migrationsDir, f), 'utf8'))
+  .join('\n');
+
+/**
+ * The body of a function as it stands after every migration has run.
+ *
+ * Migrations apply in filename order and a later CREATE OR REPLACE wins, so the
+ * last definition is the live one. Reading the first would have this suite
+ * assert against a version the database no longer has - which is how a guard
+ * test comes to certify behaviour that was replaced two migrations ago. It
+ * happened while writing these: the rate-limit assertion failed against the
+ * original lease function from 0006.
+ */
+function liveDefinitionOf(qualifiedName: string): string {
+  const escaped = qualifiedName.replace(/\./g, '\\.');
+  // Anchored on CREATE, because `COMMENT ON FUNCTION app.due_sources(...)` also
+  // starts with "FUNCTION app.due_sources(" and would swallow everything up to
+  // the next function's terminator.
+  const all = [
+    ...migration.matchAll(
+      new RegExp(`CREATE OR REPLACE FUNCTION ${escaped}\\([\\s\\S]*?\\$\\$;`, 'g'),
+    ),
+  ];
+  const last = all.at(-1)?.[0];
+  if (!last) throw new Error(`no definition of ${qualifiedName} found in the migrations`);
+  return last;
+}
+
+describe('red line #2: no email without a lawyer approving it', () => {
+  it('checks approval on the way into delivery_items, before the row exists', () => {
+    expect(migration).toMatch(
+      /CREATE TRIGGER\s+delivery_items_require_approval\s+BEFORE INSERT ON delivery_items/i,
+    );
+  });
+
+  it('rejects a draft that is not approved, or approved by nobody', () => {
+    const fn = liveDefinitionOf('app.assert_delivery_is_permitted');
+    expect(fn).toContain("v_draft.status NOT IN ('approved', 'queued', 'sent')");
+    expect(fn).toContain('v_draft.approved_by_user_id IS NULL');
+    expect(fn).toContain('v_draft.approved_at IS NULL');
+  });
+
+  it('refuses a delivery item whose draft or recipient belongs to another firm', () => {
+    const fn = liveDefinitionOf('app.assert_delivery_is_permitted');
+    expect(fn).toContain('v_draft.org_id <> NEW.org_id');
+    expect(fn).toContain('v_recipient_org IS DISTINCT FROM NEW.org_id');
+  });
+
+  it('pins the approved recipient list, so approval covers who as well as what', () => {
+    expect(migration).toMatch(/ADD COLUMN approved_recipient_digest text/i);
+    expect(migration).toMatch(/drafts_recipient_digest_is_sha256/i);
+  });
+});
+
+describe('the package gate lives in the database', () => {
+  it('resolves entitlements in SQL, as the single authority', () => {
+    expect(migration).toMatch(/FUNCTION app\.org_has_entitlement\(p_org_id uuid, p_key text\)/i);
+  });
+
+  it('grants on a lapsed card but not on a cancelled subscription', () => {
+    const fn = liveDefinitionOf('app.org_has_entitlement');
+    expect(fn).toContain("s.status IN ('trialing', 'active', 'past_due')");
+    expect(fn).not.toContain("'cancelled'");
+  });
+
+  it('checks the package before anything can be queued or sent', () => {
+    for (const name of ['assert_delivery_is_permitted', 'assert_delivery_row_is_permitted']) {
+      const body = liveDefinitionOf(`app.${name}`);
+      expect(body).toContain("app.org_has_entitlement(NEW.org_id, 'client_delivery.enabled')");
+    }
+  });
+
+  it('stops a Solo firm from keeping a client list at all', () => {
+    const policy = migration.match(
+      /CREATE POLICY recipients_require_delivery_package[\s\S]*?;/,
+    )?.[0];
+    expect(policy).toBeTruthy();
+    expect(policy, 'must AND with tenant isolation rather than widen it').toContain('AS RESTRICTIVE');
+    expect(policy).toContain(
+      "app.org_has_entitlement(app.current_org_id(), 'client_delivery.enabled')",
+    );
+    // Scoped to the application role so the retention job, which runs as the
+    // owner, can still delete a frozen firm's list - the one cleanup that would
+    // otherwise be blocked by the very condition that makes it necessary.
+    expect(policy).toContain('TO mr_app');
+  });
+
+  it('has no entitlement that could be bought to skip approval', () => {
+    expect(migration).toMatch(/DELETE FROM plan_entitlements WHERE key = 'auto_send\.enabled'/i);
+  });
+});
+
+describe('red line #7: send-only mail scopes', () => {
+  const constraint = migration.match(
+    /CONSTRAINT email_accounts_scopes_are_send_only CHECK \([\s\S]*?\)\s*\n\);/,
+  )?.[0];
+
+  it('constrains the stored scopes to a whitelist', () => {
+    expect(constraint).toBeTruthy();
+    expect(constraint).toContain('https://www.googleapis.com/auth/gmail.send');
+  });
+
+  it.each(['gmail.readonly', 'gmail.modify', 'gmail.compose', 'https://mail.google.com/'])(
+    'never admits %s',
+    (scope: string) => {
+      expect(constraint).not.toContain(scope);
+    },
+  );
+});
+
+describe('deliveries are evidence, not application state', () => {
+  it('lets the application read them and nothing else', () => {
+    expect(migration).toMatch(/GRANT SELECT ON deliveries TO mr_app;/);
+    expect(migration).not.toMatch(
+      /GRANT[^;]*(INSERT|UPDATE|DELETE)[^;]*ON deliveries[^;]*TO mr_app/i,
+    );
+  });
+
+  it('never lets the application delete a queued item, only cancel it', () => {
+    const grant = migration.match(/GRANT[^;]*ON delivery_items TO mr_app;/i)?.[0] ?? '';
+    expect(grant).toMatch(/SELECT/);
+    expect(grant).not.toMatch(/DELETE/);
+  });
+
+  it('cannot send the same client the same digest twice', () => {
+    expect(migration).toMatch(/CREATE UNIQUE INDEX deliveries_one_digest_per_recipient_per_day/i);
+  });
+});
+
+describe('the scheduler carries no business logic', () => {
+  const cronBodies = [
+    ...migration.matchAll(/cron\.schedule\(\s*'[^']+',\s*'[^']+',\s*\$cron\$([\s\S]*?)\$cron\$/g),
+  ].map((m) => m[1] ?? '');
+
+  it('schedules something', () => {
+    expect(cronBodies.length).toBeGreaterThanOrEqual(4);
+  });
+
+  /**
+   * Every cron body may only enqueue. Logic inside a cron expression cannot be
+   * unit tested, does not show up in a diff anyone reviews, and when it breaks it
+   * breaks silently - which for a crawler means the product quietly stops
+   * noticing that the law changed.
+   */
+  it.each(cronBodies)('only enqueues: %s', (body: string) => {
+    expect(body).toContain('app.enqueue(');
+    expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
+  });
+
+  it('never calls pgmq.send directly, so the personal-data guard cannot be skipped', () => {
+    for (const body of cronBodies) expect(body).not.toContain('pgmq.send');
+  });
+});
+
+describe('the crawl cadence', () => {
+  it('skips suspended sources, which is the kill switch we promise institutions', () => {
+    expect(liveDefinitionOf('app.due_sources')).toContain("s.status = 'active'");
+  });
+
+  it('never queues work for a domain whose circuit is open', () => {
+    const fn = liveDefinitionOf('app.due_sources');
+    const openCircuitChecks = fn.match(/circuit_open_until IS NULL OR circuit_open_until < p_now/g);
+    // Once for each tier: an open circuit must stop the probe as well as the poll.
+    expect(openCircuitChecks).toHaveLength(2);
+  });
+
+  it('keeps the off-window probe out of the quiet hours', () => {
+    expect(liveDefinitionOf('app.due_sources')).toContain('local_hour >= 6');
+  });
+
+  it('never lets the probe eat the budget the real window needs', () => {
+    expect(liveDefinitionOf('app.due_sources')).toContain(
+      'requests_today < floor(daily_request_budget * off_window_budget_share)',
+    );
+    expect(migration).toMatch(/off_window_budget_share\s+BETWEEN 0 AND 0\.5/);
+  });
+
+  it('keeps the off-window probe at least an hour apart, so it stays a probe', () => {
+    expect(migration).toMatch(/poll_interval_off_window_s BETWEEN 3600 AND 86400/);
+  });
+
+  it('remembers a rate limit for the rest of the day rather than one request', () => {
+    expect(liveDefinitionOf('app.release_domain_lease')).toContain(
+      'WHEN p_rate_limited THEN least(8.0, delay_multiplier * 2)',
+    );
+  });
+
+  it('replaces the old lease function instead of leaving an ambiguous overload', () => {
+    // Adding a defaulted argument creates a second overload rather than
+    // replacing the first, and every existing three-argument call would then
+    // fail as ambiguous - at runtime, in the crawler, not here.
+    const dropAt = migration.indexOf('DROP FUNCTION IF EXISTS app.release_domain_lease');
+    const createAt = migration.indexOf('p_rate_limited    boolean DEFAULT false');
+    expect(dropAt).toBeGreaterThan(-1);
+    expect(dropAt).toBeLessThan(createAt);
+  });
+
+  it('budgets by domain rather than by source', () => {
+    expect(migration).toMatch(/FUNCTION app\.domain_daily_budget\(p_domain text\)/i);
+    expect(migration).toContain('SELECT COALESCE(MIN(daily_request_budget), 10)');
+  });
+});

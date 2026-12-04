@@ -39,6 +39,29 @@ değişiklik yanlıştır — kural değil.
 
 ---
 
+## Paketler
+
+Üç kademe: **Solo**, **Büro**, **Partner** (Partner teklif usulü —
+`plans.pricing_mode = 'contact'`).
+
+Sınırı taşıyan tek bir yetki anahtarı vardır: **`client_delivery.enabled`**.
+Kapalıyken büro müvekkil kaydedemez, hedefleme çalışmaz, gönderim kuyruğu
+dolmaz; açıkken üçü birden açılır. Üç ayrı anahtara bölünmez — bölünmüş bir
+kapının yarısı açık kalır ve bunu kimse fark etmez.
+
+**Solo kısıtlı bir sürüm değildir.** Ürünün tamamını taşır: tüm kaynaklar, sekiz
+özet stilinin hepsi, ham metin, provenans, düzenleme, onay, arşiv. Yapmadığı tek
+şey büronun kendi müvekkillerine e-posta göndermek — ki bu da büroyu başkasının
+kişisel verisi üzerinde veri sorumlusu yapan tek kısımdır. Çizgi, değerin
+bittiği yerden değil, yükümlülüğün başladığı yerden geçer.
+
+Yetkinin **tek otoritesi `app.org_has_entitlement`** SQL fonksiyonudur.
+TypeScript tarafındaki kopya yalnızca ekrana ne çizileceğini bilmek içindir ve
+hiçbir kararın son merci değildir: uygulamada yaşayan bir izin kontrolü, tabloya
+ikinci bir yol açıldığı gün baypas edilir.
+
+---
+
 ## Mimari Değişmezler
 
 - **Özet küresel önbelleklenir, kiracı başına üretilmez.** `summaries` tablosu
@@ -59,11 +82,30 @@ değişiklik yanlıştır — kural değil.
 
 `packages/fetcher` bunları zorunlu kılar; adaptörler atlayamaz.
 
-- Domain başına eşzamanlılık **1**, istekler arası **>= 5 sn + jitter**.
-- Domain başına günlük istek tavanı (`sources.daily_request_budget`).
-- 7/24 tarama yok — yalnızca öğrenilmiş yayın penceresinde.
+- Domain başına eşzamanlılık **1**, istekler arası **>= 5 sn + jitter**. Bir domain
+  bir kez 429/503 dediyse gecikme o gün için ×2 olur (en fazla ×8), gece yarısı
+  1.0'a döner. Tek bir `Retry-After`'ı unutmak, aynı sınırı gün boyu yeniden
+  keşfetmek demektir.
+- Günlük istek tavanı **domain başınadır**, kaynak başına değil
+  (`app.domain_daily_budget`): aynı alan adında iki kaynak varsa kova ortaktır.
+- **7/24 tarama yok.** Yalnızca öğrenilmiş yayın penceresinde tarama yapılır.
+  Pencere dışında yapılan tek şey, penceresinin hâlâ doğru olup olmadığını ölçen
+  **düşük frekanslı yoklamadır**: kaynak başına en seyrek 4 saatte bir, günlük
+  bütçenin en fazla %40'ı, ve 00:00–06:00 arası hiç.
+
+  Bu bir istisna değil, kuralın kendisini ayakta tutan mekanizma: pencere bir
+  *tahmindir* ve kurumlar tahminin dışına çıkar (mükerrer sayı, akşam geç saatte
+  çıkan tebliğ, tatil sonrası kayma). Yoklama olmasa bu yayınları kalıcı olarak
+  kaçırır ve kaçırdığımızı da hiç öğrenemezdik — açılmayan bir pencere hata
+  üretmez. Görülen her yayın pencereyi genişletir (`app.due_sources`,
+  `learnWindows`); pencere günde **14 saati asla geçemez**, yoksa bozuk bir
+  histogram bu kuralı 7/24 taramaya çevirirdi.
 - `ETag`/`Last-Modified` varsa koşullu istek; yoksa içerik SHA-256 ile karşılaştır.
   (Resmî Gazete `no-store` döner ve ETag vermez — orada hash zorunlu.)
+- **HTTP 200 başarı demek değildir.** Kiralama, durum satırıyla değil ayrıştırma
+  sonucuyla kapatılır: WAF challenge sayfası da, bakım sayfası da 200 döner ve
+  boş ayrıştırılır (`empty_parse`). Bunu başarı sayan bir tarayıcı, kendisini
+  engelleyen siteyi tam hızda dövmeye devam eder — ban'a giden en olası yol budur.
 - `429`/`503` → `Retry-After`a uy, üstel backoff + jitter.
 - Ardışık N hatada devre kesici domaini 24 saat dondurur ve alarm üretir.
 - `robots.txt` varsa saygı duyulur (24 saat önbellek). **Yokluğu izin sayılmaz.**

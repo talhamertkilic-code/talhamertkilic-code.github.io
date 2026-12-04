@@ -6,11 +6,24 @@ import { organizations } from './tenancy.js';
  * Pricing is not decided yet (design §10). The shape below is built so that
  * deciding it is a data change: insert a plan, insert its entitlement rows.
  */
+export const pricingMode = pgEnum('pricing_mode', [
+  'unpriced', // we have not decided a price yet
+  'fixed',    // monthly_price_minor applies
+  'contact',  // deliberately quote-only: "fiyat için bize ulaşın"
+]);
+
 export const plans = pgTable('plans', {
   id: primaryId(),
   key: text('key').notNull().unique(),
   nameTr: text('name_tr').notNull(),
-  /** Kuruş, never a float. Null while the package is unpriced. */
+  /**
+   * A null price used to mean two different things - "not decided yet" and
+   * "deliberately not published" - and the Partner package is the second. The
+   * distinction lives here so that a screen can tell a blank price from a
+   * "contact us" without guessing.
+   */
+  pricingMode: pricingMode('pricing_mode').notNull().default('unpriced'),
+  /** Kuruş, never a float. Null unless pricing_mode is 'fixed'. */
   monthlyPriceMinor: integer('monthly_price_minor'),
   currency: text('currency').notNull().default('TRY'),
   /** iyzico pricing-plan reference, filled once the plan exists there too. */

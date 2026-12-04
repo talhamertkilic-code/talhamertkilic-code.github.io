@@ -228,6 +228,59 @@ export async function getDraftView(
 }
 
 /**
+ * Create the firm's draft for a summary, and queue its targeting.
+ *
+ * Two things happen here that used to be missing, both for the same reason -
+ * doing them separately leaves a window in which the database is wrong.
+ *
+ * First, the write goes through `withTenant`. The pipeline runs on the owner
+ * connection and `drafts` is under FORCE row-level security, so an insert with
+ * no tenant context is decided by whether the deployment's owner role happens to
+ * carry BYPASSRLS. On Supabase it does, which is why this worked; on a plain
+ * Postgres - the portability the project is built for - it would not. Setting
+ * the context makes the tenant an explicit fact of the transaction, which is
+ * what CLAUDE.md asks of any service-role write.
+ *
+ * Second, fan-out is enqueued in the same transaction as the insert, and only
+ * for a draft that was genuinely new. Enqueuing afterwards would let a crash in
+ * between produce a draft nobody is ever targeted for; enqueuing for an existing
+ * draft would recompute its recipient list on every crawl and overwrite the
+ * additions a lawyer made by hand.
+ */
+export async function createDraftAndQueueTargeting(
+  db: Database,
+  input: { orgId: string; documentId: string; summaryId: string },
+): Promise<{ id: string; created: boolean }> {
+  return withTenant(db, input.orgId, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
+      insert into drafts (org_id, document_id, summary_id)
+      values (${input.orgId}::uuid, ${input.documentId}::uuid, ${input.summaryId}::uuid)
+      on conflict (org_id, summary_id) do nothing
+      returning id
+    `);
+
+    const created = rows[0];
+    if (created) {
+      // Ids only - never an address. pgmq archives rather than deletes, so a
+      // personal detail written here would outlive the row it belongs to and
+      // defeat both retention and any erasure request (red line #9).
+      await tx.execute(sql`
+        select app.enqueue('fanout', jsonb_build_object('draftId', ${created.id}::text))
+      `);
+      return { id: created.id, created: true };
+    }
+
+    const existing = await tx.execute<{ id: string }>(sql`
+      select id from drafts
+      where org_id = ${input.orgId}::uuid and summary_id = ${input.summaryId}::uuid
+    `);
+    const id = existing[0]?.id;
+    if (!id) throw new Error('draft neither created nor found');
+    return { id, created: false };
+  });
+}
+
+/**
  * Record a lawyer's edit.
  *
  * Copy-on-write: the shared summary is never touched, so one firm's rewrite

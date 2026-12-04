@@ -15,6 +15,18 @@ export const organizations = pgTable('organizations', {
    */
   dpaAcceptedAt: timestamp('dpa_accepted_at', { withTimezone: true }),
   dpaAcceptedByUserId: uuid('dpa_accepted_by_user_id'),
+
+  /**
+   * When the firm lost client delivery, by dropping to Solo or lapsing.
+   *
+   * Separate from the entitlement on purpose: the entitlement answers "may they
+   * use it?", this answers "when did they stop?", and only the second can start
+   * a retention clock. The stored client list is frozen rather than deleted, and
+   * the retention job removes it once `recipients` (180 days) has run out from
+   * this date - so an upgrade next month restores the list, and an abandoned
+   * account does not keep other people's clients on file indefinitely.
+   */
+  clientDeliveryFrozenAt: timestamp('client_delivery_frozen_at', { withTimezone: true }),
   ...timestamps,
 });
 

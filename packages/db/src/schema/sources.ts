@@ -35,6 +35,20 @@ export const sources = pgTable(
     /** Hard ceiling on requests per day. The politeness layer refuses beyond it. */
     dailyRequestBudget: integer('daily_request_budget').notNull().default(50),
 
+    /** How often to poll while the publication window is open. */
+    pollIntervalInWindowS: integer('poll_interval_in_window_s').notNull().default(900),
+    /**
+     * How often to poll outside it.
+     *
+     * Not round-the-clock crawling: this is the probe that keeps `learned_window`
+     * honest. A window is a guess, and institutions publish outside it - repeat
+     * issues, a late-evening communique, drift after a public holiday. Without a
+     * probe we would miss those permanently and never learn we were missing them,
+     * because a window that fails to open produces no error. At four hours it
+     * costs at most six requests a day against roughly twenty inside the window.
+     */
+    pollIntervalOffWindowS: integer('poll_interval_off_window_s').notNull().default(14400),
+
     /**
      * `suspended` is the kill switch: set it when an institution objects and the
      * source stops immediately. It never clears automatically.
