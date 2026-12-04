@@ -35,6 +35,19 @@ postgresql://postgres:[YOUR-PASSWORD]@db.arcbxiywnlmrlqwoiftr.supabase.co:5432/p
 DATABASE_URL=postgresql://postgres:<SIFREN>@db.arcbxiywnlmrlqwoiftr.supabase.co:5432/postgres
 ```
 
+> **Doğrudan bağlantı büyük ihtimalle çalışmayacak.** Supabase yeni projelerde
+> `db.<ref>.supabase.co` adresini **yalnızca IPv6** üzerinden yayınlıyor. Ağında
+> IPv6 yoksa adres hiç çözülmez ve `getaddrinfo ENOENT` hatası alırsın — sanki
+> adresi yanlış yazmışsın gibi görünür ama yazım doğrudur.
+>
+> Bu projede doğrulanan çalışan biçim (Session pooler, IPv4):
+>
+> ```
+> postgresql://postgres.arcbxiywnlmrlqwoiftr:<SIFRE>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+> ```
+>
+> Dikkat: kullanıcı adı `postgres` değil, **`postgres.<proje-ref>`** oluyor.
+>
 > **Hangi bağlantı tipi?** Sayfada üç seçenek olabilir: *Direct connection*,
 > *Session pooler*, *Transaction pooler*. **Direct connection** veya
 > **Session pooler** kullan. *Transaction pooler* (port 6543) transaction
