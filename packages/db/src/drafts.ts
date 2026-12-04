@@ -264,8 +264,16 @@ export async function createDraftAndQueueTargeting(
       // Ids only - never an address. pgmq archives rather than deletes, so a
       // personal detail written here would outlive the row it belongs to and
       // defeat both retention and any erasure request (red line #9).
+      //
+      // The org id travels alongside the draft id so the fan-out worker can set
+      // its tenant context straight away. Looking it up first would mean one
+      // cross-tenant read against a table under FORCE row-level security -
+      // exactly the read the isolation model exists to prevent.
       await tx.execute(sql`
-        select app.enqueue('fanout', jsonb_build_object('draftId', ${created.id}::text))
+        select app.enqueue('fanout', jsonb_build_object(
+          'orgId', ${input.orgId}::text,
+          'draftId', ${created.id}::text
+        ))
       `);
       return { id: created.id, created: true };
     }

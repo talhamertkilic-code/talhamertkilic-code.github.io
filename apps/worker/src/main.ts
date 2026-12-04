@@ -1,7 +1,8 @@
 import { loadConfig } from '@mr/core';
 import { createDatabase } from '@mr/db';
 import pino from 'pino';
-import { startConsumer, type ConsumerHandle } from './consumer.js';
+import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
+import { createFanoutHandler } from './handlers/fanout.js';
 
 /**
  * Worker entry point.
@@ -21,7 +22,18 @@ const db = createDatabase({ ownerUrl: config.DATABASE_URL });
 
 const handles: ConsumerHandle[] = [];
 
+/**
+ * Queues with a handler. Anything not listed here keeps its messages visible
+ * rather than acknowledging them, so an unimplemented step is a growing backlog
+ * somebody can see - not work that quietly disappeared.
+ */
+const handlers: Record<string, Handler> = {
+  fanout: createFanoutHandler(db.owner, (event) => logger.info(event)),
+};
+
 function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S): void {
+  const handler = handlers[queue];
+
   handles.push(
     startConsumer(db.owner, {
       queue,
@@ -29,12 +41,12 @@ function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIM
       visibilityTimeoutS,
       idlePollMs: config.QUEUE_POLL_INTERVAL_MS,
       onLog: (event) => logger.info(event),
-      handler: async (message) => {
-        // Handlers land in the next commits; until then a message is left to
-        // retry rather than acknowledged, so nothing is silently dropped.
-        logger.warn({ queue, msgId: message.msgId }, 'no handler registered yet');
-        return { ok: false, error: 'handler not implemented' };
-      },
+      handler:
+        handler ??
+        (async (message) => {
+          logger.warn({ queue, msgId: message.msgId }, 'no handler registered yet');
+          return { ok: false, error: 'handler not implemented' };
+        }),
     }),
   );
 }

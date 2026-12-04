@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  recipientListDigest,
   selectRecipients,
   suggestedRecipientIds,
   type TargetableDocument,
@@ -200,5 +201,31 @@ describe('selectRecipients: shape', () => {
 
   it('handles a firm with no recipients at all', () => {
     expect(selectRecipients(investorDoc, [])).toEqual([]);
+  });
+});
+
+describe('recipientListDigest', () => {
+  it('describes the set, not the order it was read in', () => {
+    expect(recipientListDigest(['b', 'a', 'c'])).toBe(recipientListDigest(['a', 'b', 'c']));
+  });
+
+  it('ignores duplicates', () => {
+    expect(recipientListDigest(['a', 'a', 'b'])).toBe(recipientListDigest(['a', 'b']));
+  });
+
+  it('changes when somebody is added', () => {
+    expect(recipientListDigest(['a', 'b'])).not.toBe(recipientListDigest(['a', 'b', 'c']));
+  });
+
+  it('changes when somebody is removed', () => {
+    expect(recipientListDigest(['a', 'b', 'c'])).not.toBe(recipientListDigest(['a', 'b']));
+  });
+
+  it('produces the sha256 shape the drafts table checks for', () => {
+    expect(recipientListDigest(['a'])).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('has a stable value for the empty list, so "nobody" is still approvable', () => {
+    expect(recipientListDigest([])).toMatch(/^[0-9a-f]{64}$/);
   });
 });

@@ -1,3 +1,5 @@
 export * from './client.js';
 export * from './drafts.js';
+export * from './approval.js';
+export * from './targeting.js';
 export * as schema from './schema/index.js';

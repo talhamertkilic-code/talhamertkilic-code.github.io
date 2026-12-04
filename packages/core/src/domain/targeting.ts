@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Audience, DeliverableAudience, Topic } from './audience.js';
 import { audienceMatches } from './audience.js';
 
@@ -154,4 +155,22 @@ function intersectTopics(
 /** The list the lawyer is shown, in the order the recipients were given. */
 export function suggestedRecipientIds(decisions: readonly TargetDecision[]): string[] {
   return decisions.filter((d) => d.matched).map((d) => d.recipientId);
+}
+
+/**
+ * A fingerprint of exactly which people a lawyer approved.
+ *
+ * Approval covers the recipient list as well as the text (CLAUDE.md red line
+ * #2), and targeting can run again between the lawyer reading the screen and
+ * pressing approve - a new client added that morning, an opt-out arriving. What
+ * they agreed to therefore has to be recorded rather than re-derived later.
+ *
+ * Sorted and de-duplicated first, so the digest describes the set rather than
+ * the order it happened to be read in. Not `contentHash`: that one strips HTML
+ * and collapses whitespace, which is right for a fetched page and quietly wrong
+ * for a list of identifiers.
+ */
+export function recipientListDigest(recipientIds: readonly string[]): string {
+  const canonical = [...new Set(recipientIds)].sort().join('\n');
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

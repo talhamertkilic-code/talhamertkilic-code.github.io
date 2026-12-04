@@ -72,3 +72,29 @@ export class CitationVerificationError extends AppError {
 export class PersonalDataBoundaryError extends AppError {
   readonly code = 'PERSONAL_DATA_BOUNDARY';
 }
+
+/**
+ * The recipient list changed between the lawyer reading it and approving it.
+ *
+ * Refusing is the whole point. Approval covers who as well as what (CLAUDE.md
+ * red line #2), so silently approving a list the lawyer never saw - one client
+ * added by that morning's fan-out, say - would put their name on an email they
+ * did not agree to send.
+ */
+export class RecipientListChangedError extends AppError {
+  readonly code = 'RECIPIENT_LIST_CHANGED';
+  override readonly expose = true;
+  constructor(
+    message: string,
+    readonly expected: readonly string[],
+    readonly actual: readonly string[],
+  ) {
+    super(message);
+  }
+}
+
+/** The draft is not in a state that can be approved, or the actor may not approve it. */
+export class ApprovalRefusedError extends AppError {
+  readonly code = 'APPROVAL_REFUSED';
+  override readonly expose = true;
+}
