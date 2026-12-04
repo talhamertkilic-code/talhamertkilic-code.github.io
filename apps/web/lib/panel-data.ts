@@ -121,6 +121,11 @@ export interface PublishedChange {
   /** The document as published, in full. */
   fullText: string;
   /**
+   * The laws the text cites or amends - what `extractLawReferences` reads out
+   * of `fullText` (`watch.test.ts` checks it does).
+   */
+  lawRefs: { number: number; relation: 'amends' | 'mentions' }[];
+  /**
    * Where `fullText` came from.
    *
    * `ocr` means the institution published this as a picture of a page - KVKK's
@@ -147,11 +152,13 @@ GEÇİCİ MADDE 5 — (1) Ödeme hizmeti sağlayıcıları, uzaktan müşteri ed
 
 MADDE 3 — Bu Yönetmelik 1/1/2027 tarihinde yürürlüğe girer.
 
-MADDE 4 — Bu Yönetmelik hükümlerini Türkiye Cumhuriyet Merkez Bankası Başkanı yürütür.`;
+MADDE 4 — Bu Yönetmelik, 6493 sayılı Ödeme ve Menkul Kıymet Mutabakat Sistemleri, Ödeme Hizmetleri ve Elektronik Para Kuruluşları Hakkında Kanuna dayanılarak hazırlanmıştır.
+
+MADDE 5 — Bu Yönetmelik hükümlerini Türkiye Cumhuriyet Merkez Bankası Başkanı yürütür.`;
 
 const KVKK_TEXT = `Kişisel Verileri Koruma Kurulunun 09/09/2026 tarihli ve 2026/1441 sayılı Kararı
 
-Veri Sorumluları Siciline kayıt yükümlülüğüne ilişkin istisna kriterleri aşağıdaki şekilde yeniden belirlenmiştir:
+Veri Sorumluları Siciline kayıt yükümlülüğüne ilişkin istisna kriterleri, 6698 sayılı Kişisel Verilerin Korunması Kanununun 16 ncı maddesinin ikinci fıkrası uyarınca aşağıdaki şekilde yeniden belirlenmiştir:
 
 a) Yıllık çalışan sayısı 50'den az ve yıllık mali bilanço toplamı 100 milyon Türk Lirasından az olan gerçek veya tüzel kişi veri sorumluları, ana faaliyet konusu özel nitelikli kişisel veri işleme olmamak kaydıyla Sicile kayıt yükümlülüğünden istisna tutulmuştur.
 
@@ -166,6 +173,8 @@ const ARB_TEXT = `MADDE 1 — 31/12/2025 tarihli ve 33124 sayılı Resmî Gazete
 MADDE 2 — Bu Tebliğ ile belirlenen ücretler, bu tarihten sonra başlayan arabuluculuk süreçlerine uygulanır. Bu Tebliğin yürürlüğe girdiği tarihte devam eden arabuluculuk süreçleri, başladıkları tarihte yürürlükte bulunan tarifeye göre tamamlanır.
 
 MADDE 3 — Bu Tebliğ 1/1/2027 tarihinde yürürlüğe girer.
+
+MADDE 4 — Bu Tebliğ, 6325 sayılı Hukuk Uyuşmazlıklarında Arabuluculuk Kanununa dayanılarak hazırlanmıştır.
 
 MADDE 4 — Bu Tebliğ hükümlerini Adalet Bakanı yürütür.`;
 
@@ -231,6 +240,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: ['payment_institution', 'e_money_institution'],
     practiceRelevant: false,
     fullText: RG_33364_TEXT,
+    lawRefs: [{ number: 6493, relation: 'mentions' }],
     bodySource: 'published',
     flash: flash(
       'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu',
@@ -293,6 +303,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: false,
     fullText: KVKK_TEXT,
+    lawRefs: [{ number: 6698, relation: 'mentions' }],
     bodySource: 'ocr',
     flash: flash(
       'VERBİS kayıt istisnası: eşikler yeniden belirlendi',
@@ -342,6 +353,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: true,
     fullText: TBK_TEXT,
+    lawRefs: [{ number: 6098, relation: 'mentions' }],
     bodySource: 'published',
     flash: flash(
       'Kira artış tavanında hesaplama esası netleşti',
@@ -393,6 +405,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: true,
     fullText: ARB_TEXT,
+    lawRefs: [{ number: 6325, relation: 'mentions' }],
     bodySource: 'published',
     flash: flash(
       'Arabuluculuk ücretleri 1 Ocak 2027’den itibaren artıyor',
@@ -444,6 +457,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: true,
     fullText: EVL_TEXT,
+    lawRefs: [],
     bodySource: 'published',
     flash: flash(
       'Evlenme başvurusunda sağlık raporu e-sistemden doğrulanabilecek',
@@ -485,6 +499,7 @@ export const CHANGES: PublishedChange[] = [
     licenses: [],
     practiceRelevant: false,
     fullText: TC_TEXT,
+    lawRefs: [],
     bodySource: 'published',
     flash: flash(
       'Tıbbi cihaz tanıtım kuralları sosyal medyayı da kapsıyor',
@@ -505,6 +520,12 @@ export const CHANGES: PublishedChange[] = [
     generated: [],
   },
 ];
+
+/**
+ * The laws the example firm follows: its payments and financial-crime practice
+ * (6493, 5549) and data protection (6698). `GET /mevzuat/takip` when wired.
+ */
+export const WATCHED_LAWS: number[] = [5549, 6493, 6698];
 
 /**
  * "Now" for the stand-in panel, the same day the calendar counts from - so the

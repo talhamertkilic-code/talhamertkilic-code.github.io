@@ -62,6 +62,7 @@ import {
 } from './notification-routes.js';
 import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relevance-routes.js';
 import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery-settings-routes.js';
+import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import {
@@ -725,6 +726,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
       // Which consolidated instruments changed. Global content, so no tenant
       // scoping - but behind the same authentication as the rest of the panel.
+      // The laws the firm follows.
+      if (url.pathname === '/mevzuat/takip') {
+        if (method === 'GET') {
+          send(res, await getWatchList(product, req.headers.authorization));
+          return;
+        }
+        if (method === 'POST') {
+          send(res, await postWatchedLaw(product, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+      }
+      const watchPath = /^\/mevzuat\/takip\/(\d{1,5})$/.exec(url.pathname);
+      if (watchPath?.[1] && method === 'DELETE') {
+        send(res, await deleteWatchedLaw(product, req.headers.authorization, watchPath[1]));
+        return;
+      }
+
       if (url.pathname === '/mevzuat/guncellenenler' && method === 'GET') {
         send(res, await getLegislationUpdates(product, req.headers.authorization, url.searchParams));
         return;

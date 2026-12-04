@@ -132,13 +132,14 @@ export function suggestionsFrom(
  * The rule that moves this publication aside, or null. A source rule covers
  * everything from the source; topic rules cover a publication only when every
  * one of its topics is covered - tax and real estate still reaches a firm that
- * moved real estate aside. A critical one is never moved aside.
+ * moved real estate aside. A critical one is never moved aside, and neither is
+ * one citing a law on the firm's watch list.
  */
 export function demotingRule(
-  change: { topics: readonly Topic[]; sourceNameTr: string; urgency: string },
+  change: { topics: readonly Topic[]; sourceNameTr: string; urgency: string; citesWatchedLaw?: boolean },
   rules: readonly RelevanceRule[],
 ): RelevanceRule | null {
-  if (change.urgency === 'critical') return null;
+  if (change.urgency === 'critical' || change.citesWatchedLaw) return null;
   const active = rules.filter((r) => r.state === 'active');
   const bySource = active.find((r) => r.kind === 'source' && r.sourceNameTr === change.sourceNameTr);
   if (bySource) return bySource;

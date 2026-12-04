@@ -2,7 +2,9 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   DEADLINE_EXTRACTOR_VERSION,
+  LAW_REF_EXTRACTOR_VERSION,
   extractDeadlines,
+  extractLawReferences,
   learnWindows,
   hoursCoveredOn,
   type PublicationWindow,
@@ -10,6 +12,7 @@ import {
 import {
   backfillFirm,
   documentsToScan,
+  documentsToScanForLaws,
   firmsAwaitingBackfill,
   listActiveSources,
   pendingDsrRequests,
@@ -19,6 +22,7 @@ import {
   saveLearnedWindow,
   silentSources,
   storeDeadlines,
+  storeLawRefs,
   type Database,
 } from '@mr/db';
 import type { Handler } from '../consumer.js';
@@ -39,7 +43,7 @@ import type { Handler } from '../consumer.js';
 export const maintenancePayloadSchema = z.object({
   job: z.enum([
     'learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials', 'extract-deadlines',
-    'backfill-new-firms',
+    'backfill-new-firms', 'extract-law-refs',
   ]),
 });
 
@@ -260,6 +264,36 @@ export function createExtractDeadlinesHandler(deps: MaintenanceDeps, maxPerRun =
 }
 
 /**
+ * Read which laws documents cite, for every document the current reader has
+ * not been through - the backlog after a version change, and any document that
+ * arrived by a path that did not read it on the way in.
+ */
+export function createExtractLawRefsHandler(deps: MaintenanceDeps, maxPerRun = 600): Handler {
+  return async () => {
+    let read = 0;
+    let citing = 0;
+    let restored = 0;
+
+    while (read < maxPerRun) {
+      const batch = await documentsToScanForLaws(deps.db, LAW_REF_EXTRACTOR_VERSION, Math.min(200, maxPerRun - read));
+      if (batch.length === 0) break;
+      for (const doc of batch) {
+        const refs = extractLawReferences(doc.bodyText);
+        const result = await storeLawRefs(deps.db, doc.id, LAW_REF_EXTRACTOR_VERSION, refs);
+        read += 1;
+        if (refs.length > 0) citing += 1;
+        restored += result.restored;
+      }
+    }
+
+    if (read > 0) {
+      deps.log({ event: 'law_refs_extracted', version: LAW_REF_EXTRACTOR_VERSION, read, citing, restored });
+    }
+    return { ok: true };
+  };
+}
+
+/**
  * Give every firm that has just signed up its last thirty days.
  *
  * Queued by app.sign_up the moment a firm is created, and every ten minutes by
@@ -289,6 +323,7 @@ export function createMaintenanceHandler(
     'expire-trials': createExpireTrialsHandler(deps),
     'extract-deadlines': createExtractDeadlinesHandler(deps),
     'backfill-new-firms': createBackfillHandler(deps),
+    'extract-law-refs': createExtractLawRefsHandler(deps),
   };
 
   return async (message) => {

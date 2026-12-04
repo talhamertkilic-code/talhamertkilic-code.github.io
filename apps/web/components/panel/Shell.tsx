@@ -45,6 +45,7 @@ const NAV: NavItem[] = [
     icon: DraftIcon,
     exact: true,
   },
+  { href: '/panel/takip', label: 'Takip listesi', icon: WatchIcon },
   { href: '/panel/takvim', label: 'Uyum takvimi', icon: CalendarIcon },
   { href: '/panel/derleme', label: 'Haftalık derleme', icon: CompilationIcon },
   { href: '/panel/muvekkiller', label: 'Müvekkiller', icon: ClientIcon, feature: 'clients' },
@@ -393,6 +394,15 @@ function CalendarIcon({ active }: IconProps) {
       <rect x="2.6" y="3.6" width="11.8" height="10.8" rx="1.6" stroke={stroke(active)} strokeWidth="1.4" />
       <path d="M2.6 7h11.8M5.8 2.2v2.6M11.2 2.2v2.6" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
       <path d="M6 10.4h1.4M9.6 10.4H11" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function WatchIcon({ active }: IconProps) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden>
+      <path d="M4.4 2.6h8.2v12l-4.1-2.9-4.1 2.9z" stroke={stroke(active)} strokeWidth="1.4" strokeLinejoin="round" />
+      <path d="M6.6 6.2h3.8" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

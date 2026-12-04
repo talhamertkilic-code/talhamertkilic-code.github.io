@@ -6,6 +6,7 @@ import {
   DECISIONS,
   RELEVANCE_RULES,
   STAND_IN_NOW,
+  WATCHED_LAWS,
   type DraftStatus,
   type PublishedChange,
 } from '@/lib/panel-data';
@@ -74,6 +75,12 @@ interface RelevanceState {
   setRuleState: (ruleId: string, state: RelevanceRule['state']) => { moved: number };
   /** Open publications a rule holds in low priority right now. */
   heldBy: (ruleId: string) => number;
+  /** The laws the firm follows (`/mevzuat/takip`). */
+  watched: number[];
+  /** Laws on the list that this publication cites or amends. */
+  watchedOf: (change: PublishedChange) => number[];
+  watch: (law: number) => { moved: number };
+  unwatch: (law: number) => { moved: number };
 }
 
 const InboxContext = createContext<RelevanceState | null>(null);
@@ -83,11 +90,13 @@ const OPEN: readonly DraftStatus[] = ['pending_review', 'edited'];
 function lowOpen(
   rules: readonly RelevanceRule[],
   closed: Record<string, unknown>,
+  watched: readonly number[],
 ): Map<string, RelevanceRule> {
   const out = new Map<string, RelevanceRule>();
   for (const change of CHANGES) {
     if (closed[change.id] || !OPEN.includes(change.status)) continue;
-    const rule = demotingRule(change, rules);
+    const citesWatchedLaw = change.lawRefs.some((r) => watched.includes(r.number));
+    const rule = demotingRule({ ...change, citesWatchedLaw }, rules);
     if (rule) out.set(change.id, rule);
   }
   return out;
@@ -107,12 +116,13 @@ export function InboxProvider({ children }: { children: ReactNode }) {
   const [closed, setClosed] = useState<Record<string, Closed>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [approvals, setApprovals] = useState<Record<string, Approval>>({});
+  const [watched, setWatched] = useState<number[]>(WATCHED_LAWS);
 
   const now = useMemo(() => new Date(STAND_IN_NOW), []);
   const suggestions = useMemo(() => suggestionsFrom(decisions, rules, now), [decisions, rules, now]);
   // Closed or approved in this session: no longer waiting, so no longer low.
   const decidedIds = useMemo(() => ({ ...closed, ...approvals }), [closed, approvals]);
-  const low = useMemo(() => lowOpen(rules, decidedIds), [rules, decidedIds]);
+  const low = useMemo(() => lowOpen(rules, decidedIds, watched), [rules, decidedIds, watched]);
 
   const discard = useCallback(
     (change: PublishedChange, reason: DiscardReasonKey, note: string) => {
@@ -140,7 +150,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       };
       const next = [...rules, rule];
       setRules(next);
-      const moved = movedBetween(low, lowOpen(next, decidedIds));
+      const moved = movedBetween(low, lowOpen(next, decidedIds, watched));
       setNotice(
         !accept
           ? 'Tamam, bunu bir daha sormayacağız.'
@@ -150,7 +160,7 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       );
       return { moved };
     },
-    [rules, low, decidedIds],
+    [rules, low, decidedIds, watched],
   );
 
   const clearNotice = useCallback(() => setNotice(null), []);
@@ -163,9 +173,28 @@ export function InboxProvider({ children }: { children: ReactNode }) {
     (ruleId: string, state: RelevanceRule['state']) => {
       const next = rules.map((r) => (r.id === ruleId ? { ...r, state, decidedAt: new Date().toISOString() } : r));
       setRules(next);
-      return { moved: movedBetween(low, lowOpen(next, decidedIds)) };
+      return { moved: movedBetween(low, lowOpen(next, decidedIds, watched)) };
     },
-    [rules, low, decidedIds],
+    [rules, low, decidedIds, watched],
+  );
+
+  const watch = useCallback(
+    (law: number) => {
+      if (watched.includes(law)) return { moved: 0 };
+      const next = [...watched, law].sort((a, b) => a - b);
+      setWatched(next);
+      return { moved: movedBetween(low, lowOpen(rules, decidedIds, next)) };
+    },
+    [watched, low, rules, decidedIds],
+  );
+
+  const unwatch = useCallback(
+    (law: number) => {
+      const next = watched.filter((n) => n !== law);
+      setWatched(next);
+      return { moved: movedBetween(low, lowOpen(rules, decidedIds, next)) };
+    },
+    [watched, low, rules, decidedIds],
   );
 
   const value = useMemo<RelevanceState>(() => {
@@ -201,8 +230,12 @@ export function InboxProvider({ children }: { children: ReactNode }) {
       clearNotice,
       setRuleState,
       heldBy: (ruleId) => [...low.values()].filter((r) => r.id === ruleId).length,
+      watched,
+      watchedOf: (change) => change.lawRefs.map((r) => r.number).filter((n) => watched.includes(n)),
+      watch,
+      unwatch,
     };
-  }, [rules, suggestions, closed, approvals, low, discard, decide, notice, clearNotice, approve, setRuleState]);
+  }, [rules, suggestions, closed, approvals, low, discard, decide, notice, clearNotice, approve, setRuleState, watched, watch, unwatch]);
 
   return <InboxContext.Provider value={value}>{children}</InboxContext.Provider>;
 }

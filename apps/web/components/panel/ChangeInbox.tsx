@@ -11,7 +11,8 @@ import {
   type PublishedChange,
 } from '@/lib/panel-data';
 import { subjectLabelTr, type RelevanceRule } from '@/lib/relevance';
-import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
+import { lawLabelTr, lawShortTr } from '@/lib/laws';
+import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR, type Topic } from '@/lib/taxonomy';
 import { useInbox } from './InboxContext';
 import { DecisionNotice, RelevanceSuggestion } from './RelevanceSuggestion';
 
@@ -45,6 +46,8 @@ const FILTERS: { key: Filter; label: string }[] = [
 export function ChangeInbox() {
   const [filter, setFilter] = useState<Filter>('pending_review');
   const [query, setQuery] = useState('');
+  const [watchedOnly, setWatchedOnly] = useState(false);
+  const [topic, setTopic] = useState<Topic | ''>('');
   const inbox = useInbox();
   const { notice, clearNotice } = inbox;
   // Said once: leaving the inbox clears it.
@@ -66,6 +69,8 @@ export function ChangeInbox() {
     const needle = query.trim().toLocaleLowerCase('tr');
     return CHANGES.filter((change) => {
       if (!matches(change, filter)) return false;
+      if (watchedOnly && inbox.watchedOf(change).length === 0) return false;
+      if (topic && !change.topics.includes(topic)) return false;
       if (!needle) return true;
       return (
         change.title.toLocaleLowerCase('tr').includes(needle) ||
@@ -74,7 +79,13 @@ export function ChangeInbox() {
         change.topics.some((t) => TOPIC_LABELS_TR[t].toLocaleLowerCase('tr').includes(needle))
       );
     });
-  }, [filter, query, matches]);
+  }, [filter, query, matches, watchedOnly, topic, inbox]);
+
+  // Only the subjects that appear, so the list never offers an empty filter.
+  const topicsPresent = useMemo(
+    () => [...new Set(CHANGES.flatMap((c) => c.topics))].sort((a, b) => TOPIC_LABELS_TR[a].localeCompare(TOPIC_LABELS_TR[b], 'tr')),
+    [],
+  );
 
   const counts = useMemo(() => {
     const map = new Map<Filter, number>();
@@ -97,11 +108,11 @@ export function ChangeInbox() {
         </div>
       )}
 
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-6 flex flex-col gap-3">
         <div
           role="tablist"
           aria-label="Durum"
-          className="flex gap-1 overflow-x-auto rounded-xl border border-black/8 bg-paper-50 p-1"
+          className="flex max-w-full gap-1 self-start overflow-x-auto rounded-xl border border-black/8 bg-paper-50 p-1"
         >
           {FILTERS.map((item) => {
             const active = filter === item.key;
@@ -127,7 +138,34 @@ export function ChangeInbox() {
           })}
         </div>
 
-        <label className="relative sm:w-[260px]">
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-pressed={watchedOnly}
+          onClick={() => setWatchedOnly((v) => !v)}
+          title="Yalnızca takip ettiğiniz kanunlara dokunan yayınlar"
+          className={`rounded-xl border px-3.5 py-2.5 text-[13px] transition-colors ${
+            watchedOnly ? 'border-brass-500/50 bg-brass-400/15 text-text-on-paper' : 'border-black/8 bg-paper-50 text-text-on-paper-muted hover:text-text-on-paper'
+          }`}
+        >
+          Takip listem
+        </button>
+        <label className="relative">
+          <span className="sr-only">Konu</span>
+          <select
+            value={topic}
+            onChange={(e) => setTopic(e.target.value as Topic | '')}
+            className="rounded-xl border border-black/8 bg-paper-50 py-2.5 pl-3 pr-8 text-[13px] text-text-on-paper focus:border-seal-500/40 focus:outline-none"
+          >
+            <option value="">Tüm konular</option>
+            {topicsPresent.map((t) => (
+              <option key={t} value={t}>
+                {TOPIC_LABELS_TR[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="relative min-w-[200px] flex-1">
           <span className="sr-only">Ara</span>
           <svg
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-on-paper-muted"
@@ -143,6 +181,7 @@ export function ChangeInbox() {
             className="w-full rounded-xl border border-black/8 bg-paper-50 py-2.5 pl-10 pr-3.5 text-[13.5px] text-text-on-paper placeholder:text-text-on-paper-muted/70 focus:border-seal-500/40 focus:outline-none"
           />
         </label>
+        </div>
       </div>
 
       {filter === 'low' && (
@@ -161,7 +200,12 @@ export function ChangeInbox() {
         <ul className="space-y-3">
           {visible.map((change) => (
             <li key={change.id}>
-              <ChangeRow change={change} status={inbox.statusOf(change)} demotedBy={inbox.demotedBy(change)} />
+              <ChangeRow
+                change={change}
+                status={inbox.statusOf(change)}
+                demotedBy={inbox.demotedBy(change)}
+                watched={inbox.watchedOf(change)}
+              />
             </li>
           ))}
         </ul>
@@ -180,10 +224,12 @@ function ChangeRow({
   change,
   status,
   demotedBy,
+  watched,
 }: {
   change: PublishedChange;
   status: DraftStatus;
   demotedBy: RelevanceRule | null;
+  watched: number[];
 }) {
   return (
     <Link
@@ -245,6 +291,15 @@ function ChangeRow({
               className="rounded-full border border-black/8 px-2.5 py-1 text-[12px] text-text-on-paper-muted"
             >
               {TOPIC_LABELS_TR[topic]}
+            </span>
+          ))}
+          {watched.map((law) => (
+            <span
+              key={law}
+              title={`Takip listenizdeki ${lawLabelTr(law)}${change.lawRefs.find((r) => r.number === law)?.relation === 'amends' ? ' değişiyor' : ' anılıyor'}`}
+              className="rounded-full border border-brass-500/40 bg-brass-400/15 px-2.5 py-1 text-[12px] text-text-on-paper"
+            >
+              takip · {lawShortTr(law)}
             </span>
           ))}
           {demotedBy && (

@@ -29,6 +29,7 @@ import { getDomainSettings, putDomainSettings, verifyDomain } from './domain-rou
 import { getNotificationSettings, patchNotificationSettings } from './notification-routes.js';
 import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relevance-routes.js';
 import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery-settings-routes.js';
+import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { exportSubject, eraseSubject } from './dsr-routes.js';
 import { getMe } from './onboarding-routes.js';
@@ -132,6 +133,9 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'PATCH /ayarlar/gonderim': () => patchDeliverySettingsRoute(deps, NOTHING, {}),
 
   'GET /mevzuat/guncellenenler': () => getLegislationUpdates(deps, NOTHING, new URLSearchParams()),
+  'GET /mevzuat/takip': () => getWatchList(deps, NOTHING),
+  'POST /mevzuat/takip': () => postWatchedLaw(deps, NOTHING, {}),
+  'DELETE /mevzuat/takip/:numara': () => deleteWatchedLaw(deps, NOTHING, '6698'),
 
   'GET /takvim': () => getCalendar(deps, NOTHING, new URLSearchParams()),
   'POST /takvim/abonelik': () => postCalendarFeed(deps, NOTHING),

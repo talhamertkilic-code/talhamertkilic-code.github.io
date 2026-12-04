@@ -262,6 +262,22 @@ Kutu bu nedenlerden öneri çıkarır; kendisi karar vermez.
   önceliğiyle doğar; kural değişince `app.reprioritise_open_drafts` açık
   taslakları yeniden değerlendirir. Onaylanmış taslaklara dokunulmaz.
 
+### 2.5 Takip listesi (2026-09-14)
+
+Büro, izlediği kanunları numarasıyla listeye ekler (`watched_laws`; kişi hakkında
+hiçbir şey tutmaz, yalnızca kanun numarası).
+
+- Her belgenin hangi kanunlara atıf yaptığı ya da hangilerini değiştirdiği,
+  belge kaydedilirken kurala dayalı olarak okunur (`extractLawReferences`,
+  `document_law_refs`; model kullanılmaz). Saatlik iş, eski belgeleri ve başka
+  yoldan gelenleri okur.
+- Yalnızca kanunlar sayılır: "… sayılı Resmî Gazete", "… sayılı Karar" ve
+  "… sayılı Kanun Hükmünde Kararname" atıf değildir.
+- **Takip listesindeki bir kanuna dokunan belge hiçbir öncelik kuralıyla geri
+  plana alınmaz** (`app.demoting_rule`), kritik belgeler gibi. Kanun listeye
+  eklenince açık taslaklar hemen yeniden değerlendirilir; atıflar sonradan
+  okunursa geri plandaki taslak öne alınır (`storeLawRefs`).
+
 ---
 
 ## 3. Gönderim

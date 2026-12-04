@@ -14,6 +14,7 @@ export * from './translations.js';
 export * from './backfill.js';
 export * from './relevance.js';
 export * from './delivery-settings.js';
+export * from './watched-laws.js';
 export * from './notifications.js';
 export * from './sending-domain.js';
 export * from './targeting.js';

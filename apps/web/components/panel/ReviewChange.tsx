@@ -12,6 +12,7 @@ import {
 } from '@/lib/panel-data';
 import { englishFor, englishIsStale, type EnglishText } from '@/lib/english';
 import { articleFrom, englishArticleFrom } from '@/lib/export/from-panel';
+import { lawLabelTr } from '@/lib/laws';
 import { discardReason, subjectLabelTr, type Suggestion } from '@/lib/relevance';
 import { summaryFor } from '@/lib/summaries';
 import type { TargetDocument } from '@/lib/targeting';
@@ -173,6 +174,20 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
         </svg>
         Yayımlananlar
       </Link>
+
+      {inbox.watchedOf(change).length > 0 && (
+        <p className="mb-4 rounded-xl border border-brass-500/35 bg-brass-400/[0.1] px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper">
+          <span className="font-semibold">Takip listenizde.</span>{' '}
+          {inbox
+            .watchedOf(change)
+            .map((law) => `${lawLabelTr(law)} ${change.lawRefs.find((r) => r.number === law)?.relation === 'amends' ? 'değişiyor' : 'anılıyor'}`)
+            .join('; ')}
+          .{' '}
+          <Link href="/panel/takip" className="underline underline-offset-4">
+            Takip listesi
+          </Link>
+        </p>
+      )}
 
       {demotedBy && (
         <p className="mb-4 rounded-xl border border-black/8 bg-paper-50 px-4 py-3 text-[13px] leading-[1.6] text-text-on-paper-muted">

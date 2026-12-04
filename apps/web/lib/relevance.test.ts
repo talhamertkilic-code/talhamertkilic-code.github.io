@@ -94,6 +94,12 @@ describe('what a rule moves aside', () => {
     expect(moved).toEqual(['d-6']);
   });
 
+  it('never moves a publication citing a law the firm follows', () => {
+    expect(
+      demotingRule({ topics: ['health'], sourceNameTr: 'Resmî Gazete', urgency: 'normal', citesWatchedLaw: true }, [health]),
+    ).toBeNull();
+  });
+
   it('never moves a critical publication', () => {
     expect(demotingRule({ topics: ['health'], sourceNameTr: 'Resmî Gazete', urgency: 'critical' }, [health])).toBeNull();
   });

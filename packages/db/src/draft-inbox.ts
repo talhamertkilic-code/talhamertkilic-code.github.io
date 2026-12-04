@@ -44,6 +44,8 @@ export interface DraftSummaryRow {
   origin: 'live' | 'backfill';
   /** `low` when one of the firm's relevance rules demoted it; never for a critical one. */
   priority: 'normal' | 'low';
+  /** Laws on the firm's watch list that this document cites or amends. */
+  watchedLaws: number[];
   createdAt: Date;
   approvedAt: Date | null;
 }
@@ -56,6 +58,8 @@ export interface ListDraftsOptions {
   before?: Date;
   /** Only this priority; both when absent. */
   priority?: 'normal' | 'low';
+  /** Only drafts citing a law on the firm's watch list. */
+  watchedOnly?: boolean;
 }
 
 export interface DraftPage {
@@ -103,6 +107,12 @@ export async function listDrafts(
         (d.body_tr is not null) as is_edited,
         d.origin,
         d.priority,
+        coalesce((
+          select array_agg(lr.law_number order by lr.law_number)
+            from document_law_refs lr
+            join watched_laws w on w.law_number = lr.law_number and w.org_id = d.org_id
+           where lr.document_id = d.document_id
+        ), '{}') as watched_laws,
         d.created_at,
         d.approved_at,
         doc.title as document_title,
@@ -126,6 +136,10 @@ export async function listDrafts(
         and (${options.before?.toISOString() ?? null}::timestamptz is null
              or d.created_at < ${options.before?.toISOString() ?? null}::timestamptz)
         and (${options.priority ?? null}::text is null or d.priority = ${options.priority ?? null}::text)
+        and (not ${options.watchedOnly === true} or exists (
+              select 1 from document_law_refs lr
+                join watched_laws w on w.law_number = lr.law_number and w.org_id = d.org_id
+               where lr.document_id = d.document_id))
       order by d.created_at desc
       -- One more than asked for, so "is there another page" is a fact rather
       -- than a guess that shows an empty page at the end.
@@ -158,6 +172,7 @@ export async function listDrafts(
       isEdited: r.is_edited === true,
       origin: r.origin === 'backfill' ? 'backfill' : 'live',
       priority: r.priority === 'low' ? 'low' : 'normal',
+      watchedLaws: ((r.watched_laws as number[] | null) ?? []).map(Number),
       createdAt: new Date(String(r.created_at)),
       approvedAt: r.approved_at ? new Date(String(r.approved_at)) : null,
     }));

@@ -145,6 +145,23 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
+    id: 'takip-listesi',
+    title: 'Belirli bir kanundaki değişiklikleri nasıl takip ederim?',
+    body: (
+      <>
+        <p>
+          <Link href="/panel/takip">Takip listesi</Link>’ne kanunun adını ya da numarasını yazın (ör. 6698, 6100). O
+          kanuna atıf yapan ya da onu değiştiren her yayın gelen kutusunda “takip” diye işaretlenir ve öne çıkar;
+          öncelik kurallarınız onu geri plana almaz. “Takip listem” düğmesi yalnızca bunları gösterir.
+        </p>
+        <p>
+          Atıflar yayımlanan metinden kurala dayalı olarak okunur (“6698 sayılı … Kanunu” biçimi); yapay zekâya
+          sorulmaz. Resmî Gazete sayıları, kurul kararları ve kanun hükmünde kararnameler kanun sayılmaz.
+        </p>
+      </>
+    ),
+  },
+  {
     id: 'web-sitesi',
     title: 'Onayladığım yazıyı web sitemde nasıl yayımlarım?',
     body: (

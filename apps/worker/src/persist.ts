@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
-import type { Database } from '@mr/db';
-import { contentHash } from '@mr/core';
+import { storeLawRefs, type Database } from '@mr/db';
+import { LAW_REF_EXTRACTOR_VERSION, contentHash, extractLawReferences } from '@mr/core';
 
 /**
  * Writing a processed document to the database.
@@ -74,6 +74,10 @@ export async function upsertDocument(
 
   const id = inserted[0]?.id;
   if (!id) throw new Error('document insert returned no id');
+  // Read before any draft is made from it: a firm following a law this
+  // document cites must not have it born in the low-priority tab. The hourly
+  // job covers every other way a document arrives.
+  await storeLawRefs(db, id, LAW_REF_EXTRACTOR_VERSION, extractLawReferences(input.bodyText));
   return { id, alreadyKnown: false };
 }
 
