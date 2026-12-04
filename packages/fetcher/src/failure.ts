@@ -16,7 +16,11 @@ export type FailureKind =
   | 'not_found'
   | 'server_error'
   | 'empty_parse'
-  | 'robots_excluded';
+  | 'robots_excluded'
+  /** The URL points somewhere we never send a request: see address-guard.ts. */
+  | 'blocked_address'
+  /** The answer was larger than we will hold in memory. */
+  | 'too_large';
 
 export type Reaction =
   /** Same plan, same URL, after a delay. The host asked us to wait. */
@@ -93,6 +97,15 @@ export function decideReaction(
     // plan on the same domain may sneak around.
     case 'robots_excluded':
       return { action: 'escalate', alert: true };
+
+    // A page of a source we trust linked somewhere inside a network. Nothing to
+    // retry and nothing to route around: a person looks at why.
+    case 'blocked_address':
+      return { action: 'escalate', alert: true };
+
+    // Retrying fetches the same oversized answer again.
+    case 'too_large':
+      return { action: 'next_plan', alert: true };
   }
 }
 

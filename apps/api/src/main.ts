@@ -375,7 +375,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (unsubscribeMatch?.[1]) {
     const refused = limited(req, RATE_LIMITS.unsubscribe, 'abonelik');
     if (refused) { send(res, refused); return; }
-    send(res, await unsubscribe(method, decodeURIComponent(unsubscribeMatch[1])));
+    // A malformed percent-escape throws. It used to reach the catch-all as a
+    // 500 and an error log line for every probe of a broken link (2026-09-13
+    // security audit); a token we generate never contains one, so it is simply
+    // not a token.
+    let token: string;
+    try {
+      token = decodeURIComponent(unsubscribeMatch[1]);
+    } catch {
+      send(res, { status: 404, contentType: 'text/plain; charset=utf-8', body: 'Bulunamadı' });
+      return;
+    }
+    send(res, await unsubscribe(method, token));
     return;
   }
 

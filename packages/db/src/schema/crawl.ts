@@ -57,6 +57,8 @@ export const fetchFailureKind = pgEnum('fetch_failure_kind', [
   'server_error',
   'empty_parse',     // 200 but nothing extracted - the most dangerous failure
   'robots_excluded',
+  'blocked_address', // the URL resolves inside a network: refused before any request
+  'too_large',       // the answer exceeded the size we will hold
 ]);
 
 /**

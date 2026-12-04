@@ -149,10 +149,16 @@ export function clientAddress(
 ): string {
   if (options.trustProxy) {
     const forwarded = headers['x-forwarded-for'];
-    const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-    // The left-most entry is the original client; the rest are proxies.
-    const first = value?.split(',')[0]?.trim();
-    if (first) return first;
+    const value = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
+    // The right-most entry: the one our proxy appended, the address it actually
+    // saw. The left-most is whatever the client chose to send - found in the
+    // 2026-09-13 security audit, where taking it meant one header per request
+    // was enough to walk past every limit. This assumes exactly one trusted
+    // proxy in front; behind two, the proxy's own configuration must replace
+    // the header rather than append to it.
+    const entries = value?.split(',').map((entry) => entry.trim()).filter(Boolean) ?? [];
+    const last = entries.at(-1);
+    if (last) return last;
   }
   return socketAddress ?? 'unknown';
 }

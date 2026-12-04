@@ -125,10 +125,24 @@ describe('clientAddress', () => {
     expect(clientAddress({ 'x-forwarded-for': '1.2.3.4' }, '10.0.0.1')).toBe('10.0.0.1');
   });
 
-  it('takes the left-most entry when the proxy is trusted', () => {
+  /**
+   * The right-most entry is the one our proxy appended; everything to its left
+   * came from the client. Taking the left-most - the first version - let one
+   * forged header per request walk past every limit.
+   */
+  it('takes the entry the trusted proxy appended, not the one the client sent', () => {
     expect(
-      clientAddress({ 'x-forwarded-for': '1.2.3.4, 10.0.0.9' }, '10.0.0.1', { trustProxy: true }),
-    ).toBe('1.2.3.4');
+      clientAddress({ 'x-forwarded-for': '6.6.6.6, 203.0.113.7' }, '10.0.0.1', { trustProxy: true }),
+    ).toBe('203.0.113.7');
+  });
+
+  it('cannot be rotated by a client that forges the header', () => {
+    const seen = new Set(
+      ['1.1.1.1', '2.2.2.2', '3.3.3.3'].map((forged) =>
+        clientAddress({ 'x-forwarded-for': `${forged}, 203.0.113.7` }, '10.0.0.1', { trustProxy: true }),
+      ),
+    );
+    expect([...seen]).toEqual(['203.0.113.7']);
   });
 
   it('falls back to the socket when the header is absent or empty', () => {

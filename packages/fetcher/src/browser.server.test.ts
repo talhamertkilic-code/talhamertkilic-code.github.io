@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBrowserPool, type BrowserPool } from './browser.js';
+import { assertPublicUrl } from './address-guard.js';
 import type { CrawlerIdentity } from './http.js';
 
 /**
@@ -71,6 +72,15 @@ describe.skipIf(!available)('browser channel against a local server', () => {
         });`);
         return;
       }
+      // A page whose script reaches for the cloud metadata service - what a
+      // defaced government page would do with a browser on our machine.
+      if (req.url === '/sizinti') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(`<html><body><div id="liste">Duyurular</div>
+          <script>fetch('http://169.254.169.254/latest/meta-data/').catch(() => {});</script>
+        </body></html>`);
+        return;
+      }
       if (req.url === '/forbidden') {
         res.writeHead(429, { 'retry-after': '120' });
         res.end('slow down');
@@ -83,7 +93,11 @@ describe.skipIf(!available)('browser channel against a local server', () => {
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    pool = createBrowserPool();
+    // The test server stands in for a public host; everything else is judged
+    // by the production rule.
+    pool = createBrowserPool({
+      addressGuard: (u) => (u.startsWith(base) ? Promise.resolve() : assertPublicUrl(u)),
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -155,4 +169,11 @@ describe.skipIf(!available)('browser channel against a local server', () => {
     expect(out.ok).toBe(true);
     expect(out.html).toContain('<nav>');
   }, 60_000);
+
+  /** Found in the 2026-09-13 security audit. */
+  it('refuses a page script that reaches for a private address', async () => {
+    const out = await pool.render(`${base}/sizinti`, { identity, settleMs: 500 });
+    expect(out.ok).toBe(true);
+    expect(out.blockedRequests).toBeGreaterThanOrEqual(1);
+  });
 });

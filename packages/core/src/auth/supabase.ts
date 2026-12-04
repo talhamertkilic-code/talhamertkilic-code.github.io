@@ -35,6 +35,11 @@ export interface SupabaseJwksOptions {
    */
   jwksUrl: string;
   audience?: string;
+  /**
+   * The expected `iss`. Derived from `jwksUrl` when omitted: Supabase issues as
+   * `https://<ref>.supabase.co/auth/v1`, the same base the key set is served from.
+   */
+  issuer?: string;
   now?: () => Date;
 }
 
@@ -61,6 +66,13 @@ export function supabaseJwksUrl(projectRef: string): string {
 export function createSupabaseAuthProvider(options: SupabaseAuthOptions): AuthProvider {
   const audience = options.audience ?? 'authenticated';
   const asymmetric = 'jwksUrl' in options;
+  // Checked as well as the signature - found missing in the 2026-09-13 security
+  // audit. The signature already ties a token to this project's key, so the
+  // check is defence in depth: it keeps a token minted for another purpose or
+  // project, should a key ever be shared or reused, from being accepted here.
+  const issuer = asymmetric
+    ? options.issuer ?? options.jwksUrl.replace(/\/\.well-known\/jwks\.json$/, '')
+    : undefined;
 
   /**
    * `createRemoteJWKSet` caches the key set and refetches on an unknown `kid`,
@@ -90,6 +102,7 @@ export function createSupabaseAuthProvider(options: SupabaseAuthOptions): AuthPr
           // secret, which is the algorithm-confusion attack itself.
           algorithms: asymmetric ? ['ES256', 'RS256'] : ['HS256'],
           audience,
+          ...(issuer ? { issuer } : {}),
           ...(options.now ? { currentDate: options.now() } : {}),
           // Supabase issues short-lived access tokens; a generous window is a
           // window, so only a few seconds of clock skew is allowed.

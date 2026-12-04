@@ -494,6 +494,7 @@ async function runFetch<T>(
   // what the browser channel costs an institution, and it is why subresources
   // are blocked rather than merely discouraged.
   let subrequests = 0;
+  let blockedRequests = 0;
 
   const outcome = await (async (): Promise<FetchOutcome> => {
     if (strategy !== 'browser') {
@@ -529,6 +530,7 @@ async function runFetch<T>(
       ...(browserWait?.settleMs ? { settleMs: browserWait.settleMs } : {}),
     });
     subrequests = rendered.requestCount;
+    blockedRequests = rendered.blockedRequests ?? 0;
 
     return {
       ok: rendered.ok,
@@ -680,7 +682,11 @@ async function runFetch<T>(
         select app.charge_domain_requests(${domain}, ${subrequests - 1})
       `);
     }
-    deps.log({ event: 'browser_rendered', url, domain, subrequests, ms: outcome.durationMs });
+    deps.log({
+      event: 'browser_rendered', url, domain, subrequests, ms: outcome.durationMs,
+      // A government page whose script reached for a private address.
+      ...(blockedRequests > 0 ? { blockedRequests } : {}),
+    });
   }
 
   if (conditional && sourceId) {
@@ -772,8 +778,12 @@ export async function markIndexUnread(
   `);
 }
 
-/** Failures that say the item is not there, rather than that the route is unwell. */
-const PERMANENT_FAILURES = ['not_found', 'forbidden', 'empty_parse'] as const;
+/**
+ * Failures that say the item is not there, rather than that the route is unwell.
+ * `blocked_address` and `too_large` belong here too: asking again changes
+ * neither where a link points nor how large its answer is.
+ */
+const PERMANENT_FAILURES = ['not_found', 'forbidden', 'empty_parse', 'blocked_address', 'too_large'] as const;
 
 /**
  * Should an item whose request failed be tried again on the next pass?
@@ -842,6 +852,8 @@ const FAILURE_TR: Record<string, string> = {
   not_found: 'bulunamadı (404)',
   server_error: 'sunucu hatası (5xx)',
   empty_parse: 'sayfa geldi, metin çıkmadı',
+  blocked_address: 'iç ağ adresine işaret ediyor, istek yapılmadı',
+  too_large: 'yanıt boyut sınırını aştı',
 };
 
 /**

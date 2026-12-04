@@ -143,12 +143,17 @@ describe('fetchOnce', () => {
     expect(sent.headers).not.toHaveProperty('If-None-Match');
   });
 
-  it('records where a redirect landed', async () => {
+  it('follows a redirect itself and records where it landed', async () => {
+    // One hop at a time, so every hop can pass the address check: fetch is
+    // asked not to follow, and the second request goes to the Location.
     const fetchImpl = vi
       .fn()
-      .mockResolvedValue(response({ url: 'https://example.gov.tr/final', body: 'x' }));
+      .mockResolvedValueOnce(response({ status: 302, headers: { location: '/final' } }))
+      .mockResolvedValueOnce(response({ body: 'x' }));
     const outcome = await fetchOnce('https://example.gov.tr/start', { identity, fetchImpl: fetchImpl as never });
     expect(outcome.finalUrl).toBe('https://example.gov.tr/final');
+    expect(fetchImpl.mock.calls[1]?.[0]).toBe('https://example.gov.tr/final');
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
   });
 });
 

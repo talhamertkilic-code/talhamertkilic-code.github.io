@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fetchOnce, type CrawlerIdentity } from './http.js';
+import { fetchOnce as fetchGuarded, type CrawlerIdentity, type PoliteFetchOptions } from './http.js';
+import { assertPublicUrl } from './address-guard.js';
 
 /**
  * The politeness layer against a real HTTP server, as the test rules require.
@@ -26,6 +27,15 @@ const identity: CrawlerIdentity = {
   contactEmail: 'info@example.test',
   infoUrl: 'https://example.test/bot',
 };
+
+/**
+ * The test server listens on 127.0.0.1, which the address guard refuses - by
+ * design. These tests are about what crosses the wire, so they turn it off;
+ * the guard's own tests below leave it on.
+ */
+function fetchOnce(url: string, options: PoliteFetchOptions) {
+  return fetchGuarded(url, { addressGuard: false, ...options });
+}
 
 let server: Server | null = null;
 
@@ -231,5 +241,113 @@ describe('what actually goes out on the wire', () => {
     expect(outcome.ok).toBe(true);
     expect(outcome.failureKind).toBeUndefined();
     expect(Buffer.from(outcome.body ?? new Uint8Array()).toString()).toContain('Checking');
+  });
+});
+
+describe('where a request may not go', () => {
+  /** Found in the 2026-09-13 security audit: nothing checked where a link pointed. */
+  it('refuses the local machine by default, and the server never hears of it', async () => {
+    let hits = 0;
+    const base = await serving((_req, res) => {
+      hits += 1;
+      res.end('iç');
+    });
+
+    const outcome = await fetchGuarded(`${base}/`, { identity });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.failureKind).toBe('blocked_address');
+    expect(hits).toBe(0);
+  });
+
+  /**
+   * The usual form of the attack: a public address that redirects inward. The
+   * test server stands in for the public host; the guard lets it through and
+   * judges the redirect target as it would in production.
+   */
+  it('checks every redirect hop, not just the first', async () => {
+    const base = await serving((_req, res) => {
+      res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' });
+      res.end();
+    });
+
+    const outcome = await fetchGuarded(`${base}/kurum`, {
+      identity,
+      addressGuard: (u) => (u.startsWith(base) ? Promise.resolve() : assertPublicUrl(u)),
+    });
+
+    expect(outcome.failureKind).toBe('blocked_address');
+    expect(outcome.finalUrl).toBe('http://169.254.169.254/latest/meta-data/');
+  });
+
+  it('gives up on a chain of redirects that does not end', async () => {
+    const base = await serving((req, res) => {
+      const n = Number(req.url?.slice(1) ?? '0');
+      res.writeHead(302, { location: `/${n + 1}` });
+      res.end();
+    });
+
+    const outcome = await fetchOnce(`${base}/0`, { identity });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.status).toBe(302);
+  });
+
+  it('turns a POST into a GET on a 303, as a browser would', async () => {
+    const seen: string[] = [];
+    const base = await serving((req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      if (req.url === '/ara') {
+        res.writeHead(303, { location: '/sonuc' });
+        res.end();
+        return;
+      }
+      res.end('sonuç');
+    });
+
+    const outcome = await fetchOnce(`${base}/ara`, {
+      identity, method: 'POST', body: '{"q":1}', contentType: 'application/json',
+    });
+
+    expect(outcome.ok).toBe(true);
+    expect(seen).toEqual(['POST /ara', 'GET /sonuc']);
+  });
+});
+
+describe('how much we will read', () => {
+  it('refuses an answer that declares itself too large, without reading it', async () => {
+    const base = await serving((_req, res) => {
+      res.writeHead(200, { 'content-length': String(5000) });
+      res.end('x'.repeat(5000));
+    });
+
+    const outcome = await fetchOnce(`${base}/`, { identity, maxBytes: 1024 });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.failureKind).toBe('too_large');
+  });
+
+  it('stops reading an undeclared stream at the ceiling', async () => {
+    const base = await serving((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      // Chunked, no length: only reading tells us how big it is.
+      for (let i = 0; i < 10; i += 1) res.write('y'.repeat(512));
+      res.end();
+    });
+
+    const outcome = await fetchOnce(`${base}/`, { identity, maxBytes: 2048 });
+
+    expect(outcome.failureKind).toBe('too_large');
+  });
+
+  it('reads an ordinary answer whole', async () => {
+    const base = await serving((_req, res) => {
+      res.end('z'.repeat(1500));
+    });
+
+    const outcome = await fetchOnce(`${base}/`, { identity, maxBytes: 2048 });
+
+    expect(outcome.ok).toBe(true);
+    expect(outcome.body?.byteLength).toBe(1500);
   });
 });

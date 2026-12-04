@@ -51,6 +51,8 @@ const NEVER_SELF_HEALING: ReadonlySet<FailureKind> = new Set<FailureKind>([
   'forbidden',
   'empty_parse',
   'robots_excluded',
+  'blocked_address',
+  'too_large',
 ]);
 
 /**
@@ -160,6 +162,10 @@ function describeKind(kind: FailureKind): string {
       return 'Zaman aşımı';
     case 'connection':
       return 'Bağlantı kurulamadı';
+    case 'blocked_address':
+      return 'Bağlantı iç ağ adresine işaret ediyor — istek yapılmadı, sayfa incelenmeli';
+    case 'too_large':
+      return 'Yanıt izin verilen boyutu aştı — okunmadı';
   }
 }
 

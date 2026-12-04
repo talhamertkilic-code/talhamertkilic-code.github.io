@@ -175,15 +175,32 @@ describe('asymmetric verification (the mode this project uses)', () => {
     return { provider, privateKey, publicKey, restore: () => { globalThis.fetch = originalFetch; } };
   }
 
-  async function es256Token(privateKey: CryptoKey, over: Record<string, unknown> = {}) {
+  async function es256Token(
+    privateKey: CryptoKey,
+    over: Record<string, unknown> = {},
+    issuer = 'https://example.test/auth/v1',
+  ) {
     return new SignJWT({ email: 'avukat@buro.av.tr', ...over })
       .setProtectedHeader({ alg: 'ES256', kid: 'test-key' })
       .setSubject('auth-subject-1')
       .setAudience('authenticated')
+      .setIssuer(issuer)
       .setIssuedAt()
       .setExpirationTime('1h')
       .sign(privateKey);
   }
+
+  /** Found missing in the 2026-09-13 security audit. */
+  it('refuses a token issued by anyone but this project', async () => {
+    const { provider, privateKey, restore } = await jwksProvider();
+    try {
+      await expect(
+        provider.verify(await es256Token(privateKey, {}, 'https://baska-proje.supabase.co/auth/v1')),
+      ).rejects.toThrow(AuthError);
+    } finally {
+      restore();
+    }
+  });
 
   it('accepts a token signed with the published key', async () => {
     const { provider, privateKey, restore } = await jwksProvider();

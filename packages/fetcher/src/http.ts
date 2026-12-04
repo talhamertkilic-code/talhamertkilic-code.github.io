@@ -1,4 +1,5 @@
 import { classifyStatus, parseRetryAfter, type FailureKind } from './failure.js';
+import { assertPublicUrl, BlockedAddressError, UnresolvableHostError } from './address-guard.js';
 
 /**
  * Polite HTTP fetching.
@@ -122,7 +123,29 @@ export interface PoliteFetchOptions {
   ifNoneMatch?: string | undefined;
   ifModifiedSince?: string | undefined;
   fetchImpl?: typeof fetch;
+  /**
+   * Where a request may go. See `address-guard.ts`.
+   *
+   * On by default for real requests. Off by default when `fetchImpl` is
+   * injected, because a test's fake server answers for hostnames that are never
+   * resolved and must not be: tests do not touch the network, DNS included. A
+   * test of the guard itself passes one in.
+   */
+  addressGuard?: ((url: string) => Promise<void>) | false;
+  /**
+   * The most we will read from one response. 50 MB by default.
+   *
+   * Nothing an institution publishes for us is near it - the largest seen is a
+   * 14 MB announcement list - and without a ceiling one endless or enormous
+   * answer is enough to exhaust the worker's memory and stop every source.
+   */
+  maxBytes?: number;
 }
+
+/** Hops before a chain of redirects is treated as broken. */
+const MAX_REDIRECTS = 5;
+
+const DEFAULT_MAX_BYTES = 50 * 1024 * 1024;
 
 /**
  * One request, with identity attached and failures classified.
@@ -133,78 +156,165 @@ export interface PoliteFetchOptions {
  */
 export async function fetchOnce(url: string, options: PoliteFetchOptions): Promise<FetchOutcome> {
   const doFetch = options.fetchImpl ?? fetch;
+  const guard =
+    options.addressGuard === false
+      ? null
+      : options.addressGuard ?? (options.fetchImpl ? null : (u: string) => assertPublicUrl(u));
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
 
-  const headers = buildHeaders(options.identity, {
-    ...(options.headers ?? {}),
-    ...(options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : {}),
-    ...(options.ifModifiedSince ? { 'If-Modified-Since': options.ifModifiedSince } : {}),
-    ...(options.contentType ? { 'Content-Type': options.contentType } : {}),
-    // A JSON endpoint asked for with an HTML Accept header sometimes answers with
-    // an error page. Say what we want when we know.
-    ...(options.contentType?.includes('json') ? { Accept: 'application/json' } : {}),
+  const headersFor = (contentType: string | undefined) =>
+    buildHeaders(options.identity, {
+      ...(options.headers ?? {}),
+      ...(options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : {}),
+      ...(options.ifModifiedSince ? { 'If-Modified-Since': options.ifModifiedSince } : {}),
+      ...(contentType ? { 'Content-Type': contentType } : {}),
+      // A JSON endpoint asked for with an HTML Accept header sometimes answers with
+      // an error page. Say what we want when we know.
+      ...(contentType?.includes('json') ? { Accept: 'application/json' } : {}),
+    });
+
+  let currentUrl = url;
+  let method = options.method ?? 'GET';
+  let body = options.body;
+  let contentType = options.contentType;
+
+  const failure = (
+    failureKind: FailureKind,
+    status: number | undefined = undefined,
+    extra: { contentType?: string | undefined; retryAfterMs?: number | undefined } = {},
+  ): FetchOutcome => ({
+    ok: false, status, body: undefined, contentType: extra.contentType,
+    failureKind, retryAfterMs: extra.retryAfterMs, durationMs: Date.now() - started,
+    finalUrl: currentUrl, etag: undefined, lastModified: undefined,
   });
 
   try {
-    const response = await doFetch(url, {
-      method: options.method ?? 'GET',
-      headers,
-      ...(options.body !== undefined ? { body: options.body } : {}),
-      signal: controller.signal,
-      redirect: 'follow',
-    });
-    const durationMs = Date.now() - started;
+    // Redirects are followed here, one hop at a time, rather than by fetch -
+    // so that every hop passes the same address check as the first. A public
+    // URL answering "302 → http://169.254.169.254/" is exactly the request the
+    // check exists to refuse, and automatic following would have made it.
+    for (let hop = 0; ; hop += 1) {
+      if (guard) await guard(currentUrl);
 
-    // 304 means nothing changed: a success that carries no body and costs the
-    // institution almost nothing. The best possible outcome for a poll.
-    if (response.status === 304) {
+      const response = await doFetch(currentUrl, {
+        method,
+        headers: headersFor(contentType),
+        ...(body !== undefined ? { body } : {}),
+        signal: controller.signal,
+        redirect: 'manual',
+      });
+
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
+        if (!location || hop >= MAX_REDIRECTS) {
+          return failure('not_found', response.status);
+        }
+        currentUrl = new URL(location, currentUrl).toString();
+        // 303 always, and 301/302 after a POST in practice, become a GET.
+        if (response.status === 303 || (method === 'POST' && response.status !== 307 && response.status !== 308)) {
+          method = 'GET';
+          body = undefined;
+          contentType = undefined;
+        }
+        continue;
+      }
+
+      const durationMs = Date.now() - started;
+
+      // 304 means nothing changed: a success that carries no body and costs the
+      // institution almost nothing. The best possible outcome for a poll.
+      if (response.status === 304) {
+        return {
+          ok: true, status: 304, body: undefined,
+          contentType: response.headers.get('content-type') ?? undefined,
+          failureKind: undefined, retryAfterMs: undefined, durationMs,
+          finalUrl: currentUrl,
+          // Echoed back on a 304 by most servers; when absent, the ones we sent
+          // are still valid, and the caller keeps what it had.
+          etag: response.headers.get('etag') ?? undefined,
+          lastModified: response.headers.get('last-modified') ?? undefined,
+        };
+      }
+
+      const failureKind = classifyStatus(response.status) ?? undefined;
+      const retryAfterMs = parseRetryAfter(response.headers.get('retry-after')) ?? undefined;
+
+      if (failureKind) {
+        await response.body?.cancel().catch(() => {});
+        return failure(failureKind, response.status, {
+          contentType: response.headers.get('content-type') ?? undefined,
+          retryAfterMs,
+        });
+      }
+
+      const read = await readCapped(response, maxBytes);
+      if (read === null) {
+        return failure('too_large', response.status, {
+          contentType: response.headers.get('content-type') ?? undefined,
+        });
+      }
+
       return {
-        ok: true, status: 304, body: undefined,
+        ok: true, status: response.status, body: read,
         contentType: response.headers.get('content-type') ?? undefined,
-        failureKind: undefined, retryAfterMs: undefined, durationMs,
-        finalUrl: response.url || url,
-        // Echoed back on a 304 by most servers; when absent, the ones we sent
-        // are still valid, and the caller keeps what it had.
+        failureKind: undefined, retryAfterMs: undefined, durationMs: Date.now() - started,
+        finalUrl: currentUrl,
         etag: response.headers.get('etag') ?? undefined,
         lastModified: response.headers.get('last-modified') ?? undefined,
       };
     }
-
-    const failureKind = classifyStatus(response.status) ?? undefined;
-    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after')) ?? undefined;
-
-    if (failureKind) {
-      return {
-        ok: false, status: response.status, body: undefined,
-        contentType: response.headers.get('content-type') ?? undefined,
-        failureKind, retryAfterMs, durationMs, finalUrl: response.url || url,
-        etag: undefined, lastModified: undefined,
-      };
-    }
-
-    const body = new Uint8Array(await response.arrayBuffer());
-    return {
-      ok: true, status: response.status, body,
-      contentType: response.headers.get('content-type') ?? undefined,
-      failureKind: undefined, retryAfterMs: undefined, durationMs,
-      finalUrl: response.url || url,
-      etag: response.headers.get('etag') ?? undefined,
-      lastModified: response.headers.get('last-modified') ?? undefined,
-    };
   } catch (error) {
-    const durationMs = Date.now() - started;
+    // Refused before any request: our rule, not the institution's answer.
+    if (error instanceof BlockedAddressError) return failure('blocked_address');
+    // Did not resolve when checked: a connection failure, with nothing sent.
+    if (error instanceof UnresolvableHostError) return failure('connection');
     const aborted = error instanceof Error && error.name === 'AbortError';
-    return {
-      ok: false, status: undefined, body: undefined, contentType: undefined,
-      failureKind: aborted ? 'timeout' : 'connection',
-      retryAfterMs: undefined, durationMs, finalUrl: url,
-      etag: undefined, lastModified: undefined,
-    };
+    return failure(aborted ? 'timeout' : 'connection');
   } finally {
     clearTimeout(timer);
   }
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/**
+ * The body, or null if it is larger than we will hold.
+ *
+ * A declared length over the ceiling is refused without reading; an undeclared
+ * one is read as a stream and abandoned the moment it crosses it.
+ */
+async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!response.body) return new Uint8Array(await response.arrayBuffer());
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /** Registrable domain, used as the politeness bucket key. */
