@@ -103,7 +103,7 @@ export default function DistanceContractPage() {
                 </table>
               </div>
               <ul>
-                <li>Fiyatlara KDV dahil değildir; KDV fatura üzerinde ayrıca gösterilir.</li>
+                <li>Yukarıdaki bedellere KDV dahildir; KDV tutarı fatura üzerinde ayrıca gösterilir.</li>
                 <li>Bedel dönem başında peşin, kredi ya da banka kartıyla, lisanslı bir ödeme kuruluşu aracılığıyla alınır. Kart ve fatura bilgileri Mevzudar’a ulaşmaz ve Mevzudar tarafından saklanmaz.</li>
                 <li>Abonelik, Hizmet Alan iptal edene kadar aynı dönem uzunluğuyla yenilenir; yenileme bedeli dönem başında alınır ve yenilemeden en az 7 gün önce e-postayla hatırlatılır.</li>
                 <li>

@@ -115,7 +115,7 @@ export default function TermsPage() {
                   verilir; hesabın silinmesi bu hakkı yenilemez.
                 </li>
                 <li>
-                  Ücretler Türk lirası ve KDV hariç ilan edilir (ör. Solo aylık{' '}
+                  Ücretler Türk lirası ve KDV dahil ilan edilir (ör. Solo aylık{' '}
                   {solo?.monthlyMinor ? `${formatTry(solo.monthlyMinor)} ₺` : '—'}, Büro aylık{' '}
                   {buro?.monthlyMinor ? `${formatTry(buro.monthlyMinor)} ₺` : '—'}). Yıllık ödemede on aylık bedel
                   alınır.

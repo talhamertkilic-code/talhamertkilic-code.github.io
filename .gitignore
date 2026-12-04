@@ -44,3 +44,8 @@ service-account*.json
 # be missing from every deploy.
 !apps/web/app/*.png
 !apps/web/public/icons/*.png
+
+# Third-party agent skills, installed per machine (`npx skills add ...`).
+# Tooling rather than product: they have their own upstream and their own
+# review, and a copy in here would be a fork nobody updates.
+/.agents/skills/

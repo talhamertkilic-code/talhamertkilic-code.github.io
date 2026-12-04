@@ -16,7 +16,7 @@
     "typecheck": "tsc --build --force",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run lint -w @mr/web",
     "format": "prettier --write .",
     "db:generate": "npm run db:generate -w @mr/db",
     "db:migrate": "npm run db:migrate -w @mr/db",

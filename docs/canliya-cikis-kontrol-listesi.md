@@ -346,9 +346,11 @@ tahminine izin vermiyor. Üretim bağımlılıklarında bilinen açık yok.
 2. **"Microsoft 365 hesabından gönderim"** kayıt sayfasında yazıyor; bu kurulumda
    Microsoft 365 kapalı (1M). Canlıdan önce ya Azure kaydı yapılır ya metin
    yalnız Gmail'e indirilir.
-3. **Fiyat tek kaynaktan gelmiyor:** site 2.000 / 4.000 ₺ gösteriyor,
-   veritabanında fiyat yok (`pricing_mode = unpriced`). Ödeme bağlanırken tek
-   kaynak seçilmeli (6C).
+3. **Fiyat tek kaynaktan gelmiyor:** site 2.400 / 4.800 ₺ (KDV dahil)
+   gösteriyor, veritabanında fiyat yok (`pricing_mode = unpriced`). Ödeme
+   bağlanırken tek kaynak seçilmeli (6C). Fiyat 2026-09-20'de KDV dahil olarak
+   güncellendi: Solo aylık 2.400 ₺ / yıllık 24.000 ₺, Büro aylık 4.800 ₺ /
+   yıllık 48.000 ₺, Partner teklif usulü.
 4. **Yeni alt işleyenler:** DPA "yeni alt işleyen eklenmeden 30 gün önce
    bildirilir" diyor. Sunucu, SMTP ve ödeme sağlayıcıları canlıya çıkıştan
    **önce** listeye yazılmalı; sonra eklenirse bürolara 30 gün önceden bildirim
@@ -712,6 +714,47 @@ doğrulama, günlükler, model sınırı, paket yetkisi.
   özetinden yapılıyor, onaylı taslaktan değil.
 - Paket değiştirme deneme süresini uzatmıyor, satılmayan paketi vermiyor,
   aboneliği API rolü yazamıyor.
+
+---
+
+## 6N. SEO ve GEO — arama ve yapay zekâ motorlarında görünürlük (2026-09-20)
+
+İki dış beceri kurularak (seo-geo, seo-audit) site ölçüldü. Ölçüm yerel
+sunucuda yapıldı; adres yayına alınınca aynı kontroller canlı adreste
+tekrarlanmalı.
+
+**Zaten doğru olanlar:** her sayfanın kendi başlığı, açıklaması ve canonical
+adresi var; üç dilde karşılıklı `hreflang` (x-default Türkçe) hem sayfa
+başlığında hem site haritasında; Open Graph ve Twitter kartları görselleriyle
+birlikte; `robots.txt` herkese açık (yapay zekâ tarayıcıları dahil) ama panel
+kapalı, panel ve operasyon sayfaları ayrıca `noindex`; site haritası 18 sayfayı
+`lastmod`/`changefreq` ile veriyor; her sayfada tek H1, altında H2'ler; her
+görselin alt metni var; güvenlik başlıkları yerinde.
+
+**Bulunan tek büyük eksik — yapısal veri (JSON-LD) hiç yoktu.** Arama motoru
+zengin sonuç için, yapay zekâ motoru ise *kimi alıntılayacağına* karar verirken
+bunu okur. Eklendi (`apps/web/lib/structured-data.ts`), üç dilde ve tek bir
+`@graph` içinde:
+- `Organization` (künye, logo, iletişim, Instagram),
+- `WebSite` (dil),
+- `SoftwareApplication` — **fiyatlar dahil**: Solo 2.400 ₺, Büro 4.800 ₺,
+  `valueAddedTaxIncluded: true`, Partner teklif usulü olduğu için teklifsiz,
+- `FAQPage` — sayfadaki 14 sorunun kendisi.
+
+Kural: her değer sayfanın okuduğu yerden okunur (fiyatlar `PLANS`, sorular
+locale'in kendi metni). Elle yazılmış bir JSON-LD bir ay içinde sayfayla
+çelişir ve sayfayla çelişen yapısal veri, hiç olmamasından kötüdür. Test bunu
+sabitliyor: teklifler `PLANS` ile aynı, sorular metinle aynı, çıktıda `<`
+kalmıyor (script etiketini erken kapatamaz).
+
+**Yan bulgu:** kök `npm run lint` `apps/web`'i hiç denetlemiyordu (eslint
+yapılandırması onu dışlıyor, uygulama kendi kendini denetliyor ama kimse
+çalıştırmıyordu). Üç React hatası orada birikmişti; ikisi düzeltildi
+(türetilmiş durumu efektle kopyalayan kalıp kaldırıldı), biri gerekçesiyle
+işaretlendi. Kök komut artık ikisini birden çalıştırıyor.
+
+**Sonraki adımlar (yayına alınca):** Google Rich Results Test ve Search Console
+doğrulaması; canlı adreste `site:mevzudar.com` ile dizinlenme kontrolü.
 
 ---
 

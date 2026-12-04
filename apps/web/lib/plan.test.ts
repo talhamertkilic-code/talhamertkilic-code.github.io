@@ -82,10 +82,20 @@ describe('limits', () => {
 
 describe('prices and schedules as the site prints them', () => {
   it('prints a yearly plan as ten months, and its monthly equivalent in whole lira', () => {
-    expect(formatTry(solo.yearlyTotalMinor ?? 0)).toBe('20.000');
-    expect(formatTry(yearlyMonthlyMinor(solo) ?? 0)).toBe('1.667');
-    expect(formatTry(yearlyMonthlyMinor(buro) ?? 0)).toBe('3.333');
+    // VAT-inclusive from 2026-09-20: 2.400 ₺ and 4.800 ₺ a month.
+    expect(formatTry(solo.monthlyMinor ?? 0)).toBe('2.400');
+    expect(formatTry(buro.monthlyMinor ?? 0)).toBe('4.800');
+    expect(formatTry(solo.yearlyTotalMinor ?? 0)).toBe('24.000');
+    expect(formatTry(yearlyMonthlyMinor(solo) ?? 0)).toBe('2.000');
+    expect(formatTry(yearlyMonthlyMinor(buro) ?? 0)).toBe('4.000');
     expect(yearlyMonthlyMinor(partner)).toBeNull();
+  });
+
+  /** Ten months for twelve, in both packages: the yearly line has to keep saying two are free. */
+  it('keeps the yearly total at ten times the monthly price', () => {
+    for (const plan of [solo, buro]) {
+      expect(plan.yearlyTotalMinor).toBe((plan.monthlyMinor ?? 0) * 10);
+    }
   });
 
   it('says a day set once when a source has two windows on it', () => {

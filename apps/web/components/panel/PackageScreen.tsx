@@ -170,8 +170,8 @@ export function PackageScreen() {
                   {price === null
                     ? 'büronuzun ölçeğine göre'
                     : cycle === 'yearly'
-                      ? `yıllık ${formatTry(plan.yearlyTotalMinor ?? 0)} ₺, KDV hariç`
-                      : 'aylık, KDV hariç'}
+                      ? `yıllık ${formatTry(plan.yearlyTotalMinor ?? 0)} ₺, KDV dahil`
+                      : 'aylık, KDV dahil'}
                 </p>
 
                 <ul className="mt-5 flex-1 space-y-2">

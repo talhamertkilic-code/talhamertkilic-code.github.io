@@ -38,8 +38,11 @@ export function OperationsBoard() {
 
   // Read once on mount rather than during render: localStorage does not exist
   // while this is prerendered, and a page that throws there never hydrates.
+  // The lint rule below is about state that could be derived during render;
+  // this cannot be - the value lives in the browser, which is not there yet.
   useEffect(() => {
     try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setToken(localStorage.getItem(TOKEN_KEY) ?? '');
       // The API's address, when nobody has typed one yet. On the real site the
       // page's own origin is the wrong answer - /operasyon there is this page,
@@ -80,7 +83,9 @@ export function OperationsBoard() {
     }
   }, [apiBase, token]);
 
+  // `load` marks itself as loading before it awaits, which is the point of it.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
     const timer = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(timer);
@@ -344,9 +349,12 @@ function Unlock({
   apiBase: string;
 }) {
   const [value, setValue] = useState('');
-  const [api, setApi] = useState(apiBase);
-
-  useEffect(() => setApi(apiBase), [apiBase]);
+  // Null until somebody types: the field shows the address the page worked out
+  // (localStorage, then the build's own, then the origin) and follows it while
+  // it is still being worked out. Mirroring it into state needed an effect that
+  // set state on every change of it, which is a render chasing a render.
+  const [typed, setTyped] = useState<string | null>(null);
+  const api = typed ?? apiBase;
 
   return (
     <div className="mx-auto max-w-[460px] px-5 py-24">
@@ -366,7 +374,7 @@ function Unlock({
           API adresi
           <input
             value={api}
-            onChange={(event) => setApi(event.target.value)}
+            onChange={(event) => setTyped(event.target.value)}
             placeholder="https://api.mevzudar.com"
             className="mt-1 w-full rounded-xl border border-white/12 bg-ink-850 px-4 py-3 text-[14px] text-text-on-ink"
           />

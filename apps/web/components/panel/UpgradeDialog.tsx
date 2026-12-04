@@ -82,7 +82,7 @@ export function UpgradeDialog({
             <p className="cite text-text-on-paper-muted">
               {target.monthlyMinor === null
                 ? 'teklif usulü'
-                : `${formatTry(target.monthlyMinor)} ₺ / ay · KDV hariç`}
+                : `${formatTry(target.monthlyMinor)} ₺ / ay · KDV dahil`}
             </p>
           </div>
           <ul className="mt-3.5 space-y-2">

@@ -61,7 +61,7 @@ export function LockedFeature({ feature, preview }: { feature: GatedFeature; pre
             <div className="rounded-2xl border border-black/8 bg-white p-5">
               <p className="display text-[20px] text-text-on-paper">{target.nameTr}</p>
               <p className="cite mt-1 text-text-on-paper-muted">
-                {target.monthlyMinor === null ? 'teklif usulü' : `${formatTry(target.monthlyMinor)} ₺ / ay · KDV hariç`}
+                {target.monthlyMinor === null ? 'teklif usulü' : `${formatTry(target.monthlyMinor)} ₺ / ay · KDV dahil`}
               </p>
               <ul className="mt-4 space-y-2">
                 {target.featuresTr.slice(1).map((line) => (

@@ -9,6 +9,7 @@ import { Trust } from './Trust';
 import { Pricing } from './Pricing';
 import { Faq } from './Faq';
 import { Closing } from './Closing';
+import { landingJsonLd } from '@/lib/structured-data';
 import { copyFor } from '@/lib/copy';
 import { comparisonText } from '@/lib/copy/comparison';
 import { faqText, navText, planCards, pricingText } from '@/lib/copy/props';
@@ -32,6 +33,14 @@ export function LandingPage({ locale }: { locale: Locale }) {
 
   return (
     <div lang={locale}>
+      {/* What this page says, in the form a search or answer engine reads it.
+          Built from the same copy and the same price table the page renders,
+          because structured data that contradicts the page is worse than none. */}
+      <script
+        type="application/ld+json"
+        // Escaped in `landingJsonLd`: a `<` inside would end this element early.
+        dangerouslySetInnerHTML={{ __html: landingJsonLd(locale) }}
+      />
       <Nav text={navText(copy)} locale={locale} translated />
       <main id="icerik">
         <Hero copy={copy} locale={locale} />

@@ -221,8 +221,8 @@ export const PLANS: readonly Plan[] = [
     key: 'solo',
     nameTr: 'Solo',
     taglineTr: 'Tek avukat ve küçük ofisler için',
-    monthlyMinor: 200_000,
-    yearlyTotalMinor: 2_000_000,
+    monthlyMinor: 240_000,
+    yearlyTotalMinor: 2_400_000,
     // The lawyer who signed up, and nobody else (20260915100000). Team work is
     // Büro's and Partner's.
     seats: 1,
@@ -238,8 +238,8 @@ export const PLANS: readonly Plan[] = [
     key: 'buro',
     nameTr: 'Büro',
     taglineTr: 'Müvekkiline kendi hesabından yazan bürolar için',
-    monthlyMinor: 400_000,
-    yearlyTotalMinor: 4_000_000,
+    monthlyMinor: 480_000,
+    yearlyTotalMinor: 4_800_000,
     seats: 6,
     clientDelivery: true,
     clientLimit: 50,
