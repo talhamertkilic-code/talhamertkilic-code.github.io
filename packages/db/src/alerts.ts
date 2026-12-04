@@ -172,3 +172,66 @@ export async function claimResolvedAlerts(
     durationMinutes: Number(r.duration_minutes),
   }));
 }
+
+/**
+ * Every open p3, for the daily digest.
+ *
+ * A separate query rather than filtering `openAlerts`, because that one is
+ * capped and ordered so p1 comes first: on a bad night the cap would drop
+ * exactly the alerts this digest exists to carry. Nothing else reads p3s, so
+ * anything lost here is lost for good.
+ */
+export async function openP3Alerts(db: Database, limit = 100): Promise<PendingAlert[]> {
+  const rows = await db.execute<{
+    id: string;
+    dedupe_key: string;
+    message_tr: string;
+    runway_minutes: number | null;
+    occurrence_count: number;
+    first_seen_at: string | Date;
+    acknowledged_at: string | Date | null;
+    last_notified_at: string | Date | null;
+    notification_count: number;
+  }>(sql`
+    select id, dedupe_key, message_tr, runway_minutes, occurrence_count,
+           first_seen_at, acknowledged_at, last_notified_at, notification_count
+    from operator_alerts
+    where resolved_at is null and severity = 'p3'
+    order by occurrence_count desc, first_seen_at
+    limit ${limit}
+  `);
+
+  return rows.map((r) => ({
+    id: r.id,
+    dedupeKey: r.dedupe_key,
+    severity: 'p3',
+    messageTr: r.message_tr,
+    runwayMinutes: r.runway_minutes,
+    occurrenceCount: Number(r.occurrence_count),
+    firstSeenAt: asDate(r.first_seen_at),
+    acknowledged: r.acknowledged_at !== null,
+    resolved: false,
+    lastNotifiedAt: r.last_notified_at === null ? null : asDate(r.last_notified_at),
+    notificationCount: Number(r.notification_count),
+  }));
+}
+
+/**
+ * When this worker's consumers last proved they were running.
+ *
+ * The dead man's switch reads it, and reading it is half the check: the query
+ * itself is the round trip that proves the database is reachable. A switch that
+ * only proved the process was alive would keep reassuring an external monitor
+ * while the worker sat unable to read a single job - the most likely real
+ * failure, and the one it would be worst to be quiet about.
+ */
+export async function freshestHeartbeatAt(db: Database, workerId: string): Promise<Date | null> {
+  const rows = await db.execute<{ last_seen_at: string | Date | null }>(sql`
+    select max(last_seen_at) as last_seen_at
+    from worker_heartbeats
+    where worker_id = ${workerId} or worker_id like ${`${workerId}:%`}
+  `);
+
+  const value = rows[0]?.last_seen_at;
+  return value === null || value === undefined ? null : asDate(value);
+}

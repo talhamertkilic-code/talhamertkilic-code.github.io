@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   acknowledgementBroadcast,
+  formatP3Digest,
+  type DigestAlert,
   decideSend,
   p1RepeatIntervalMs,
   resolutionBroadcast,
@@ -91,5 +93,46 @@ describe('resolutionBroadcast', () => {
     expect(out.chatIds).toEqual(['111', '222']);
     expect(out.textTr).toContain('Çözüldü');
     expect(out.textTr).toContain('12 dk');
+  });
+});
+
+describe('formatP3Digest', () => {
+  const NOW = new Date('2026-09-10T06:00:00Z');
+  const alert = (over: Partial<DigestAlert> = {}): DigestAlert => ({
+    messageTr: 'Saklama süpürmesi tavana çarptı: audit_log.',
+    occurrenceCount: 1,
+    firstSeenAt: new Date('2026-09-10T03:40:00Z'),
+    ...over,
+  });
+
+  /**
+   * Until this existed every p3 was computed, stored and delivered to nobody:
+   * decideSend refuses to push one and nothing collected them either.
+   */
+  it('gathers the open p3 alerts into one message', () => {
+    const text = formatP3Digest([alert(), alert({ messageTr: 'Yedek plan devrede.' })], NOW);
+    expect(text).toContain('2 açık uyarı');
+    expect(text).toContain('Saklama süpürmesi');
+    expect(text).toContain('Yedek plan devrede.');
+  });
+
+  /** What makes a p3 matter is repetition, so that leads. */
+  it('leads with how often, not with how long', () => {
+    expect(formatP3Digest([alert({ occurrenceCount: 4 })], NOW)).toContain('4 kez');
+  });
+
+  it('falls back to age for a one-off that has not gone away', () => {
+    expect(formatP3Digest([alert({ firstSeenAt: new Date('2026-09-07T06:00:00Z') })], NOW)).toContain(
+      '3 gündür',
+    );
+  });
+
+  /**
+   * A daily message saying nothing happened is how a channel becomes wallpaper.
+   * Proving we are alive belongs to the dead man's switch, which is outside the
+   * system and does not need us to be well enough to write it.
+   */
+  it('says nothing when there is nothing', () => {
+    expect(formatP3Digest([], NOW)).toBeNull();
   });
 });

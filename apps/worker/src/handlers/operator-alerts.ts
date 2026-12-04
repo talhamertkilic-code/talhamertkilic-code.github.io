@@ -3,12 +3,20 @@ import {
   acknowledgeKeyboard,
   decideSend,
   formatAlert,
+  formatP3Digest,
   resolutionBroadcast,
   sendToAll,
   type TelegramConfig,
 } from '@mr/alerts';
-import { claimResolvedAlerts, openAlerts, recordAlertNotified, type Database } from '@mr/db';
+import {
+  claimResolvedAlerts,
+  openAlerts,
+  openP3Alerts,
+  recordAlertNotified,
+  type Database,
+} from '@mr/db';
 import type { Handler } from '../consumer.js';
+import type { HandlerResult } from '../outcome.js';
 
 /**
  * Pushing operator alerts to the people who can do something about them.
@@ -29,7 +37,7 @@ import type { Handler } from '../consumer.js';
  * database, an alert path that needs more of it never leaves the building.
  */
 
-const payloadSchema = z.object({ job: z.literal('operator-alerts') });
+const payloadSchema = z.object({ job: z.enum(['operator-alerts', 'alert-digest']) });
 
 export interface OperatorAlertDeps {
   db: Database;
@@ -60,6 +68,9 @@ export function createOperatorAlertHandler(deps: OperatorAlertDeps, fallback: Ha
     }
 
     const now = (deps.now ?? (() => new Date()))();
+
+    if (parsed.data.job === 'alert-digest') return digest(now);
+
     const open = await openAlerts(deps.db);
 
     let sent = 0;
@@ -154,4 +165,45 @@ export function createOperatorAlertHandler(deps: OperatorAlertDeps, fallback: Ha
     // minutes away.
     return { ok: true };
   };
+
+  /**
+   * Once a day, everything p3 that is still open.
+   *
+   * p3 has no other way out. `decideSend` refuses to push one on its own and
+   * nothing collected them, so until this ran every p3 was computed, stored and
+   * delivered to nobody - the retention sweep at its cap, and a source running
+   * on a degraded fallback route.
+   */
+  async function digest(now: Date): Promise<HandlerResult> {
+    if (!deps.telegram) {
+      deps.log({ event: 'alert_digest_skipped', reason: 'telegram_not_configured' });
+      return { ok: true };
+    }
+
+    const open = await openP3Alerts(deps.db);
+    const text = formatP3Digest(open, now);
+
+    if (text === null) {
+      // Nothing to say. A daily message saying so is how a channel becomes
+      // wallpaper, and proving we are alive is the dead man's switch's job.
+      deps.log({ event: 'alert_digest_empty' });
+      return { ok: true };
+    }
+
+    const results = await sendToAll(deps.telegram, text, {
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+    });
+    const delivered = results.filter((r) => r.ok).map((r) => `telegram:${r.chatId}`);
+
+    if (delivered.length > 0) {
+      // Recorded like any other send: the table should say what went out. It
+      // does not make a p3 closure announceable - claim_resolved_alerts excludes
+      // p3, because interrupting for the end of something never worth
+      // interrupting for at the start is still an interruption.
+      for (const alert of open) await recordAlertNotified(deps.db, alert.id, delivered);
+    }
+
+    deps.log({ event: 'alert_digest_sent', alerts: open.length, chats: delivered.length });
+    return { ok: true };
+  }
 }

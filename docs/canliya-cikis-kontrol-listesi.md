@@ -95,11 +95,13 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | # | Yapılacak | Neden |
 |---|---|---|
 | 4.1 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` doldurulmuş | **Tek eksik bu.** Kanal 2026-09-10'da bağlandı: iki dakikada bir açık alarmlar gönderiliyor, "Üstlendim" düğmesi okunuyor, kapanış duyuruluyor. Token boşken worker açılışta uyarı basar ve hiçbir şey göndermez — `operator_alerts` dolar, kimse duymaz |
-| 4.2 | `HEALTHCHECK_PING_URL` (healthchecks.io, ücretsiz) | Sistemin tamamı ölürse içerideki hiçbir alarm bunu bildiremez |
+| 4.2 | `HEALTHCHECK_PING_URL` (healthchecks.io, ücretsiz) | Sistemin tamamı ölürse içerideki hiçbir alarm bunu bildiremez. 2026-09-10'da bağlandı: worker dakikada bir, **ancak veritabanı cevap verdikten sonra** ping atıyor. Sadece "süreç ayakta" diyen bir düğme, iş okuyamayan bir worker'ı sağlıklı gösterirdi. Kontrol başarısızsa `${url}/fail` gönderiliyor — susmak da işe yarardı ama izleyicinin bekleme süresi kadar geç kalırdı |
+| 4.2b | Ping aralığı, izleyicideki **grace period**'dan belirgin olarak kısa olmalı | Ping 60 sn'de bir; healthchecks.io tarafında period 1 dk / grace en az 5 dk önerilir. Grace çok kısaysa tek bir yavaş sorgu sahte alarm üretir |
 | 4.3 | Alarm sohbeti Rahatsız Etmeyin'i delecek şekilde ayarlı | P1 uyandırmalı |
 | 4.4 | P1 alarmı uçtan uca denenmiş | Kanalın gerçekten çalıştığını olay anında öğrenmek geç olur |
 | 4.5 | **Düğme denenmiş**: alarm gelsin, "Üstlendim"e bas, tekrarın durduğunu ve diğer telefona "X üstlendi" düştüğünü gör | Düğmenin görünüp hiçbir şey yapmaması, kanalı susturmanın en hızlı yolu — bu ürün ilk günlerinde tam olarak öyleydi |
 | 4.6 | Bot **grup sohbetine değil**, her operatörün özel sohbetine bağlı | Yalnızca `TELEGRAM_CHAT_IDS`'teki sohbetlerden gelen basışlar kabul edilir; listede olmayan sohbet sessizce reddedilir ve log'a düşer |
+| 4.7 | P3 günlük özeti geliyor mu — **09:00 (TR)** | P3 kesintiye değmez, ama hiç ulaşmaması ayrı bir arızaydı: 2026-09-10'a kadar her p3 hesaplanıp tabloya yazılıyor ve **kimseye iletilmiyordu**. Sessiz bir gün mesaj üretmez; her gün "bir şey yok" diyen bir kanal duvar kâğıdına döner |
 
 > **Bilinen açık:** Üstlenilen bir alarm bir daha hiç ses çıkarmaz. Bu bilinçli
 > ("üstlenmenin ödülü sessizliktir"), ama üstlenip unutulan bir p1 sonsuza kadar

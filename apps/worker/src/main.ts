@@ -12,6 +12,7 @@ import { createOperatorAlertHandler } from './handlers/operator-alerts.js';
 import { createSmtpSender } from '@mr/delivery';
 import { parseChatIds } from '@mr/alerts';
 import { startTelegramInbox } from './telegram-inbox.js';
+import { startDeadMansSwitch } from './dead-mans-switch.js';
 
 /**
  * Worker entry point.
@@ -199,8 +200,28 @@ if (operatorChannel) {
   );
 }
 
+// The only alarm that cannot come from inside. Everything else here is raised by
+// code running in this process, so none of it can report this process's death.
+if (config.HEALTHCHECK_PING_URL) {
+  handles.push(
+    startDeadMansSwitch({
+      db: db.owner,
+      pingUrl: config.HEALTHCHECK_PING_URL,
+      workerId: config.WORKER_ID,
+      log: (event) => logger.info(event),
+    }),
+  );
+} else {
+  logger.warn('no dead man switch: HEALTHCHECK_PING_URL is unset, so nothing watches for our death');
+}
+
 logger.info(
-  { workerId: config.WORKER_ID, queues: handles.length, operatorAlerts: operatorChannel !== null },
+  {
+    workerId: config.WORKER_ID,
+    queues: handles.length,
+    operatorAlerts: operatorChannel !== null,
+    deadMansSwitch: config.HEALTHCHECK_PING_URL !== undefined,
+  },
   'worker started',
 );
 

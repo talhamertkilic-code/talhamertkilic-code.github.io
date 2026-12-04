@@ -77,10 +77,6 @@ const PLANNED: Record<string, string> = {
   SUPABASE_URL: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
   SUPABASE_ANON_KEY: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
 
-  // Not deferrals - unbuilt. Both are alerting legs the go-live checklist and
-  // docs/specs describe as existing. See the commit that removes them.
-  HEALTHCHECK_PING_URL: 'GAP: the dead man switch is documented but not implemented',
-  ALERT_DIGEST_EMAIL: 'GAP: p3 alerts are stored and delivered to nobody',
 };
 
 describe('.env.example and the config schema', () => {

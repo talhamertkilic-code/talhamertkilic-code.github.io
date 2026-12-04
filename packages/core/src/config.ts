@@ -142,6 +142,17 @@ const envSchema = z.object({
   /** Comma-separated chat ids: one per operator, so alerts reach every phone. */
   TELEGRAM_CHAT_IDS: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
+  /**
+   * The dead man's switch: an external monitor that alarms when we stop pinging.
+   *
+   * The only alarm that cannot come from inside. Every other alert in this
+   * system is raised by code running in it, so none of them can report the
+   * system's own death - and this variable sat in the template for days with no
+   * code reading it, which meant the whole worker could stop and the only signal
+   * would have been an absence nobody was watching for.
+   */
+  HEALTHCHECK_PING_URL: z.preprocess(emptyAsUndefined, z.url().optional()),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

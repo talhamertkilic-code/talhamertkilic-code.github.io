@@ -107,3 +107,50 @@ export function resolutionBroadcast(
     textTr: `🟢 Çözüldü (${resolvedByName}, ${durationMinutes} dk sürdü).\n\n${alertMessageTr}`,
   };
 }
+
+/**
+ * The daily p3 digest.
+ *
+ * `decideSend` refuses to push a p3 on its own - it is explicitly not worth
+ * interrupting anyone for - and until this existed nothing collected them
+ * either. So every p3 was computed, written to `operator_alerts`, and delivered
+ * to nobody: the retention sweep hitting its cap, and the alert packages/fetcher
+ * raises when a source falls back to a degraded route, whose own comment says we
+ * still need to know today.
+ *
+ * What makes a p3 matter is repetition, so the digest leads with that rather
+ * than with the message: one night at the retention cap is normal, four nights
+ * running means deletion is losing to accumulation.
+ */
+export interface DigestAlert {
+  messageTr: string;
+  occurrenceCount: number;
+  firstSeenAt: Date;
+}
+
+/**
+ * Returns null when there is nothing to report.
+ *
+ * A daily message saying nothing happened is how a channel becomes wallpaper,
+ * and the thing it would prove - that we are still alive - is the dead man's
+ * switch's job, which is outside the system and does not depend on us being
+ * well enough to write it.
+ */
+export function formatP3Digest(alerts: readonly DigestAlert[], now: Date): string | null {
+  if (alerts.length === 0) return null;
+
+  const lines = [`🟡 Günlük P3 özeti — ${alerts.length} açık uyarı`, ''];
+
+  for (const alert of alerts) {
+    const days = Math.floor((now.getTime() - alert.firstSeenAt.getTime()) / 86_400_000);
+    const age =
+      alert.occurrenceCount > 1 ? `${alert.occurrenceCount} kez`
+      : days >= 1 ? `${days} gündür`
+      : 'bugün';
+    lines.push(`• ${alert.messageTr} (${age})`);
+  }
+
+  lines.push('');
+  lines.push('P3 kesintiye değmez; tekrar ederse değer.');
+  return lines.join('\n');
+}

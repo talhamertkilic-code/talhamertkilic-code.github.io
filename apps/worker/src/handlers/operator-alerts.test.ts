@@ -8,6 +8,7 @@ vi.mock('@mr/db', async (importOriginal) => {
   return {
     ...actual,
     openAlerts: vi.fn(),
+    openP3Alerts: vi.fn(),
     recordAlertNotified: vi.fn(),
     claimResolvedAlerts: vi.fn(),
   };
@@ -17,11 +18,13 @@ type Mock = ReturnType<typeof vi.fn>;
 
 async function stubs(): Promise<{
   openAlerts: Mock;
+  openP3Alerts: Mock;
   recordAlertNotified: Mock;
   claimResolvedAlerts: Mock;
 }> {
   return (await import('@mr/db')) as unknown as {
     openAlerts: Mock;
+    openP3Alerts: Mock;
     recordAlertNotified: Mock;
     claimResolvedAlerts: Mock;
   };
@@ -77,6 +80,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   const s = await stubs();
   s.openAlerts.mockResolvedValue([]);
+  s.openP3Alerts.mockResolvedValue([]);
   s.claimResolvedAlerts.mockResolvedValue([]);
 });
 
@@ -309,5 +313,82 @@ describe('telling people it is over', () => {
     );
 
     expect(s.claimResolvedAlerts).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * p3 had no way out at all. decideSend refuses to push one - it is explicitly
+ * not worth interrupting anyone for - and nothing collected them either, so
+ * every p3 was computed, written to the table and delivered to nobody. Two real
+ * producers were feeding it: the retention sweep at its cap, and a source
+ * running on a degraded fallback route.
+ */
+describe('the daily p3 digest', () => {
+  const p3 = {
+    ...p1,
+    id: 'a-3',
+    severity: 'p3' as const,
+    messageTr: 'Saklama süpürmesi tavana çarptı: audit_log.',
+    occurrenceCount: 4,
+  };
+
+  it('gathers the open p3 alerts into one message per chat', async () => {
+    const s = await stubs();
+    s.openP3Alerts.mockResolvedValue([p3]);
+    const posted: unknown[] = [];
+
+    const result = await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', posted) }),
+      fallback,
+    )(message({ job: 'alert-digest' }));
+
+    expect(result).toEqual({ ok: true });
+    expect(posted).toHaveLength(2);
+    expect(String((posted[0] as { text: string }).text)).toContain('Saklama süpürmesi');
+    expect(String((posted[0] as { text: string }).text)).toContain('4 kez');
+  });
+
+  /** The table should say what went out, for p3 as for anything else. */
+  it('records the send against every alert in it', async () => {
+    const s = await stubs();
+    s.openP3Alerts.mockResolvedValue([p3]);
+
+    await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', []) }),
+      fallback,
+    )(message({ job: 'alert-digest' }));
+
+    expect(s.recordAlertNotified).toHaveBeenCalledWith({}, 'a-3', [
+      'telegram:111',
+      'telegram:222',
+    ]);
+  });
+
+  /**
+   * A daily message saying nothing happened is how a channel becomes wallpaper,
+   * and proving we are alive belongs to the dead man's switch - which lives
+   * outside the system and does not need us well enough to write it.
+   */
+  it('sends nothing on a quiet day', async () => {
+    const posted: unknown[] = [];
+
+    await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', posted) }),
+      fallback,
+    )(message({ job: 'alert-digest' }));
+
+    expect(posted).toHaveLength(0);
+  });
+
+  it('does not push the open p1 alerts as a side effect', async () => {
+    const s = await stubs();
+    s.openP3Alerts.mockResolvedValue([p3]);
+
+    await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', []) }),
+      fallback,
+    )(message({ job: 'alert-digest' }));
+
+    expect(s.openAlerts).not.toHaveBeenCalled();
   });
 });
