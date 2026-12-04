@@ -246,7 +246,17 @@ export const drafts = pgTable(
     ...timestamps,
   },
   (t) => [
-    unique('drafts_org_summary_unique').on(t.orgId, t.summaryId),
+    /**
+     * One instrument, one draft.
+     *
+     * This was (org_id, summary_id), which let a document summarised in three
+     * styles become three drafts for one firm - and since the inbox lists
+     * drafts, a lawyer's morning showed the same regulation three times, each
+     * with its own approve button. The draft is the firm's review of the
+     * instrument; the style is only which shared summary that review started
+     * from.
+     */
+    unique('drafts_org_document_unique').on(t.orgId, t.documentId),
     index('drafts_org_status_idx').on(t.orgId, t.status, t.createdAt),
   ],
 );

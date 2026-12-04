@@ -19,14 +19,13 @@ const crawlPayloadSchema = z.object({
 });
 
 export interface CrawlDeps {
-  pipeline: Omit<PipelineDeps, 'persistForOrgId'>;
+  pipeline: PipelineDeps;
   log: (event: Record<string, unknown>) => void;
   /**
-   * The firm drafts are created for while there is exactly one. Left unset the
-   * run reads and stores documents without producing drafts, which is the right
-   * behaviour before any firm has signed up.
+   * Read without writing. Left unset the pass stores what it finds and creates a
+   * draft for every firm subscribed to the source, which is the whole point.
    */
-  persistForOrgId?: string | undefined;
+  dryRun?: boolean | undefined;
   /** Injected in tests. */
   today?: () => string;
   /** Injected in tests; the clock the staleness check reads. */
@@ -159,7 +158,7 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
 
     try {
       const result = await adapter.run(
-        { ...deps.pipeline, persistForOrgId: deps.persistForOrgId },
+        { ...deps.pipeline, dryRun: deps.dryRun },
         date,
         tier,
       );

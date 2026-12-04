@@ -46,6 +46,7 @@ import {
   patchNotificationSettings,
 } from './notification-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
+import { getMe, postSignUp } from './onboarding-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -340,6 +341,38 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         send(res, response);
         return;
       }
+      throw error;
+    }
+  }
+
+  // The front door. The only endpoints a valid token with no firm behind it may
+  // reach: everything below resolves a membership and refuses without one, which
+  // is a closed loop for somebody who has just created an account.
+  if (url.pathname === '/baslangic' || url.pathname === '/ben') {
+    if (!product) {
+      send(res, {
+        status: 501,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'Kimlik doğrulama yapılandırılmamış.' }),
+      });
+      return;
+    }
+
+    try {
+      const refused = limited(req, RATE_LIMITS.authenticated, 'baslangic');
+      if (refused) { send(res, refused); return; }
+
+      if (url.pathname === '/ben' && method === 'GET') {
+        send(res, await getMe(product, req.headers.authorization));
+        return;
+      }
+      if (url.pathname === '/baslangic' && method === 'POST') {
+        send(res, await postSignUp(product, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+    } catch (error) {
+      const response = bodyErrorResponse(error) ?? authErrorResponse(error);
+      if (response) { send(res, response); return; }
       throw error;
     }
   }

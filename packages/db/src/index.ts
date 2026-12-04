@@ -14,3 +14,4 @@ export * from './targeting.js';
 export * as schema from './schema/index.js';
 export * from './legislation.js';
 export * from './robots.js';
+export * from './onboarding.js';

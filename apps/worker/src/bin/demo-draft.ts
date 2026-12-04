@@ -47,6 +47,15 @@ try {
     on conflict (org_id, user_id) do nothing
   `);
 
+  // The demo firm subscribes like any other firm. Drafts are no longer created
+  // for a firm named in the pipeline's options: they go to whoever has the
+  // source switched on, which is what happens in production.
+  await db.owner.execute(sql`
+    insert into org_sources (org_id, source_id)
+    select ${orgId}::uuid, s.id from sources s where s.status = 'active'
+    on conflict (org_id, source_id) do nothing
+  `);
+
   const result = await runResmiGazete(
     {
       db: db.owner,
@@ -59,7 +68,6 @@ try {
       dailyBudget: 50,
       workerId: config.WORKER_ID,
       log: (e) => console.error('[log]', JSON.stringify(e)),
-      persistForOrgId: orgId,
     },
     date,
     { maxItems: 1, styles: ['executive'] },

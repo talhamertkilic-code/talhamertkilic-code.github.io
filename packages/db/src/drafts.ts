@@ -254,10 +254,23 @@ export async function createDraftAndQueueTargeting(
   input: { orgId: string; documentId: string; summaryId: string },
 ): Promise<{ id: string; created: boolean }> {
   return withTenant(db, input.orgId, async (tx) => {
+    // One instrument, one draft. A document summarised in several styles used to
+    // produce a draft per style, which showed a lawyer the same regulation three
+    // times in one morning, each with its own approve button. The style is which
+    // shared summary the review started from; changing it edits the draft rather
+    // than creating another.
+    //
+    // Doing nothing on conflict also means a discarded draft is not resurrected
+    // when the document is seen again. The lawyer said no, and a pipeline that
+    // re-asks is one that wears them down until they stop reading.
+    //
+    // The comment sits here rather than inside the template, because a backtick
+    // in a SQL comment ends the template literal and the error surfaces as a
+    // parse failure ten lines further down.
     const rows = await tx.execute<{ id: string }>(sql`
       insert into drafts (org_id, document_id, summary_id)
       values (${input.orgId}::uuid, ${input.documentId}::uuid, ${input.summaryId}::uuid)
-      on conflict (org_id, summary_id) do nothing
+      on conflict (org_id, document_id) do nothing
       returning id
     `);
 
@@ -282,7 +295,7 @@ export async function createDraftAndQueueTargeting(
 
     const existing = await tx.execute<{ id: string }>(sql`
       select id from drafts
-      where org_id = ${input.orgId}::uuid and summary_id = ${input.summaryId}::uuid
+      where org_id = ${input.orgId}::uuid and document_id = ${input.documentId}::uuid
     `);
     const id = existing[0]?.id;
     if (!id) throw new Error('draft neither created nor found');

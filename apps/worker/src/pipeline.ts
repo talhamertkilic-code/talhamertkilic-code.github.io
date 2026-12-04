@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   cachedRobots,
   createDraftAndQueueTargeting,
+  orgsSubscribedTo,
   recordLegislationUpdates,
   storeRobots,
   type Database,
@@ -79,11 +80,17 @@ export interface PipelineDeps {
   workerId: string;
   log: (event: Record<string, unknown>) => void;
   /**
-   * When set, everything produced is stored and a draft is created for this
-   * firm. Left unset the run is a dry read - useful for trying a prompt change
-   * against a real day without filling the database with throwaway rows.
+   * Read without writing: useful for trying a prompt change against a real day
+   * without filling the database with throwaway rows.
+   *
+   * This replaced `persistForOrgId`, a single firm id from when exactly one firm
+   * was imagined. It conflated two unrelated questions - whether to store the
+   * shared document and its summaries, which is global and has nothing to do
+   * with any firm, and which firms get a draft, which is now every firm
+   * subscribed to the source. With two firms the second would have received
+   * nothing, silently.
    */
-  persistForOrgId?: string | undefined;
+  dryRun?: boolean | undefined;
   /**
    * Injected in tests. Tests never reach a live site (CLAUDE.md), and the
    * politeness gate is the part that most needs exercising: whether a robots
@@ -205,6 +212,79 @@ async function robotsVerdictFor(
 export type PoliteResult<T> =
   | { ok: true; value: T }
   | { ok: false; reason: PoliteFailure };
+
+/** A summary variant available for a document, with the id it was stored under. */
+export interface StoredSummary {
+  id: string;
+  style: string;
+  audience: string;
+}
+
+/**
+ * Which stored variant a firm's draft points at.
+ *
+ * The firm's chosen style when we have it. When we do not - the style failed its
+ * citation check today, or the firm picked one this source never produces - the
+ * firm still hears that the instrument exists, in another voice. Silence would be
+ * the worse answer by a distance: a missed regulation is the failure the product
+ * exists to prevent, and a lawyer cannot notice one that was never mentioned.
+ */
+export function chooseSummary(
+  available: readonly StoredSummary[],
+  preferredStyle: string | null,
+): StoredSummary | null {
+  if (available.length === 0) return null;
+  return available.find((s) => s.style === preferredStyle) ?? available[0] ?? null;
+}
+
+/**
+ * Give every subscribing firm its draft of this document.
+ *
+ * One draft per firm, in the style that firm reads this source in. This is the
+ * organisation-level fan-out that `persistForOrgId` stood in for: the pipeline
+ * used to create drafts for a single hardcoded firm, so a second firm would have
+ * received nothing at all and nothing would have said so.
+ *
+ * The summaries themselves are global and cached (CLAUDE.md: AI cost is
+ * O(documents), never O(documents x tenants)). What is per-firm is which variant
+ * their draft points at, and that costs nothing - the variants already exist.
+ *
+ * Written once and called from both the cache-hit path and the fresh-summary
+ * path, because those are the two places that would otherwise drift apart, and
+ * the way they would drift is one of them quietly serving one firm.
+ */
+async function fanOutToSubscribers(
+  deps: PipelineDeps,
+  sourceId: string,
+  documentId: string,
+  available: readonly StoredSummary[],
+): Promise<string[]> {
+  if (available.length === 0) return [];
+
+  const orgs = await orgsSubscribedTo(deps.db, sourceId);
+  const draftIds: string[] = [];
+
+  for (const org of orgs) {
+    const chosen = chooseSummary(available, org.preferredStyle);
+    if (!chosen) continue;
+
+    const draft = await createDraftAndQueueTargeting(deps.db, {
+      orgId: org.orgId,
+      documentId,
+      summaryId: chosen.id,
+    });
+    draftIds.push(draft.id);
+  }
+
+  if (orgs.length === 0) {
+    // Not an error: before the first firm signs up this is every document, and
+    // the work is not wasted - the document and its summaries are stored, so the
+    // first firm to arrive reads them without paying for the model again.
+    deps.log({ event: 'no_subscribers', sourceId, documentId });
+  }
+
+  return draftIds;
+}
 
 /**
  * Take the politeness lease, run one request, parse it, release the lease with
@@ -540,7 +620,7 @@ export async function runResmiGazete(
     // than per tenant, so the hundredth firm following a regulation pays nothing
     // for it. Without this check the pipeline would re-summarise every run and
     // the O(documents) design would be decorative.
-    if (deps.persistForOrgId) {
+    if (!deps.dryRun && sourceId) {
       const known = await findDocumentByText(deps.db, extracted.bodyText);
       if (known) {
         const cached = await findCachedSummaries(
@@ -549,18 +629,16 @@ export async function runResmiGazete(
         );
 
         if (cached.length > 0) {
-          const draftIds: string[] = [];
-          for (const c of cached) {
-            await bumpUseCount(deps.db, c.id);
-            const draft = await createDraftAndQueueTargeting(deps.db, {
-              orgId: deps.persistForOrgId,
-              documentId: known.id,
-              summaryId: c.id,
-            });
-            draftIds.push(draft.id);
-          }
+          for (const c of cached) await bumpUseCount(deps.db, c.id);
 
-          deps.log({ event: 'cache_hit', url: item.url, summaries: cached.length });
+          const draftIds = await fanOutToSubscribers(
+            deps, sourceId, known.id,
+            cached.map((c) => ({ id: c.id, style: c.style, audience: c.audience })),
+          );
+
+          deps.log({
+            event: 'cache_hit', url: item.url, summaries: cached.length, drafts: draftIds.length,
+          });
           processed.push({
             item, classification: null, dropped: false, needsTriage: false,
             summaries: cached.map((c) => ({
@@ -660,8 +738,8 @@ export async function runResmiGazete(
     // Persist only what survived verification. A summary that failed its
     // citation check must not reach the database, because anything in `drafts`
     // is something a lawyer may approve without looking further.
-    const draftIds: string[] = [];
-    if (deps.persistForOrgId && sourceId && summaries.length > 0) {
+    let draftIds: string[] = [];
+    if (!deps.dryRun && sourceId && summaries.length > 0) {
       const doc = await upsertDocument(deps.db, {
         sourceId,
         sourceUrl: item.url,
@@ -683,6 +761,10 @@ export async function runResmiGazete(
         classifierVersion: deps.classifyModel,
       });
 
+      // Every variant is stored, because the cache is global: the hundredth firm
+      // following this regulation reads a summary already paid for. Which
+      // variant each firm's draft points at is decided below, per firm.
+      const stored: StoredSummary[] = [];
       for (const s of summaries) {
         const summaryId = await persistSummary(deps.db, {
           documentId: doc.id,
@@ -696,13 +778,10 @@ export async function runResmiGazete(
           outputTokens: 0,
           citations: verifiedForPersist,
         });
-        const draft = await createDraftAndQueueTargeting(deps.db, {
-          orgId: deps.persistForOrgId,
-          documentId: doc.id,
-          summaryId,
-        });
-        draftIds.push(draft.id);
+        stored.push({ id: summaryId, style: s.style, audience: s.audience });
       }
+
+      draftIds = await fanOutToSubscribers(deps, sourceId, doc.id, stored);
     }
 
     processed.push({

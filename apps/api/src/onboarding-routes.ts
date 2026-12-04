@@ -1,0 +1,153 @@
+import { z } from 'zod';
+import { bearerToken, type AuthProvider } from '@mr/core';
+import { currentContext, signUp, type Database } from '@mr/db';
+import type { HttpResponse } from './unsubscribe.js';
+
+/**
+ * The front door.
+ *
+ * These two are the only endpoints that a caller with a valid token but no
+ * membership may reach. Everything else goes through `authenticate`, which
+ * resolves the firm from the database and refuses when there is none - correct
+ * for the rest of the product, and a closed loop for somebody who has just
+ * created an account: they could authenticate perfectly and be refused forever,
+ * because nothing existed to make them a member of anything.
+ *
+ * So these verify the token and stop there, deliberately, without resolving a
+ * membership. They are the only place in the codebase that does.
+ */
+
+export interface OnboardingDeps {
+  db: Database;
+  auth: AuthProvider;
+  log?: (event: Record<string, unknown>) => void;
+}
+
+const signUpSchema = z
+  .object({
+    // A name, not a slug. The handle is derived, because a firm typing its own
+    // subdomain is a firm typing a DNS label, and the two failure modes - taken,
+    // and not a legal label - are ours to handle rather than theirs.
+    buroAdi: z.string().trim().min(2, 'Büro adı en az iki karakter olmalı').max(120),
+    adSoyad: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
+function json(status: number, payload: unknown): HttpResponse {
+  return {
+    status,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify(payload),
+    headers: { 'Cache-Control': 'no-store, private' },
+  };
+}
+
+/**
+ * POST /baslangic - create the firm.
+ *
+ * Idempotent by design rather than by accident: a second call from somebody who
+ * already has a membership returns what they have. A double-submitted form is
+ * not a request for a second law firm, and the alternative - an error - leaves a
+ * person who has just signed up looking at a failure for something that worked.
+ */
+export async function postSignUp(
+  deps: OnboardingDeps,
+  authorization: string | undefined,
+  body: unknown,
+): Promise<HttpResponse> {
+  const verified = await deps.auth.verify(bearerToken(authorization));
+
+  const parsed = signUpSchema.safeParse(body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    return json(400, {
+      error: `Geçersiz alan: ${first?.path.join('.') || 'gövde'} — ${first?.message ?? 'beklenmeyen değer'}`,
+    });
+  }
+
+  const membership = await signUp(deps.db, {
+    authSubject: verified.subject,
+    email: verified.email,
+    fullName: parsed.data.adSoyad ?? null,
+    organizationName: parsed.data.buroAdi,
+  });
+
+  // Identifiers and the firm's own name, never the person's address: a log line
+  // lives under a different retention rule from the table the address is in.
+  deps.log?.({
+    event: 'organization_created',
+    orgId: membership.orgId,
+    userId: membership.userId,
+    slug: membership.orgSlug,
+  });
+
+  return json(201, {
+    buro: {
+      id: membership.orgId,
+      ad: membership.orgName,
+      kisaAd: membership.orgSlug,
+    },
+    rol: membership.role,
+    paket: membership.planKey,
+    notTr:
+      'Büronuz Solo paketiyle açıldı. Müvekkil listesi ve müvekkile e-posta gönderimi ' +
+      'Büro paketinde; onu açtığınızda büro kendi müvekkillerinin kişisel verisi ' +
+      'üzerinde veri sorumlusu olur, bu yüzden ayrıca ve bilerek seçilir.',
+  });
+}
+
+/**
+ * GET /ben - who the caller is and what the firm may do.
+ *
+ * The panel's first request. It answers 404 rather than 401 for a valid token
+ * with no firm behind it, because those are different situations for the caller:
+ * one means "sign in again", the other means "you have not created a firm yet",
+ * and a front end that cannot tell them apart will send a signed-in person back
+ * to the login screen in a loop.
+ */
+export async function getMe(
+  deps: OnboardingDeps,
+  authorization: string | undefined,
+): Promise<HttpResponse> {
+  const verified = await deps.auth.verify(bearerToken(authorization));
+  const context = await currentContext(deps.db, verified.subject);
+
+  if (!context) {
+    return json(404, {
+      error: 'Bu hesap henüz bir büroya bağlı değil.',
+      eylem: 'baslangic',
+      notTr: 'Devam etmek için POST /baslangic ile büronuzu oluşturun.',
+    });
+  }
+
+  return json(200, {
+    kullanici: {
+      id: context.userId,
+      eposta: context.email,
+      adSoyad: context.fullName,
+      rol: context.role,
+    },
+    buro: {
+      id: context.orgId,
+      ad: context.orgName,
+      kisaAd: context.orgSlug,
+      // The firm is the data controller for its clients and we are the
+      // processor; until this is signed they cannot add a recipient, and a
+      // database trigger enforces that rather than this screen.
+      kvkkSozlesmesiKabulTarihi: context.dpaAcceptedAt?.toISOString() ?? null,
+    },
+    paket: {
+      anahtar: context.planKey,
+      ad: context.planNameTr,
+      fiyatlandirmaKipi: context.pricingMode,
+      abonelikDurumu: context.subscriptionStatus,
+      // Read from app.org_has_entitlement, which is the only authority. The
+      // panel uses it to decide what to draw and never to decide what is allowed.
+      muvekkileGonderim: context.clientDeliveryEnabled,
+    },
+    kaynaklar: {
+      acik: context.activeSourceCount,
+      toplam: context.availableSourceCount,
+    },
+  });
+}
