@@ -3,7 +3,7 @@
 Geliştirme ortamında çalışan ama üretimde **sessizce** bozulan şeylerin listesi.
 Buradaki maddelerin çoğu unutulduğunda hata vermez — sadece çalışmaz.
 
-Son güncelleme: 2026-09-19.
+Son güncelleme: 2026-09-20.
 
 ---
 
@@ -559,6 +559,60 @@ vermiyorsa tarih yoktur, model kullanılmaz.
 - Panel derlemesi örnek veriyle çalışıyor (panel ↔ API bağlantısı).
 - Gönderim başarısızlığı hukukçuya bildirilmiyor: kalıcı hata veritabanında
   duruyor, panelde gösterilecek — bildirim fazı.
+
+---
+
+## 6K. Faz 5 — müvekkiller (2026-09-20)
+
+Vaatler: "Müvekkilden e-posta adresi, segment ve sabit listelerden seçilen
+profil etiketleri; adını bile tutmayız", "müvekkil verisi yapay zekâya gitmez",
+"çıkana bir daha yazılmaz", "'verimi verin' ya da 'silin' derse tek tıkla",
+"DPA onaylanmadan müvekkil kaydı açılamaz", "50 müvekkile kadar liste;
+Excel/CSV ile toplu yükleme".
+
+**Doğrulandı (API rolüyle, canlı şemada denendi):**
+- Şemada ad, telefon, adres alanı yok; profil kapalı listelerle CHECK'li.
+- DPA tetikleyicisi, paket hakkı (RLS politikası), sahip/avukat kontrolü ve
+  50'lik sınır **veritabanında**: sınıra gelince mesaj net, Solo hiç ekleyemiyor.
+- Abonelikten çıkış: satırı işaretliyor, bastırma listesine yazıyor, kuyruktaki
+  ve paketlenmiş kalemleri iptal ediyor, denetim kaydı düşüyor — hepsi tek
+  işlemde. Çıkmış müvekkil yeniden eklenemiyor; içe aktarmada da atlanıyor.
+- Çıkış bağlantısı GET ile kimseyi çıkarmıyor (tarayıcı/tarayıcı-koruma önden
+  açar); onay formu POST'a gidiyor. Bilinmeyen ve bilinen adres aynı sayfayı
+  görüyor, yani uç bir adres sorgulama aracına dönmüyor. İletide
+  `List-Unsubscribe` + tek tık başlığı var.
+- Silme (KVKK): adres `silindi-…@erased.invalid` oluyor, rıza kaydı (kaynak ve
+  tarih) delil olarak kalıyor, koltuk boşalıyor. Büro kapanınca **her** müvekkil
+  aynı yolla siliniyor.
+- Toplu yükleme sunucuda önce paket hakkını, DPA'yı, sınırı, dosya içi
+  tekrarları, bastırma listesini ve çıkmışları kontrol ediyor; hiçbiri sessizce
+  geçmiyor.
+
+**Bulunup düzeltilen — üçü de yüklemede, büronun listeyi teslim ettiği tek ekran:**
+1. **Dosyanın başındaki başlık satırı her şeyi bozuyordu.** "MÜVEKKİL LİSTESİ –
+   2026" ve boş bir satır (bir insanın tuttuğu listenin olağan hâli) başlık
+   sayılıyor, gerçek başlık veri satırına dönüyor ve **hiçbir satır**
+   yüklenemiyordu. Artık sütun adını taşıyan ilk satır başlık kabul ediliyor
+   (en fazla 10 satır aşağıya kadar); satır numaraları Excel'deki gibi kalıyor.
+2. **"Ali Veli &lt;ali@ornek.com&gt;" reddediliyordu** — oysa Outlook/CRM
+   dışa aktarımlarının olağan biçimi. Artık adres alınıyor, ad tarayıcıda
+   düşürülüyor ve sunucuya hiç gitmiyor (kırmızı çizgi #6).
+3. **Yalnızca adres içeren dosya baştan sona yüklenemiyordu.** Segment zorunlu
+   ve bunu ürün kendiliğinden dolduramaz (kırmızı çizgi #3: kime ne gideceğini
+   segment belirler). Artık önizlemede büro bir kez söyleyebiliyor: "hepsi
+   yatırımcı / hepsi girişimci / ikisi de / boş kalsın". Varsayılan yok;
+   söylenmedikçe hiçbir şey doldurulmuyor, adresi bozuk satır yine reddediliyor.
+
+**Karar bekleyen iki şey (ürün kararı, kod hazır değil):**
+- **Abonelikten çıkan müvekkil 50'lik kontenjanda yer tutmaya devam ediyor.**
+  Panelde bilinçli olarak böyle yazılmış. Bir daha yazılamayacak bir adres için
+  koltuk tutmak, "50 müvekkile kadar liste" vaadiyle çelişiyor; `recipients_in_use`
+  içinden çıkarılması bir satırlık değişiklik (kayıt delil olarak yine kalır).
+- **Çıkmış müvekkil yeniden onay verirse kaydedilecek yol yok.** Hata mesajı
+  "yeni bir onay alınması gerekir" diyor ama o onayı işleyecek uç yok; bastırma
+  listesinden kimse (sahip bile) satır silemiyor — bu da bilinçli. İlk müşteriler
+  için ya mesaj "kaydı biz açarız" demeli ya da kanıtlı bir yeniden onay yolu
+  yazılmalı.
 
 ---
 

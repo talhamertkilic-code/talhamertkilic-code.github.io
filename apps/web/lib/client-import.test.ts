@@ -2,7 +2,17 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { decodeText, interpret, normalise, parseCsv, readClientFile, readXlsx, templateCsv } from './client-import';
+import {
+  NO_SEGMENT,
+  decodeText,
+  interpret,
+  normalise,
+  parseCsv,
+  readClientFile,
+  readXlsx,
+  templateCsv,
+  withSegments,
+} from './client-import';
 
 /**
  * Reading a firm's client spreadsheet, in the two dialects a Turkish office has.
@@ -100,6 +110,51 @@ describe('the template we offer', () => {
     const parsed = interpret([['bir@ornek.com'], ['iki@ornek.com']]);
     expect(parsed.rows.map((r) => r.email)).toEqual(['bir@ornek.com', 'iki@ornek.com']);
     // No segment column: every row says so, rather than the import guessing one.
-    expect(parsed.rows[0]?.problems).toEqual(['Segment yok: yatırımcı, girişimci ya da her ikisi.']);
+    expect(parsed.rows[0]?.problems).toEqual([NO_SEGMENT]);
+  });
+});
+
+/** The shapes a real firm's spreadsheet turns out to have. */
+describe('a list as a firm actually keeps it', () => {
+  it('finds the header under the title the firm put above it', () => {
+    const parsed = interpret(
+      parseCsv(['MÜVEKKİL LİSTESİ - 2026', '', 'E-posta;Segment', 'kemal@ornek.com;Yatırımcı'].join('\n')),
+    );
+    expect(parsed.columns).toEqual({ email: 'E-posta', segments: 'Segment' });
+    expect(parsed.rows.map((r) => [r.line, r.email, r.segments, r.problems])).toEqual([
+      // The line number is the one Excel shows, title included.
+      [3, 'kemal@ornek.com', ['investor'], []],
+    ]);
+  });
+
+  it('starts at the addresses when a titled file has no header at all', () => {
+    const parsed = interpret([['Müvekkillerimiz'], [''], ['bir@ornek.com'], ['iki@ornek.com']]);
+    expect(parsed.rows.map((r) => r.email)).toEqual(['bir@ornek.com', 'iki@ornek.com']);
+  });
+
+  it('takes the address out of "Ad Soyad <adres>" and leaves the name behind', () => {
+    const parsed = interpret(parseCsv(['Kişi;E-posta;Segment', 'Ali Veli;"Ali Veli <ali@ornek.com>";Yatırımcı'].join('\n')));
+    expect(parsed.ignored).toEqual(['Kişi']);
+    const row = parsed.rows[0];
+    expect(row?.email).toBe('ali@ornek.com');
+    expect(row?.problems).toEqual([]);
+    // The name is nowhere in what would be sent (red line #6).
+    expect(JSON.stringify(row)).not.toContain('Ali Veli');
+  });
+
+  it('gives a whole file one segment when the firm says what it is, and only where it is missing', () => {
+    const parsed = interpret(parseCsv(['E-posta;Segment', 'bos@ornek.com;', 'dolu@ornek.com;Girişimci'].join('\n')));
+    const filled = withSegments(parsed.rows, ['investor']);
+    expect(filled.map((r) => [r.email, r.segments, r.problems])).toEqual([
+      ['bos@ornek.com', ['investor'], []],
+      ['dolu@ornek.com', ['entrepreneur'], []],
+    ]);
+    // Nothing is assumed while the firm has not said.
+    expect(withSegments(parsed.rows, [])[0]?.problems).toEqual([NO_SEGMENT]);
+  });
+
+  it('still refuses a row whose address is not one, whatever the firm declares', () => {
+    const parsed = interpret(parseCsv(['E-posta;Segment', 'bozuk-adres;'].join('\n')));
+    expect(withSegments(parsed.rows, ['investor'])[0]?.problems).toEqual(['Geçerli bir e-posta adresi değil.']);
   });
 });

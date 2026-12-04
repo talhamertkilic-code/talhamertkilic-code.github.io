@@ -8,6 +8,7 @@ import {
   previewImport,
   readClientFile,
   templateCsv,
+  withSegments,
   type ParsedFile,
   type RowVerdict,
 } from '@/lib/client-import';
@@ -29,6 +30,16 @@ import { ProfileChips } from './ProfileFields';
  */
 
 type Step = 'file' | 'preview' | 'consent';
+
+/** What the firm may declare a whole file to be, when its rows say nothing. */
+type FillSegment = 'investor' | 'entrepreneur' | 'both' | null;
+
+const FILL_SEGMENTS: Record<'none' | 'investor' | 'entrepreneur' | 'both', ('entrepreneur' | 'investor')[]> = {
+  none: [],
+  investor: ['investor'],
+  entrepreneur: ['entrepreneur'],
+  both: ['investor', 'entrepreneur'],
+};
 
 export interface ImportedClient {
   email: string;
@@ -65,11 +76,19 @@ export function ClientImportDialog({
   const [consentSource, setConsentSource] = useState<ConsentSourceKey | null>(null);
   const [consentNote, setConsentNote] = useState('');
   const [attested, setAttested] = useState(false);
+  // What the firm says the rows without a segment are. Null until they say:
+  // who a client is decides what they are sent, and that is not ours to guess.
+  const [fillSegment, setFillSegment] = useState<FillSegment>(null);
   const input = useRef<HTMLInputElement>(null);
 
+  const rows = useMemo(
+    () => (parsed ? withSegments(parsed.rows, FILL_SEGMENTS[fillSegment ?? 'none']) : []),
+    [parsed, fillSegment],
+  );
+  const missingSegment = parsed ? parsed.rows.filter((r) => r.segments.length === 0).length : 0;
   const verdicts = useMemo(
-    () => (parsed ? previewImport(parsed.rows, existing, updateExisting) : []),
-    [parsed, existing, updateExisting],
+    () => previewImport(rows, existing, updateExisting),
+    [rows, existing, updateExisting],
   );
   const adds = verdicts.filter((v) => v.outcome === 'add');
   const updates = verdicts.filter((v) => v.outcome === 'update');
@@ -275,6 +294,36 @@ export function ClientImportDialog({
             )}
             {parsed.truncated && <span className="text-seal-600">İlk 2.000 satır okundu; gerisi için ikinci bir dosya yükleyin.</span>}
           </div>
+
+          {missingSegment > 0 && (
+            <div className="mt-3 rounded-xl border border-black/8 bg-paper-100 px-4 py-3">
+              <p className="text-[13px] leading-[1.6] text-text-on-paper">
+                <span className="font-semibold">{missingSegment} satırda segment yok.</span> Segment, hangi
+                düzenlemenin kime gideceğini belirler; dosyada yoksa siz söyleyin.
+              </p>
+              <div role="radiogroup" aria-label="Segmenti olmayan satırlar" className="mt-2.5 flex flex-wrap gap-1.5">
+                {([
+                  ['investor', 'Hepsi yatırımcı'],
+                  ['entrepreneur', 'Hepsi girişimci'],
+                  ['both', 'Hepsi ikisi de'],
+                  [null, 'Boş kalsın'],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={fillSegment === value}
+                    onClick={() => setFillSegment(value)}
+                    className={`rounded-lg px-3 py-1.5 text-[12.5px] ${
+                      fillSegment === value ? 'bg-ink-900 text-text-on-ink' : 'bg-white text-text-on-paper-muted hover:text-text-on-paper'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {existing.size > 0 && verdicts.some((v) => existing.has(v.row.email)) && (
             <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-[13px] text-text-on-paper">

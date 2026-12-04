@@ -388,17 +388,77 @@ function splitValues(cell: string): string[] {
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 /**
+ * The address inside a cell, without whoever it belongs to.
+ *
+ * Mail clients and CRM exports write a recipient as `Ali Veli
+ * <ali@ornek.com>`, and a firm pasting that column had every row refused as
+ * "not an address". The name in front of it is dropped here, in the browser,
+ * and never reaches the API: we do not hold clients' names (red line #6).
+ */
+function addressIn(cell: string): string {
+  const angled = /<\s*([^<>\s]+@[^<>\s]+)\s*>/.exec(cell);
+  return (angled?.[1] ?? cell).trim();
+}
+
+/** How far down a file the real table may start. */
+const MAX_PREAMBLE_ROWS = 10;
+
+export const NO_SEGMENT = 'Segment yok: yatırımcı, girişimci ya da her ikisi.';
+
+/**
+ * The same rows, with one segment given to those that have none.
+ *
+ * A file of addresses and nothing else is the commonest list a firm has, and
+ * every row of it is unimportable: who a client is decides what they are sent,
+ * and the product does not decide that for them (red line #3). So the firm may
+ * say what the whole file is - once, in the preview, as their own statement.
+ * Nothing is assumed while they have not: rows that name a segment keep theirs.
+ */
+export function withSegments(
+  rows: readonly ParsedRow[],
+  segments: readonly ('entrepreneur' | 'investor')[],
+): ParsedRow[] {
+  if (segments.length === 0) return [...rows];
+  return rows.map((row) =>
+    row.segments.length > 0
+      ? row
+      : { ...row, segments: [...segments], problems: row.problems.filter((p) => p !== NO_SEGMENT) },
+  );
+}
+
+/**
+ * Where the table starts, and whether its first row is a header.
+ *
+ * A client list rarely begins at cell A1. "MÜVEKKİL LİSTESİ - 2026", a blank
+ * line, then the header is what a spreadsheet a person maintains looks like,
+ * and taking row one as the header made the real header a data row and every
+ * row below it unimportable - measured on exactly that shape. So the first row
+ * that names a column, or that holds an address, is where reading begins;
+ * anything above it is the firm's own title.
+ */
+function tableStart(table: readonly (readonly string[])[]): { headerAt: number | null; bodyAt: number } {
+  const limit = Math.min(table.length, MAX_PREAMBLE_ROWS);
+  for (let i = 0; i < limit; i += 1) {
+    const row = table[i] ?? [];
+    if (row.some((cell) => EMAIL.test(addressIn(cell)))) return { headerAt: null, bodyAt: i };
+    if (row.some((cell) => fieldForHeader(cell) !== null)) return { headerAt: i, bodyAt: i + 1 };
+  }
+  // Nothing recognisable: the old reading, so a file we cannot understand is at
+  // least read the way it always was.
+  return { headerAt: 0, bodyAt: 1 };
+}
+
+/**
  * Rows of cells to rows of clients.
  *
- * A first row that holds no address is taken as the header. A file without one
- * is read as addresses in the first column and nothing else - the one layout
- * that can be guessed without guessing wrong.
+ * The first row that names a column is the header; a row of addresses before
+ * one means the file has no header and is read as addresses in the first
+ * column - the one layout that can be guessed without guessing wrong.
  */
 export function interpret(table: readonly (readonly string[])[]): ParsedFile {
-  const first = table[0] ?? [];
-  const hasHeader = !first.some((cell) => EMAIL.test(cell.trim()));
-  const header = hasHeader ? first : [];
-  const body = hasHeader ? table.slice(1) : table;
+  const { headerAt, bodyAt } = tableStart(table);
+  const header = headerAt === null ? [] : (table[headerAt] ?? []);
+  const body = table.slice(bodyAt);
 
   const index: Partial<Record<ImportField, number>> = {};
   const columns: Partial<Record<ImportField, string>> = {};
@@ -414,7 +474,7 @@ export function interpret(table: readonly (readonly string[])[]): ParsedFile {
   });
   if (index.email === undefined) {
     // No header named it: the column where addresses actually are.
-    const guess = (body[0] ?? []).findIndex((cell) => EMAIL.test(cell.trim()));
+    const guess = (body[0] ?? []).findIndex((cell) => EMAIL.test(addressIn(cell)));
     index.email = guess >= 0 ? guess : 0;
     columns.email = header[index.email]?.trim() || `${index.email + 1}. sütun`;
     const dropped = header[index.email]?.trim();
@@ -431,7 +491,7 @@ export function interpret(table: readonly (readonly string[])[]): ParsedFile {
     const unknown: string[] = [];
     const problems: string[] = [];
 
-    const email = cell('email').toLowerCase();
+    const email = addressIn(cell('email')).toLowerCase();
     if (!EMAIL.test(email)) problems.push(email ? 'Geçerli bir e-posta adresi değil.' : 'E-posta boş.');
 
     const segments = new Set<'entrepreneur' | 'investor'>();
@@ -440,7 +500,7 @@ export function interpret(table: readonly (readonly string[])[]): ParsedFile {
       if (found) found.forEach((s) => segments.add(s));
       else unknown.push(value);
     }
-    if (segments.size === 0) problems.push('Segment yok: yatırımcı, girişimci ya da her ikisi.');
+    if (segments.size === 0) problems.push(NO_SEGMENT);
 
     const pick = <T extends string>(field: ImportField, terms: Map<string, T>): T[] => {
       const found = new Set<T>();
@@ -457,7 +517,7 @@ export function interpret(table: readonly (readonly string[])[]): ParsedFile {
     if (languageCell && !language) unknown.push(languageCell);
 
     return {
-      line: i + 1 + (hasHeader ? 1 : 0),
+      line: bodyAt + i + 1,
       email,
       segments: [...segments],
       sectors: pick('sectors', SECTOR_TERMS),
