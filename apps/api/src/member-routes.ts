@@ -23,6 +23,7 @@ import {
   type Database,
 } from '@mr/db';
 import { assertTokenPredatesNoPasswordChange, authenticate } from './authenticate.js';
+import { databaseError } from './client-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -279,29 +280,56 @@ export async function postAcceptInvitation(
       rol: membership.role,
     });
   } catch (error) {
-    // Every refusal reads the same to the caller, and the specific reason is
-    // theirs to see: unlike a login, there is no attacker to inform here - the
-    // person is holding a link that failed and needs to know whether to ask for
-    // a new one or to sign in as somebody else.
-    const message = error instanceof Error ? error.message : String(error);
-
-    if (/not found/i.test(message)) {
-      return json(404, { error: 'Davet bulunamadı. Bağlantı eksik veya yanlış olabilir.' });
-    }
-    if (/expired/i.test(message)) {
-      return json(410, { error: 'Davetin süresi dolmuş. Büro yöneticisinden yeni bir davet isteyin.' });
-    }
-    if (/revoked/i.test(message)) {
-      return json(410, { error: 'Bu davet iptal edilmiş.' });
-    }
-    if (/already accepted/i.test(message)) {
-      return json(409, { error: 'Bu davet daha önce kullanılmış.' });
-    }
-    if (/unknown user/i.test(message)) {
-      return json(401, { error: 'Önce bir hesap oluşturmanız gerekiyor.' });
-    }
+    const refusal = invitationRefusal(error);
+    if (refusal) return refusal;
     throw error;
   }
+}
+
+/**
+ * What a refused invitation says to the person holding the link.
+ *
+ * Every refusal reads the same to the caller, and the specific reason is theirs
+ * to see: unlike a login, there is no attacker to inform here - the person is
+ * holding a link that failed and needs to know whether to ask for a new one or
+ * to sign in as somebody else.
+ *
+ * Read from the database's own error on the cause chain. Until 2026-10-06 this
+ * tested `error.message`, which for a Drizzle query error is the wrapper -
+ * "Failed query: select * from app.accept_invitation(...)" - so no refusal
+ * matched and every one reached the person as a 500 (the same trap
+ * `databaseError` records for the client routes).
+ *
+ * Shared with POST /kayit, which redeems the same token while registering.
+ */
+export function invitationRefusal(error: unknown): HttpResponse | null {
+  const message =
+    databaseError(error)?.message ?? (error instanceof Error ? error.message : String(error));
+
+  if (/invitation not found/i.test(message)) {
+    return json(404, { error: 'Davet bulunamadı. Bağlantı eksik veya yanlış olabilir.' });
+  }
+  if (/invitation expired/i.test(message)) {
+    return json(410, { error: 'Davetin süresi dolmuş. Büro yöneticisinden yeni bir davet isteyin.' });
+  }
+  if (/invitation revoked/i.test(message)) {
+    return json(410, { error: 'Bu davet iptal edilmiş.' });
+  }
+  if (/invitation already accepted/i.test(message)) {
+    return json(409, { error: 'Bu davet daha önce kullanılmış.' });
+  }
+  // One firm per person (20261006110000).
+  if (/already belongs to a firm/i.test(message)) {
+    return json(409, {
+      error:
+        'Bu hesap zaten bir büroya bağlı; bir hesap yalnızca bir büroda çalışır. ' +
+        'Daveti kullanmak için bağlantıyı açıp yeni bir giriş adıyla kayıt olun.',
+    });
+  }
+  if (/unknown user/i.test(message)) {
+    return json(401, { error: 'Önce bir hesap oluşturmanız gerekiyor.' });
+  }
+  return null;
 }
 
 /**
@@ -501,7 +529,7 @@ export async function postPartnerInquiry(
   const parsed = partnerSchema.safeParse(body ?? {});
   if (!parsed.success) return invalid(parsed.error);
 
-  const id = await requestPartnerConversation(deps.acceptDb, user.orgId, user.userId, {
+  const id = await requestPartnerConversation(deps.db, user.orgId, user.userId, {
     messageTr: parsed.data.mesaj ?? null,
     expectedSeats: parsed.data.tahminiKullanici ?? null,
   });

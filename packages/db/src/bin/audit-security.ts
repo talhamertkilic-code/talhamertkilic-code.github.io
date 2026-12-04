@@ -116,6 +116,28 @@ async function run(databaseUrl: string): Promise<number> {
     }
 
     /*
+     * A credential the API role can read.
+     *
+     * Column grants are rebuilt by hand (20260919140000, 20261006130000), and
+     * one `GRANT SELECT ON users TO mr_app` puts every column back. That is how
+     * it was until 2026-10-06: auth.ts said mr_app held no privilege on the
+     * password hashes, and a member could read every colleague's. The list is
+     * the columns that are a way in, or a key to one.
+     */
+    for (const row of await sql<{ col: string }[]>`
+      select c.tbl || '.' || c.col as col
+      from (values ('users', 'password_hash'),
+                   ('users', 'recovery_code_hash'),
+                   ('email_accounts', 'smtp_password_ciphertext'),
+                   ('password_reset_codes', 'code_hash'),
+                   ('auth_sessions', 'token_hash')) as c(tbl, col)
+      where has_column_privilege('mr_app', format('public.%I', c.tbl), c.col, 'SELECT')
+      order by 1
+    `) {
+      record('credential-readable-by-app', row.col);
+    }
+
+    /*
      * A tenant table that does not force row security.
      *
      * FORCE binds the table's owner to its policies. mr_app is not an owner, so

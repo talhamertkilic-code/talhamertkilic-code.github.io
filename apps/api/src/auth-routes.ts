@@ -19,7 +19,6 @@ import {
   type AuthProvider,
 } from '@mr/core';
 import {
-  acceptInvitation,
   beginSignIn,
   changeOwnPassword,
   passwordResetCodeFor,
@@ -30,6 +29,7 @@ import {
   spendRecoveryCode,
   recordFailedSignIn,
   register,
+  registerByInvitation,
   resolveMembership,
   revokeSession,
   rotateSession,
@@ -38,6 +38,8 @@ import {
   type Database,
 } from '@mr/db';
 import { authenticate } from './authenticate.js';
+import { databaseError } from './client-routes.js';
+import { invitationRefusal } from './member-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { parseBody } from './validation.js';
 
@@ -154,58 +156,69 @@ export async function postRegister(
     hashPassword(normaliseRecoveryCode(recoveryCode)),
   ]);
 
-  let membership;
+  // Joining a firm rather than founding one. One statement for the person and
+  // the membership (`app.register_by_invitation`): until 2026-10-06 this called
+  // `register` first, which founded a firm of the newcomer's own, claimed a trial
+  // on their name and made them its owner - and since a session resolves to the
+  // oldest membership, they signed in to that empty firm and never to the one
+  // that invited them. A link that does not work now creates nothing, and the
+  // person is told why.
+  const token = parsed.data.davetJetonu;
+  let created: {
+    userId: string;
+    orgId: string;
+    orgSlug: string;
+    role: string;
+    planKey: string;
+    trial: { granted: boolean; endsAt: Date | null } | null;
+  };
   try {
-    membership = await register(deps.ownerDb, {
-      username,
-      passwordHash,
-      recoveryCodeHash,
-      ...(parsed.data.paket ? { planKey: parsed.data.paket } : {}),
-    });
+    if (token) {
+      const joined = await registerByInvitation(deps.ownerDb, {
+        username,
+        passwordHash,
+        recoveryCodeHash,
+        token,
+      });
+      created = { ...joined, trial: null };
+    } else {
+      const founded = await register(deps.ownerDb, {
+        username,
+        passwordHash,
+        recoveryCodeHash,
+        ...(parsed.data.paket ? { planKey: parsed.data.paket } : {}),
+      });
+      created = { ...founded, trial: { granted: founded.trialGranted, endsAt: founded.trialEndsAt } };
+    }
   } catch (error) {
-    // `app.register` raises unique_violation with a sentence meant for the
-    // person reading it. Anything else is ours and should not be explained away.
+    // The invitation's own refusals first: they are written for the person
+    // holding the link. Then the one sentence `app.register` raises for them,
+    // unique_violation. Anything else is ours and should not be explained away.
+    const refusal = token ? invitationRefusal(error) : null;
+    if (refusal) return refusal;
     if (isTaken(error)) {
       return json(409, { error: 'Bu giriş adı kullanılıyor.', alan: 'kullaniciAdi' });
     }
     throw error;
   }
 
-  // Joining a firm rather than founding one: the account is created first and
-  // the token redeemed as themselves, so a leaked link cannot be redeemed by
-  // somebody who is not registering.
-  let joined: { orgId: string; role: string } | null = null;
-  if (parsed.data.davetJetonu) {
-    try {
-      const accepted = await acceptInvitation(deps.ownerDb, {
-        token: parsed.data.davetJetonu,
-        userId: membership.userId,
-      });
-      joined = { orgId: accepted.orgId, role: accepted.role };
-    } catch {
-      // The account exists and the invitation did not work. Said plainly rather
-      // than rolled back: making them register again would be worse, and the
-      // firm can send a fresh invitation in one click.
-      joined = null;
-    }
-  }
-
-  const session = await issueSession(deps, membership.userId, username);
+  const session = await issueSession(deps, created.userId, username);
 
   deps.log?.({
     event: 'registered',
-    orgId: membership.orgId,
-    userId: membership.userId,
-    trialGranted: membership.trialGranted,
+    orgId: created.orgId,
+    userId: created.userId,
+    viaInvitation: token !== undefined,
+    trialGranted: created.trial?.granted ?? false,
   });
 
   return json(201, {
     ...session,
-    kullanici: { id: membership.userId, kullaniciAdi: username },
-    buro: { id: membership.orgId, kisaAd: membership.orgSlug },
-    rol: membership.role,
-    paket: membership.planKey,
-    ...(joined ? { katilinanBuro: joined } : {}),
+    kullanici: { id: created.userId, kullaniciAdi: username },
+    buro: { id: created.orgId, kisaAd: created.orgSlug },
+    rol: created.role,
+    paket: created.planKey,
+    ...(token ? { katilinanBuro: { orgId: created.orgId, role: created.role } } : {}),
     // Shown once. The panel must put this in front of the person before it does
     // anything else, and say that we cannot show it again.
     kurtarmaKodu: recoveryCode,
@@ -213,14 +226,19 @@ export async function postRegister(
       'Bu kodu bir yere kaydedin. Şifrenizi unutursanız panelde verdiğiniz bildirim adresine kod ' +
       'isteyebilirsiniz; adres vermediyseniz ya da e-postanıza ulaşamıyorsanız hesabınıza dönmenin yolu ' +
       'bu koddur. Kod bir kez gösterilir.',
-    deneme: {
-      verildi: membership.trialGranted,
-      bitis: membership.trialEndsAt?.toISOString() ?? null,
-      notTr: membership.trialGranted
-        ? 'Deneme süreniz başladı. Kart bilgisi almadık; süre dolduğunda otomatik ücret alınmaz, ' +
-          'panel abonelik başlatmanızı ister.'
-        : 'Bu giriş adı deneme hakkını daha önce kullanmış. Devam etmek için abonelik başlatmanız gerekiyor.',
-    },
+    // A trial belongs to a firm. Somebody joining one uses the firm's.
+    ...(created.trial
+      ? {
+          deneme: {
+            verildi: created.trial.granted,
+            bitis: created.trial.endsAt?.toISOString() ?? null,
+            notTr: created.trial.granted
+              ? 'Deneme süreniz başladı. Kart bilgisi almadık; süre dolduğunda otomatik ücret alınmaz, ' +
+                'panel abonelik başlatmanızı ister.'
+              : 'Bu giriş adı deneme hakkını daha önce kullanmış. Devam etmek için abonelik başlatmanız gerekiyor.',
+          },
+        }
+      : {}),
     sonrakiAdimTr:
       'Panele girmeden önce KVKK Aydınlatma Metni’ni okuduğunuzu işaretlemeniz ve Kullanım Koşulları’nı kabul etmeniz istenir.',
   });
@@ -649,7 +667,9 @@ async function issueSession(
 
 /** `app.register` says "taken" with a unique_violation and a Turkish message. */
 function isTaken(error: unknown): boolean {
-  const code = (error as { code?: string })?.code;
-  const message = error instanceof Error ? error.message : String(error);
+  // The database's own error, not Drizzle's "Failed query" wrapper around it.
+  const refusal = databaseError(error);
+  const code = refusal?.code ?? (error as { code?: string })?.code;
+  const message = refusal?.message ?? (error instanceof Error ? error.message : String(error));
   return code === '23505' || /kullanılıyor/i.test(message);
 }

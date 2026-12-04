@@ -273,6 +273,10 @@ export async function orgsSubscribedTo(
  * database decides all of it - a running trial, one of the two trialable
  * packages, the owner, and the end date read rather than written. This function
  * only carries the answer.
+ *
+ * The actor is set as well as passed: from a request the function refuses an id
+ * that is not the session's own (20261006100000), so without it the owner's
+ * own change would be refused on mr_app.
  */
 export async function chooseTrialPlan(
   db: Database,
@@ -289,7 +293,7 @@ export async function chooseTrialPlan(
       planKey: row.plan_key,
       trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at) : null,
     };
-  });
+  }, input.userId);
 }
 
 /** What closing did: the firm went, or one person left it. */

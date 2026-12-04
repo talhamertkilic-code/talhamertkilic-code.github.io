@@ -254,11 +254,25 @@ ikinci bir yol açıldığı gün baypas edilir.
   `invitations`, `email_accounts` (sahip) ve `recipients` (sahip/avukat)
   tetikleyiciyle korunur ve kullanıcısı verilmemiş bir mr_app yazımı
   **reddedilir** (`20260919130000`). Kimlik parametresi alan SECURITY DEFINER
-  fonksiyonlar (`close_account`, `accept_dpa`, `erase_recipient`) istekten
-  çağrıldığında parametreye değil oturumdaki kullanıcıya bakar
-  (`app.called_by_app()`, `20260919150000`). Faturalama ve KVKK durumu —
+  fonksiyonlar (`close_account`, `accept_dpa`, `erase_recipient`,
+  `choose_trial_plan`, `raise_partner_inquiry`) istekten çağrıldığında
+  parametreye değil oturumdaki kullanıcıya bakar (`app.called_by_app()`,
+  `20260919150000`, `20261006100000`); bu yüzden onları çağıran kod
+  `withTenant`'a kullanıcıyı da verir ve owner bağlantısından çağırmaz. Yeni
+  böyle bir fonksiyon aynı korumayla yazılır. Faturalama ve KVKK durumu —
   `subscriptions`, `organizations`, `suppression_list`, `org_sources` — mr_app'e **hiç yazılamaz**; bunları yalnızca SECURITY DEFINER
-  fonksiyonlar ve worker yazar. Mühürlü posta kutusu token'ı mr_app'e okunamaz.
+  fonksiyonlar ve worker yazar. Kimlik bilgisi kolonları mr_app'e okunamaz:
+  mühürlü posta kutusu şifresi, `users.password_hash`/`recovery_code_hash`
+  (`20261006130000` — o güne dek aynı bürodaki meslektaş okuyabiliyordu);
+  `db:audit` → `credential-readable-by-app` bunu bekler.
+- **Bir kişi tek bir büroda çalışır** (`20261006110000`,
+  `memberships_one_firm_per_user`). `resolve_membership` iki büro arasında
+  seçim yapamaz; ikinci üyelik kimsenin kullanamadığı bir koltuktur. Davetle
+  kayıt `app.register_by_invitation`'dır: kişi ve üyelik tek işlemde, büro
+  kurmaz, deneme hakkı harcamaz. Büro değiştirme yapılacağı gün indeks kalkar
+  ve `resolve_membership` hangi büroyu soracağını öğrenir — ondan önce değil.
+  Üyelik bittiğinde (ayrılma ya da çıkarılma) bildirim adresi de silinir
+  (`20261006120000`).
 
   Ayrım bilinçli: bağlam değişkenlerini bağlantıyı tutan belirler, dolayısıyla
   tetikleyici uygulama hatasına karşı korur (rol kontrolünü unutan bir route),

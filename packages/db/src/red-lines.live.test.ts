@@ -2251,6 +2251,180 @@ describe('who may do what, asked of the database', () => {
     });
   });
 
+  /**
+   * The last two functions that believed the id they were given (20261006100000).
+   * Both found by an outside review on 2026-10-06, the same shape as
+   * close_account on 2026-09-19.
+   */
+  it("will not let an assistant change the package in the owner's name", async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-plan-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const assistant = await member(tx, org, 'assistant');
+      await tx`
+        update subscriptions set status = 'trialing', current_period_end = now() + interval '3 days'
+         where org_id = ${org}::uuid
+      `;
+
+      await asApp(tx, org, assistant);
+      const message = await rejects(tx, (sp) => sp`select * from app.choose_trial_plan(${owner}::uuid, 'buro')`);
+      expect(message).toMatch(/kendi adına/);
+
+      await asApp(tx, org, owner);
+      const [chosen] = await tx`select * from app.choose_trial_plan(${owner}::uuid, 'buro')`;
+      expect(chosen?.['plan_key']).toBe('buro');
+    });
+  });
+
+  it("will not open or rewrite a Partner inquiry in another firm's name", async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await firm(tx, `who-partner-a-${Date.now()}`, 'buro');
+      const theirs = await firm(tx, `who-partner-b-${Date.now()}`, 'buro');
+      const owner = await member(tx, mine, 'owner');
+      const assistant = await member(tx, mine, 'assistant');
+      const theirOwner = await member(tx, theirs, 'owner');
+
+      // Before the guard: no check but that the firm existed.
+      await asApp(tx, mine, owner);
+      expect(
+        await rejects(tx, (sp) => sp`select app.raise_partner_inquiry(${theirs}::uuid, ${theirOwner}::uuid, 'ezildi', 1)`),
+      ).toMatch(/kendi büronuz/);
+
+      await asApp(tx, mine, assistant);
+      expect(
+        await rejects(tx, (sp) => sp`select app.raise_partner_inquiry(${mine}::uuid, ${assistant}::uuid, null, 3)`),
+      ).toMatch(/yalnızca büro sahibi/);
+
+      await asApp(tx, mine, owner);
+      const [raised] = await tx`select app.raise_partner_inquiry(${mine}::uuid, ${owner}::uuid, null, 12) as id`;
+      expect(raised?.['id']).toBeTruthy();
+    });
+  });
+
+  /** 20261006130000: a member sees colleagues' names, never their credentials. */
+  it("never shows a member a colleague's password or recovery-code hash", async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-hash-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const lawyer = await member(tx, org, 'lawyer');
+
+      await asApp(tx, org, lawyer);
+      for (const column of ['password_hash', 'recovery_code_hash', 'locked_until']) {
+        const message = await rejects(tx, (sp) => sp.unsafe(`select ${column} from users where id = '${owner}'`));
+        expect(message).toMatch(/permission denied/);
+      }
+
+      // What the member list needs is still there.
+      const [row] = await tx`select username from users where id = ${owner}::uuid`;
+      expect(String(row?.['username'])).toMatch(/^u/);
+    });
+  });
+
+  /** 20261006120000: the address a member typed leaves with them. */
+  it('forgets the notification address of somebody who leaves or is taken out', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-depart-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const lawyer = await member(tx, org, 'lawyer');
+      const assistant = await member(tx, org, 'assistant');
+      await tx`
+        update notification_preferences set notify_email = 'bildirim-' || user_id || '@probe.test'
+         where user_id in (${lawyer}::uuid, ${assistant}::uuid)
+      `;
+
+      // One leaves on their own, one is taken out by the owner.
+      await asApp(tx, org, lawyer);
+      const [left] = await tx`select * from app.close_account(${lawyer}::uuid)`;
+      expect(left?.['outcome']).toBe('left');
+      await asApp(tx, org, owner);
+      await tx`delete from memberships where org_id = ${org}::uuid and user_id = ${assistant}::uuid`;
+
+      // Before the trigger both rows stayed, readable by this firm through its
+      // own policy.
+      const rows = await tx`
+        select user_id from notification_preferences where user_id in (${lawyer}::uuid, ${assistant}::uuid)
+      `;
+      expect(rows).toHaveLength(0);
+    });
+  });
+
+  /** 20261006110000: one firm per person, so a seat is always somebody's. */
+  it('keeps a person to one firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await firm(tx, `who-onefirm-a-${Date.now()}`, 'buro');
+      const theirs = await firm(tx, `who-onefirm-b-${Date.now()}`, 'buro');
+      const someone = await member(tx, mine, 'lawyer');
+      const theirOwner = await member(tx, theirs, 'owner');
+      const token = `who-onefirm-${Math.random().toString(36).slice(2)}`;
+      await tx`
+        insert into invitations (org_id, email, role, invited_by_user_id, token_hash)
+        values (${theirs}::uuid, 'ikinci-buro@probe.test', 'lawyer', ${theirOwner}::uuid,
+                encode(sha256(${token}::bytea), 'hex'))
+      `;
+
+      const message = await rejects(tx, (sp) => sp`
+        select * from app.accept_invitation(encode(sha256(${token}::bytea), 'hex'), ${someone}::uuid)
+      `);
+      expect(message).toMatch(/already belongs to a firm/);
+      // Refused before it was spent: the link still works for the right account.
+      const [invite] = await tx`select accepted_at from invitations where org_id = ${theirs}::uuid`;
+      expect(invite?.['accepted_at']).toBeNull();
+
+      // And whatever path writes it, the table refuses a second membership.
+      expect(
+        await rejects(tx, (sp) => sp`
+          insert into memberships (org_id, user_id, role) values (${theirs}::uuid, ${someone}::uuid, 'lawyer')
+        `),
+      ).toMatch(/memberships_one_firm_per_user/);
+    });
+  });
+
+  it('registers an invited colleague into the inviting firm and founds nothing', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `who-joinreg-${Date.now()}`, 'buro');
+      const owner = await member(tx, org, 'owner');
+      const token = `who-joinreg-${Math.random().toString(36).slice(2)}`;
+      await tx`
+        insert into invitations (org_id, email, role, invited_by_user_id, token_hash)
+        values (${org}::uuid, 'davetli@probe.test', 'lawyer', ${owner}::uuid,
+                encode(sha256(${token}::bytea), 'hex'))
+      `;
+      const [before] = await tx`
+        select (select count(*) from organizations)::int as orgs, (select count(*) from trial_claims)::int as claims
+      `;
+      const name = `pd-${Math.random().toString(36).slice(2, 10)}`;
+
+      const [joined] = await tx`
+        select * from app.register_by_invitation(
+          ${name}, 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', null,
+          encode(sha256(${token}::bytea), 'hex'))
+      `;
+      expect(String(joined?.['org_id'])).toBe(org);
+      expect(joined?.['role']).toBe('lawyer');
+      expect(joined?.['plan_key']).toBe('buro');
+
+      // No firm of their own, no trial spent on their name, and the session
+      // resolves to the firm that invited them.
+      const [after] = await tx`
+        select (select count(*) from organizations)::int as orgs, (select count(*) from trial_claims)::int as claims
+      `;
+      expect(after).toEqual(before);
+      const resolved = await tx`select org_id from app.resolve_membership(${String(joined?.['user_id'])}::uuid)`;
+      expect(String(resolved[0]?.['org_id'])).toBe(org);
+
+      // A link that does not work leaves no account behind.
+      const stray = `pd-${Math.random().toString(36).slice(2, 10)}`;
+      expect(
+        await rejects(tx, (sp) => sp`
+          select * from app.register_by_invitation(
+            ${stray}, 'scrypt$65536$8$1$cHJvYmUtc2FsdA$cHJvYmUtaGFzaC1ub3QtYS1yZWFsLXBhc3N3b3Jk', null, 'yok')
+        `),
+      ).toMatch(/invitation not found/);
+      const [ghost] = await tx`select count(*)::int as n from users where username = ${stray}`;
+      expect(ghost?.['n']).toBe(0);
+    });
+  });
+
   // usage_counters was on this list until 20260921120000 dropped it: a counter
   // for limits nothing enforced, never written. A table that does not exist is
   // the strongest form of one the API cannot write.

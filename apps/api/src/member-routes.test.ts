@@ -287,6 +287,36 @@ describe('accepting an invitation', () => {
       .toBe(409);
   });
 
+  /**
+   * The database's refusal arrives wrapped: Drizzle throws "Failed query: ..."
+   * with the PostgreSQL error on `cause`. Matching the wrapper's text found
+   * nothing, so every refusal reached the person as a 500 until 2026-10-06.
+   */
+  it('reads the refusal from under the query wrapper', async () => {
+    const s = await stubs();
+    const fromPostgres = Object.assign(new Error('invitation revoked'), { code: '28000' });
+    s.acceptInvitation!.mockRejectedValue(
+      new Error('Failed query: select * from app.accept_invitation($1, $2)', { cause: fromPostgres }),
+    );
+
+    const response = await postAcceptInvitation(deps(), await bearer(), { davetKodu: 'r'.repeat(43) });
+
+    expect(response.status).toBe(410);
+    expect(JSON.parse(response.body as string).error).toContain('iptal');
+  });
+
+  /** One firm per person (20261006110000): somebody already in a firm is told how to join. */
+  it('refuses somebody who already belongs to a firm, and says what to do', async () => {
+    const s = await stubs();
+    const fromPostgres = Object.assign(new Error('user already belongs to a firm'), { code: '23505' });
+    s.acceptInvitation!.mockRejectedValue(new Error('Failed query', { cause: fromPostgres }));
+
+    const response = await postAcceptInvitation(deps(), await bearer(), { davetKodu: 'b'.repeat(43) });
+
+    expect(response.status).toBe(409);
+    expect(JSON.parse(response.body as string).error).toContain('yeni bir giriş adıyla');
+  });
+
   it('refuses a caller with no token', async () => {
     await expect(
       postAcceptInvitation(deps(), undefined, { davetKodu: 'g'.repeat(43) }),
@@ -382,6 +412,23 @@ describe('asking about Partner', () => {
     expect(response.status).toBe(201);
     expect(body.iletisim.eposta).toBe('infomevzudar@gmail.com');
     expect(body.iletisim.instagram).toContain('instagram.com/infomevzudar');
+  });
+
+  /**
+   * On the request connection, not the owner one: `app.raise_partner_inquiry`
+   * compares the ids it is given with the session's own only when it can tell
+   * the call is a request (20261006100000).
+   */
+  it('raises the inquiry on the request connection, for the caller and their firm', async () => {
+    const s = await stubs();
+    s.resolveMembership!.mockResolvedValue(owner);
+    s.requestPartnerConversation!.mockResolvedValue('inq-db');
+    const db = { marker: 'mr_app' } as unknown as Database;
+    const acceptDb = { marker: 'owner' } as unknown as Database;
+
+    await postPartnerInquiry(deps({ db, acceptDb }), await bearer(), {});
+
+    expect(s.requestPartnerConversation).toHaveBeenCalledWith(db, owner.orgId, owner.userId, expect.anything());
   });
 
   it('offers one channel when only one is configured', async () => {

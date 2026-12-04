@@ -128,7 +128,9 @@ Aktif olmayan dört kaynak ve nedeni:
 
 | # | Yapılacak | Neden |
 |---|---|---|
-| 3.1 | **Supabase ücretli plana geç** | Ücretsiz katman hareketsiz projeyi duraklatır; duraklamış veritabanında `pg_cron` çalışmaz ve tüm tarama sessizce durur |
+| 3.1 | **Supabase ücretli plana geç** | Ücretsiz katman hareketsiz projeyi duraklatır; duraklamış veritabanında `pg_cron` çalışmaz ve tüm tarama sessizce durur. **Ve ücretsiz katmanda otomatik yedek yoktur** (2026-10-06 ölçüldü: organizasyon `plan: free`) — Pro günlük yedek alır; ayrıca taşınabilirlik için kendi `pg_dump`'ımız TR'de bir yere |
+| 3.1b | **Canlı veritabanı geliştirme/testten ayrı bir proje olmalı** | 2026-10-06: tek proje hem geliştirme hem test hem "canlı". Canlı testler geri alınan işlemde koşar ve iz bırakmaz, ama `e2e:panel` gerçek büro yazıp kapatır — 43 büronun 42'si kapatılmış test kaydı ve `trial_claims` kalıcı olduğundan test giriş adları deneme hakkını da tüketti. Canlıya ayrı proje açılır, migration'lar oraya ayrıca uygulanır; testler canlıya **hiç** bağlanmaz |
+| 3.1c | Bastırma/deneme tuzlarının yeri | `suppression_salt` ve `trial_mailbox_salt` özetlerle aynı veritabanında (`app_settings`). Tam bir veritabanı sızıntısında bu, "şu adres abonelikten çıkmış mı" tahminini doğrulamaya izin verir (özet geri çözülmez, aday adres denenir). Aynı sızıntıda aktif müvekkil adresleri zaten düz metin olduğundan ek risk sınırlı; tuzu ortam değişkenine taşımak tetikleyicilerin özeti uygulamadan almasını gerektirir. Karar canlıdan önce verilir |
 | 3.2 | Sırlar `.env` yerine secret manager'da | Diskte düz metin üretimde kabul edilemez |
 | 3.3 | `TOKEN_ENCRYPTION_KEY` yedeklenmiş olmalı | Kaybolursa kayıtlı bütün Gmail token'ları çözülemez |
 | 3.4 | Worker konteyneri: SSH kapalı, değişmez imaj | KVKK programı §1.1 |

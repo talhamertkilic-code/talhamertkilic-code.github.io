@@ -40,6 +40,11 @@ export interface PartnerInquiry {
  * impatience, not a second requirement, and two open rows means one goes
  * unanswered while somebody believes it was handled. A second press updates what
  * they told us.
+ *
+ * On the request connection with the firm and the actor set. Until 2026-10-06
+ * this ran on the API's owner connection, where `app.raise_partner_inquiry`
+ * cannot tell a request from the worker and so had nothing to compare the ids
+ * against (20261006100000).
  */
 export async function requestPartnerConversation(
   db: Database,
@@ -47,15 +52,17 @@ export async function requestPartnerConversation(
   userId: string,
   input: PartnerInquiryInput,
 ): Promise<string> {
-  const rows = await db.execute<{ id: string }>(sql`
-    select app.raise_partner_inquiry(
-      ${orgId}::uuid, ${userId}::uuid, ${input.messageTr}, ${input.expectedSeats}
-    ) as id
-  `);
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
+      select app.raise_partner_inquiry(
+        ${orgId}::uuid, ${userId}::uuid, ${input.messageTr}, ${input.expectedSeats}
+      ) as id
+    `);
 
-  const id = rows[0]?.id;
-  if (!id) throw new Error('partner inquiry was not recorded');
-  return id;
+    const id = rows[0]?.id;
+    if (!id) throw new Error('partner inquiry was not recorded');
+    return id;
+  }, userId);
 }
 
 /**

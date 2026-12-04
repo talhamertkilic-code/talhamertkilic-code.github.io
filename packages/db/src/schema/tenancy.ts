@@ -1,5 +1,5 @@
 import { relations } from 'drizzle-orm';
-import { index, integer, pgEnum, pgTable, smallint, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgEnum, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 
 /** A law firm. The tenant boundary of the whole system. */
@@ -149,7 +149,9 @@ export const memberships = pgTable(
   },
   (t) => [
     unique('memberships_org_user_unique').on(t.orgId, t.userId),
-    index('memberships_user_idx').on(t.userId),
+    // One firm per person (20261006110000): resolve_membership has no way to
+    // choose between two, so a second membership is a seat nobody can use.
+    uniqueIndex('memberships_one_firm_per_user').on(t.userId),
   ],
 );
 

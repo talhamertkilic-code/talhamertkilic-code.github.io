@@ -42,6 +42,7 @@ vi.mock('@mr/db', async (importOriginal) => {
   return {
     ...actual,
     register: vi.fn(),
+    registerByInvitation: vi.fn(),
     beginSignIn: vi.fn(),
     recordFailedSignIn: vi.fn(),
     startSession: vi.fn(async () => 'session-1'),
@@ -211,6 +212,61 @@ describe('registering', () => {
 
     expect(response.status).toBe(400);
     expect(s['register']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Joining founds nothing (20261006110000). This called `register` and then
+   * accepted the invitation, so the newcomer owned an empty firm of their own,
+   * had spent a trial on their name, and - a session resolving to the oldest
+   * membership - never reached the firm that invited them.
+   */
+  it('joins the inviting firm without founding one', async () => {
+    const s = await stubs();
+    s['registerByInvitation']?.mockResolvedValue({
+      userId: USER, orgId: ORG, orgSlug: 'b3f9a1c2d7e', role: 'lawyer', planKey: 'buro',
+    });
+
+    const response = await postRegister(deps(), {
+      kullaniciAdi: 'meslektas', sifre: PASSWORD, davetJetonu: 'd'.repeat(43),
+    });
+    const payload = body(response);
+
+    expect(response.status).toBe(201);
+    expect(s['register']).not.toHaveBeenCalled();
+    expect(s['registerByInvitation']?.mock.calls[0]?.[1]).toMatchObject({
+      username: 'meslektas', token: 'd'.repeat(43),
+    });
+    expect(payload['buro']).toEqual({ id: ORG, kisaAd: 'b3f9a1c2d7e' });
+    expect(payload['rol']).toBe('lawyer');
+    // A trial belongs to a firm; somebody joining one has none of their own.
+    expect(payload['deneme']).toBeUndefined();
+  });
+
+  it('creates nothing when the link does not work, and says why', async () => {
+    const s = await stubs();
+    const fromPostgres = Object.assign(new Error('invitation expired'), { code: '28000' });
+    s['registerByInvitation']?.mockRejectedValue(
+      new Error('Failed query: select * from app.register_by_invitation($1, $2, $3, $4)', { cause: fromPostgres }),
+    );
+
+    const response = await postRegister(deps(), {
+      kullaniciAdi: 'meslektas', sifre: PASSWORD, davetJetonu: 'e'.repeat(43),
+    });
+
+    expect(response.status).toBe(410);
+    expect(body(response)['error']).toContain('yeni bir davet');
+    expect(s['startSession']).not.toHaveBeenCalled();
+  });
+
+  it('recognises a taken name under the query wrapper', async () => {
+    const s = await stubs();
+    const fromPostgres = Object.assign(new Error('Bu giriş adı kullanılıyor.'), { code: '23505' });
+    s['register']?.mockRejectedValue(new Error('Failed query: select * from app.register(...)', { cause: fromPostgres }));
+
+    const response = await postRegister(deps(), { kullaniciAdi: 'avukat', sifre: PASSWORD });
+
+    expect(response.status).toBe(409);
+    expect(body(response)['alan']).toBe('kullaniciAdi');
   });
 
   it('never caches a response that carries a token', async () => {

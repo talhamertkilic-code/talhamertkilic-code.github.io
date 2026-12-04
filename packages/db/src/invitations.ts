@@ -281,6 +281,48 @@ export async function acceptInvitation(
   return { orgId: row.org_id, userId: row.user_id, role: row.role };
 }
 
+export interface InvitedRegistration extends AcceptedMembership {
+  orgSlug: string;
+  /** The inviting firm's package; the newcomer brings no trial of their own. */
+  planKey: string;
+}
+
+/**
+ * Register straight into the firm that sent the link.
+ *
+ * Not `register` followed by `acceptInvitation`: that founded a firm of the
+ * newcomer's own first, and with one firm per person (20261006110000) they
+ * would have signed in to it and never to the one that invited them. Here the
+ * person and the membership are one statement, and an invitation that does not
+ * work leaves no account behind.
+ */
+export async function registerByInvitation(
+  db: Database,
+  input: { username: string; passwordHash: string; recoveryCodeHash?: string | undefined; token: string },
+): Promise<InvitedRegistration> {
+  const rows = await db.execute<{
+    user_id: string;
+    org_id: string;
+    org_slug: string;
+    role: MembershipRole;
+    plan_key: string;
+  }>(sql`
+    select * from app.register_by_invitation(
+      ${input.username}, ${input.passwordHash}, ${input.recoveryCodeHash ?? null}, ${hashToken(input.token)}
+    )
+  `);
+
+  const row = rows[0];
+  if (!row) throw new Error('register_by_invitation returned no membership');
+  return {
+    userId: row.user_id,
+    orgId: row.org_id,
+    orgSlug: row.org_slug,
+    role: row.role,
+    planKey: row.plan_key,
+  };
+}
+
 /**
  * Take somebody out of the firm.
  *

@@ -14,7 +14,7 @@ import { getDeliverySettings, setDeliverySettings } from './delivery-settings.js
 import { discardDraft, draftRecipients, listDrafts } from './draft-inbox.js';
 import { editDraft, editDraftTranslation, getDraftView } from './drafts.js';
 import { exportSubjectData, recordDsrRequest } from './dsr.js';
-import { inviteMember, listMembers } from './invitations.js';
+import { inviteMember, listMembers, registerByInvitation } from './invitations.js';
 import { legislationUpdatesBetween } from './legislation.js';
 import { getNotificationPreference, setNotificationPreference } from './notifications.js';
 import { connectMailbox, loadMailbox, revokeMailbox } from './mailbox.js';
@@ -306,7 +306,15 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       await getNotificationPreference(tx, firm.orgId, firm.userId);
       await setNotificationPreference(tx, firm.orgId, firm.userId, { cadence: 'immediate' });
       await listMembers(tx, firm.orgId);
-      await inviteMember(tx, firm.orgId, firm.userId, { email: 'meslektas@probe.test', role: 'lawyer' });
+      const invitation = await inviteMember(tx, firm.orgId, firm.userId, { email: 'meslektas@probe.test', role: 'lawyer' });
+      // The colleague registers through the link, on the same role: into this
+      // firm, founding none of their own (20261006110000).
+      const colleague = await registerByInvitation(tx, {
+        username: 'probe-first-day-meslektas',
+        passwordHash: PASSWORD_HASH,
+        token: invitation.token,
+      });
+      expect(colleague).toMatchObject({ orgId: firm.orgId, role: 'lawyer' });
       expect((await watchLaw(tx, firm.orgId, { lawNumber: 6698, userId: firm.userId })).added).toBe(true);
       expect((await listWatchedLaws(tx, firm.orgId)).map((l) => l.lawNumber)).toEqual([6698]);
       await listDrafts(tx, firm.orgId, { watchedOnly: true });
