@@ -22,6 +22,15 @@ export interface PendingItem extends Record<string, unknown> {
 
   title: string;
   body_tr: string;
+  /** `en` when the client reads English. */
+  recipient_language: string;
+  /**
+   * The approved English, for an English reader of a draft approved with it;
+   * null otherwise - including for an English reader of a draft approved before
+   * they were one, who receives the Turkish that was approved.
+   */
+  subject_en: string | null;
+  body_en: string | null;
   source_name_tr: string;
   source_url: string;
   official_ref: string | null;
@@ -56,6 +65,9 @@ export async function loadPendingItems(
         r.unsubscribe_token,
         doc.title,
         coalesce(d.body_tr, s.body_tr) as body_tr,
+        r.language       as recipient_language,
+        case when r.language = 'en' and d.approved_en then d.subject_en end as subject_en,
+        case when r.language = 'en' and d.approved_en then d.body_en end as body_en,
         src.name_tr      as source_name_tr,
         doc.source_url,
         doc.official_ref,
@@ -267,6 +279,9 @@ export async function loadDeliveryEntries(
         di.id as item_id, di.draft_id, di.recipient_id, di.is_critical,
         r.email as recipient_email, r.unsubscribe_token,
         doc.title, coalesce(d.body_tr, s.body_tr) as body_tr,
+        r.language as recipient_language,
+        case when r.language = 'en' and d.approved_en then d.subject_en end as subject_en,
+        case when r.language = 'en' and d.approved_en then d.body_en end as body_en,
         src.name_tr as source_name_tr, doc.source_url, doc.official_ref, doc.published_at
       from delivery_items di
       join drafts d      on d.id = di.draft_id

@@ -103,6 +103,10 @@ function toEntry(item: PendingItem): DigestEntry {
   return {
     title: item.title,
     bodyTr: item.body_tr,
+    // Present only for an English reader of a draft approved with English; the
+    // query decides, so an unapproved translation cannot reach a client here.
+    subjectEn: item.subject_en,
+    bodyEn: item.body_en,
     sourceNameTr: item.source_name_tr,
     sourceUrl: item.source_url,
     officialRef: item.official_ref,
@@ -149,7 +153,7 @@ async function bundle(
     const result = await createDelivery(deps.db, orgId, {
       recipientId,
       emailAccountId: accountId,
-      subjectTr: digestSubject(group.map(toEntry)),
+      subjectTr: digestSubject(group.map(toEntry), new Date(), first.recipient_language === 'en' ? 'en' : 'tr'),
       digestDate,
       isImmediate: immediateOnly,
       itemIds: group.map((i) => i.item_id),
@@ -258,6 +262,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
 
   const rendered = renderDigest({
     entries: entries.map(toEntry),
+    language: entries[0]?.recipient_language === 'en' ? 'en' : 'tr',
     unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
     signatureTr: delivery.signature_tr,
     privacyNoticeUrl: delivery.privacy_notice_url,

@@ -12,6 +12,7 @@ import {
 } from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
+import { requestTranslation } from './translations.js';
 
 /**
  * Fan-out: turning a draft into a suggested recipient list.
@@ -46,6 +47,7 @@ interface RecipientRow extends Record<string, unknown> {
   topic_interests: string[];
   sectors: string[];
   licenses: string[];
+  language: string;
   opted_out: boolean;
   suppressed: boolean;
 }
@@ -66,8 +68,8 @@ export async function runFanout(
     // orgId and draftId arrive together on the queue, and this is what makes a
     // mismatched pair a no-op rather than a cross-tenant write: fan-out runs on
     // the owner connection, where row-level security does not apply.
-    const draftRows = await tx.execute<{ status: string; document_id: string }>(sql`
-      select status::text as status, document_id
+    const draftRows = await tx.execute<{ status: string; document_id: string; summary_id: string }>(sql`
+      select status::text as status, document_id, summary_id
       from drafts where id = ${draftId}::uuid and org_id = ${orgId}::uuid
     `);
     const draft = draftRows[0];
@@ -86,6 +88,11 @@ export async function runFanout(
 
     const matched = decisions.filter((d) => d.matched);
     await writeSuggestions(tx, orgId, draftId, matched);
+
+    // A client who reads English is on the list: have the English ready by the
+    // time a lawyer opens the draft, rather than when they press approve.
+    const englishReaders = matched.filter((d) => inputs.languages.get(d.recipientId) === 'en').length;
+    if (englishReaders > 0) await requestTranslation(tx, draft.summary_id);
 
     return {
       outcome: 'suggested',
@@ -108,7 +115,7 @@ async function loadTargetingInputs(
   tx: Database,
   orgId: string,
   documentId: string,
-): Promise<{ document: TargetableDocument; recipients: TargetableRecipient[] } | null> {
+): Promise<{ document: TargetableDocument; recipients: TargetableRecipient[]; languages: Map<string, string> } | null> {
   const tagRows = await tx.execute<{
     audience: string;
     topics: string[];
@@ -131,6 +138,7 @@ async function loadTargetingInputs(
       r.topic_interests,
       r.sectors,
       r.licenses,
+      r.language,
       (r.opted_out_at is not null) as opted_out,
       exists (
         select 1 from suppression_list s
@@ -162,6 +170,7 @@ async function loadTargetingInputs(
       optedOut: r.opted_out,
       suppressed: r.suppressed,
     })),
+    languages: new Map([...recipientRows].map((r) => [r.id, String(r.language ?? 'tr')])),
   };
 }
 

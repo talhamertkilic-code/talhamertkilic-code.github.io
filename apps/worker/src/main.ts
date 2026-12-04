@@ -6,6 +6,7 @@ import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js'
 import { createFanoutHandler } from './handlers/fanout.js';
 import { createDeliverHandler } from './handlers/deliver.js';
 import { createMaintenanceHandler } from './handlers/maintenance.js';
+import { createTranslateHandler } from './handlers/translate.js';
 import { createCrawlHandler } from './handlers/crawl.js';
 import { createRetentionHandler } from './handlers/retention.js';
 import { createNotifyHandler } from './handlers/notify.js';
@@ -181,6 +182,15 @@ const handlers: Record<string, Handler> = {
     ),
   ),
   retention: createRetentionHandler(maintenance),
+  // English for clients who read English. The queue was created for a split
+  // pipeline and retired unused (20260910160000); translations are real work
+  // written to it, so it has a consumer - and a heartbeat - again.
+  summarise: createTranslateHandler({
+    db: db.owner,
+    anthropicKey: config.ANTHROPIC_API_KEY,
+    model: config.ANTHROPIC_MODEL_SUMMARY,
+    log: (event) => logger.info(event),
+  }),
 };
 
 function consume(
@@ -223,6 +233,8 @@ consume('crawl', 900, 1);
 // Sending is the slowest step and the one that must never be handed to a second
 // worker mid-flight, so it gets a longer lease.
 consume('deliver', 300);
+// A translation is one model call: a minute at most, well inside five.
+consume('summarise', 300);
 
 // Reading button presses, which is the half of alerting that has no queue.
 // Telegram spins the button until the press is answered, so this holds its own

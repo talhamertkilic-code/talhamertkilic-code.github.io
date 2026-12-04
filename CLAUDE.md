@@ -47,7 +47,10 @@ değişiklik yanlıştır — kural değil.
    mesajı silmez, **arşivler**; kuyruğa yazılan bir e-posta adresi ait olduğu
    `recipients` satırından uzun yaşar ve hem saklama politikasını hem silme
    talebini geçersiz kılar. `pgmq.send` doğrudan çağrılmaz — her zaman
-   `app.enqueue()` kullanılır, o da payload'ı denetleyip reddeder.
+   `app.enqueue()` kullanılır, o da payload'ı denetleyip reddeder. API'nin rolü
+   (`mr_app`) kuyruklara hiç erişemez; yalnızca `app.enqueue_from_app()`
+   üzerinden, o firmanın kendi teslim çalıştırmasını ve kendi taslağının
+   çevirisini isteyebilir (20260914111000).
 
 ---
 
@@ -80,6 +83,17 @@ ikinci bir yol açıldığı gün baypas edilir.
   (belge × stil × kitle × prompt sürümü) tüm kiracılar için ortaktır. Kiracı
   düzenlediğinde copy-on-write ile `drafts` kaydı oluşur. AI maliyeti O(belge)
   olmalı, O(belge × kiracı) değil.
+- **Onaylanmış taslağın metni değişmez.** Onay metni de kapsar (kırmızı çizgi
+  #2): `pending_review`/`edited` dışındaki bir taslağın Türkçe ya da İngilizce
+  metnini değiştiren her UPDATE veritabanında reddedilir
+  (`drafts_text_frozen_after_approval`); tek istisna saklama süresi dolan
+  arşivin gövdeyi boşaltmasıdır.
+- **Çeviri de küresel önbelleklenir ve yalnızca makine özetinden yapılır.**
+  `summary_translations` (özet × dil × prompt sürümü) tüm kiracılar için ortaktır.
+  Hukukçunun kendi düzenlemesi modele **gönderilmez** — içine ne yazdığını
+  bilmiyoruz (kırmızı çizgi #1); Türkçeyi düzenleyen büro İngilizceyi de gözden
+  geçirip kaydetmeden İngilizce okuyan müvekkil için onay veremez. Onay anında
+  İngilizce metin taslağa kopyalanır.
 - **`packages/fetcher` hiçbir iş mantığı bilmez.** Sadece "bu URL'i nazikçe getir".
   Kaynak, kiracı, özet kavramlarından haberi yoktur.
 - **`packages/ai` hiçbir kiracı bilmez.** Sadece "bu metni bu stilde özetle".

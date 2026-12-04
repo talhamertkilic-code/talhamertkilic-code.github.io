@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { ApprovalRefusedError } from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
+import { requestTranslation } from './translations.js';
 
 /**
  * The lawyer's working surface: the queue of drafts, and the decisions taken on
@@ -219,8 +220,8 @@ export async function changeDraftRecipient(
   input: { draftId: string; recipientId: string; change: RecipientChange; userId: string },
 ): Promise<{ changed: boolean }> {
   return withTenant(db, orgId, async (tx) => {
-    const draftRows = await tx.execute<{ status: string; lens: string }>(sql`
-      select d.status::text as status, s.audience as lens
+    const draftRows = await tx.execute<{ status: string; lens: string; summary_id: string }>(sql`
+      select d.status::text as status, s.audience as lens, d.summary_id
         from drafts d join summaries s on s.id = d.summary_id
        where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
     `);
@@ -242,8 +243,8 @@ export async function changeDraftRecipient(
 
     // The recipient has to be this firm's, and still active. Without this check a
     // lawyer could name any uuid and attach a stranger to their own draft.
-    const owned = await tx.execute<{ opted_out: boolean; suppressed: boolean }>(sql`
-      select (r.opted_out_at is not null) as opted_out,
+    const owned = await tx.execute<{ opted_out: boolean; suppressed: boolean; language: string }>(sql`
+      select (r.opted_out_at is not null) as opted_out, r.language,
              exists (
                select 1 from suppression_list s where s.org_id = r.org_id and s.email = r.email
              ) as suppressed
@@ -263,6 +264,11 @@ export async function changeDraftRecipient(
     }
 
     const selection = input.change === 'add' ? 'added_by_lawyer' : 'removed_by_lawyer';
+
+    const summaryId = draftRows[0]?.summary_id;
+    if (input.change === 'add' && client.language === 'en' && summaryId) {
+      await requestTranslation(tx, summaryId);
+    }
 
     await tx.execute(sql`
       insert into draft_recipients

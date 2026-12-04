@@ -13,7 +13,9 @@ import {
   discardDraft,
   draftRecipients,
   editDraft,
+  editDraftEnglish,
   explainNotSuggested,
+  requestDraftTranslation,
   getDraftView,
   listDrafts,
   type Database,
@@ -32,6 +34,18 @@ const editSchema = z.object({
     .max(50_000, 'Metin 50.000 karakteri aşamaz.')
     .refine((text) => text.trim().length > 0, '`bodyTr` boş olamaz.'),
   subjectTr: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
+});
+
+const editEnglishSchema = z.object({
+  bodyEn: z
+    .string({ error: '`bodyEn` boş olamaz.' })
+    .max(50_000, 'Metin 50.000 karakteri aşamaz.')
+    .refine((text) => text.trim().length > 0, '`bodyEn` boş olamaz.'),
+  subjectEn: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
+});
+
+const translationRequestSchema = z.object({
+  tekrar: z.boolean().optional(),
 });
 
 const approveSchema = z.object({
@@ -188,11 +202,73 @@ export async function patchDraft(
     deps.log?.({ event: 'draft_edited', orgId: user.orgId, draftId, revisionNo });
     return json(200, { revizyon: revisionNo });
   } catch (error) {
+    if (error instanceof ApprovalRefusedError) return json(409, { error: error.message });
     if (error instanceof Error && /draft not found/i.test(error.message)) {
       return json(404, { error: 'Taslak bulunamadı.' });
     }
     throw error;
   }
+}
+
+/**
+ * PATCH /taslaklar/:id/ingilizce - the firm's English, for clients who read English.
+ *
+ * Open to an assistant, like the Turkish: preparing text is the work, and it is
+ * reversible. Saving the English after editing the Turkish is what lets the
+ * draft be approved for English readers.
+ */
+export async function patchDraftEnglish(
+  deps: DraftDeps,
+  authorization: string | undefined,
+  draftId: string,
+  body: unknown,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  const parsed = parseBody(editEnglishSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+
+  try {
+    const { revisionNo } = await editDraftEnglish(deps.db, user.orgId, {
+      draftId,
+      userId: user.userId,
+      bodyEn: parsed.data.bodyEn,
+      subjectEn: parsed.data.subjectEn,
+    });
+    deps.log?.({ event: 'draft_edited', orgId: user.orgId, draftId, revisionNo, language: 'en' });
+    return json(200, { revizyon: revisionNo });
+  } catch (error) {
+    if (error instanceof ApprovalRefusedError) return json(409, { error: error.message });
+    if (error instanceof Error && /draft not found/i.test(error.message)) {
+      return json(404, { error: 'Taslak bulunamadı.' });
+    }
+    throw error;
+  }
+}
+
+/**
+ * POST /taslaklar/:id/ingilizce - ask for the English, or ask again after a
+ * translation was refused (`tekrar: true`). Answered when the translation is
+ * ready; the draft view says so.
+ */
+export async function postDraftTranslation(
+  deps: DraftDeps,
+  authorization: string | undefined,
+  draftId: string,
+  body: unknown,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  const parsed = parseBody(translationRequestSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+
+  const result = await requestDraftTranslation(deps.db, user.orgId, draftId, { retry: parsed.data.tekrar === true });
+  if (!result) return json(404, { error: 'Taslak bulunamadı.' });
+  deps.log?.({ event: 'translation_requested', orgId: user.orgId, draftId, requested: result.requested });
+  return json(202, {
+    istendi: result.requested,
+    notTr: result.requested
+      ? 'İngilizce metin hazırlanıyor; genellikle bir dakika içinde taslakta görünür.'
+      : 'Bu özetin İngilizcesi zaten hazır.',
+  });
 }
 
 /**

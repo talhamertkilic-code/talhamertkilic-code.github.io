@@ -104,6 +104,24 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
+    id: 'ingilizce',
+    title: 'İngilizce okuyan müvekkillere ne gidiyor?',
+    body: (
+      <>
+        <p>
+          Müvekkilin profilinde özet dili İngilizce ise, onayladığınız özetin İngilizcesi. Çeviri, özgün Türkçe
+          özetten yapılır; tarih ve sayılar Türkçe metinle karşılaştırılır ve bir tarihi ya da tutarı değiştiren
+          çeviri size hiç gösterilmez. Taslakta Türkçe ve İngilizce sekmeleri yan yana durur.
+        </p>
+        <p>
+          Türkçe metni düzenlerseniz, İngilizce okuyan alıcılar için İngilizce metni de gözden geçirip kaydetmeniz
+          istenir: makine çevirisi sizin düzenlemenizi bilmez, çünkü düzenlediğiniz metni yapay zekâya göndermeyiz.
+          Onayınız İngilizce metni de kapsar; onaydan sonra hiçbir metin değiştirilemez.
+        </p>
+      </>
+    ),
+  },
+  {
     id: 'uyum-takvimi',
     title: 'Uyum takvimindeki tarihler nereden geliyor?',
     body: (

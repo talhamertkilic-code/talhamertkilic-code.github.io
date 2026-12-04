@@ -13,6 +13,8 @@ import {
   postApproveDraft,
   postDiscardDraft,
   postDraftRecipient,
+  patchDraftEnglish,
+  postDraftTranslation,
 } from './draft-routes.js';
 import {
   deleteInvitation,
@@ -102,6 +104,8 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'POST /taslaklar/:id/onayla': () => postApproveDraft(deps, NOTHING, ID, {}),
   'POST /taslaklar/:id/reddet': () => postDiscardDraft(deps, NOTHING, ID, {}),
   'POST /taslaklar/:id/alicilar': () => postDraftRecipient(deps, NOTHING, ID, {}),
+  'PATCH /taslaklar/:id/ingilizce': () => patchDraftEnglish(deps, NOTHING, ID, {}),
+  'POST /taslaklar/:id/ingilizce': () => postDraftTranslation(deps, NOTHING, ID, {}),
 
   'GET /uyeler': () => getMembers(deps, NOTHING),
   'POST /uyeler/davet': () => postInvite(deps, NOTHING, {}),
@@ -148,7 +152,7 @@ describe('every product endpoint refuses an anonymous caller', () => {
    * one line.
    */
   it('covers every product endpoint the router exposes', () => {
-    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(33);
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(35);
   });
 });
 

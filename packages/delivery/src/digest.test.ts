@@ -174,3 +174,46 @@ describe('the KVKK privacy notice', () => {
     expect(htmlBody).not.toContain('javascript:');
   });
 });
+
+/**
+ * A client who reads English receives the English the lawyer approved - and
+ * nothing that was not approved. An entry approved before the client read
+ * English has no English, and is shown in Turkish under a sentence saying so.
+ */
+describe('the digest in English', () => {
+  const english: DigestEntry = {
+    ...entry,
+    subjectEn: 'Liveness verification now mandatory for remote onboarding',
+    bodyEn: 'Remote onboarding now requires liveness verification.\n\nIn force from 1 January 2027.',
+  };
+
+  it('leads with the English subject and keeps the official Turkish title, labelled', () => {
+    const { subjectTr, textBody, htmlBody } = render({ language: 'en', entries: [english] });
+    expect(subjectTr).toBe('Liveness verification now mandatory for remote onboarding');
+    expect(textBody).toContain(`Official title (Turkish): ${entry.title}`);
+    expect(textBody).toContain('In force from 1 January 2027.');
+    expect(htmlBody).toContain('lang="en"');
+    expect(htmlBody).toContain('View the official text');
+  });
+
+  it('shows an entry approved without English in Turkish, and says so', () => {
+    const { textBody } = render({ language: 'en', entries: [english, { ...entry, title: 'Başka bir yönetmelik' }] });
+    expect(textBody).toContain('An English version of this update was not prepared. The Turkish text follows.');
+    expect(textBody).toContain(entry.bodyTr.trim());
+  });
+
+  it('counts several entries in English and keeps the opt-out', () => {
+    const { subjectTr, textBody } = render({
+      language: 'en',
+      entries: [english, english],
+      now: new Date('2026-09-14T09:00:00Z'),
+    });
+    expect(subjectTr).toBe('2 regulatory updates — 14 September 2026');
+    expect(textBody).toContain('To stop receiving these updates');
+  });
+
+  it('escapes English text like any other model output', () => {
+    const { htmlBody } = render({ language: 'en', entries: [{ ...english, bodyEn: '<img src=x onerror=alert(1)>' }] });
+    expect(htmlBody).not.toContain('<img');
+  });
+});

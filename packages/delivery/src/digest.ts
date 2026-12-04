@@ -17,6 +17,12 @@ export interface DigestEntry {
   title: string;
   /** The approved summary - the lawyer's edit if there is one, otherwise the model's. */
   bodyTr: string;
+  /**
+   * The approved English, when this entry was approved with one. An English
+   * digest shows it; an entry without one is shown in Turkish and says so.
+   */
+  subjectEn?: string | null;
+  bodyEn?: string | null;
   sourceNameTr: string;
   /** Citable URL at the institution, so the client can check it themselves. */
   sourceUrl: string;
@@ -28,6 +34,8 @@ export interface DigestEntry {
 export interface DigestInput {
   entries: readonly DigestEntry[];
   unsubscribeUrl: string;
+  /** The client's language. English readers get English around every entry. */
+  language?: 'tr' | 'en';
   /**
    * The firm's own sign-off, shown verbatim - and the only place the firm is
    * named in the body. No firm name is stored (2026-09-13); the message comes
@@ -106,7 +114,12 @@ function formatDate(date: Date): string {
  * stores one on the delivery row at grouping time, and the body is rendered
  * again at send time from whatever the delivery actually ended up containing.
  */
-export function digestSubject(entries: readonly DigestEntry[], now: Date = new Date()): string {
+export function digestSubject(
+  entries: readonly DigestEntry[],
+  now: Date = new Date(),
+  language: 'tr' | 'en' = 'tr',
+): string {
+  if (language === 'en') return englishSubject(entries, now);
   const first = entries[0];
   if (entries.length === 1 && first) {
     return first.isCritical ? `Acil: ${first.title}` : first.title;
@@ -118,6 +131,7 @@ export function digestSubject(entries: readonly DigestEntry[], now: Date = new D
 
 export function renderDigest(input: DigestInput): RenderedDigest {
   const now = input.now ?? new Date();
+  if (input.language === 'en') return renderEnglish(input, now);
   // No name is held for a client, so the greeting is the same for everyone.
   // A firm that wants a personal opening writes one into the summary, where
   // it is their words rather than a field we made them fill in.
@@ -232,4 +246,114 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
     '</p>',
     '</div>',
   ].join('');
+}
+
+/* -------------------------------------------------------------------------- */
+/* English                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function formatDateEn(date: Date): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+}
+
+/**
+ * The English subject: one entry names itself by its English subject, several
+ * are counted. The Turkish title never leads an English subject line - an
+ * English reader deciding whether to open it cannot read it.
+ */
+function englishSubject(entries: readonly DigestEntry[], now: Date): string {
+  const first = entries[0];
+  if (entries.length === 1 && first) {
+    const head = first.subjectEn ?? first.title;
+    return first.isCritical ? `Urgent: ${head}` : head;
+  }
+  const critical = entries.some((e) => e.isCritical);
+  const head = `${entries.length} regulatory updates — ${formatDateEn(now)}`;
+  return critical ? `Urgent: ${head}` : head;
+}
+
+/**
+ * The digest for a client who reads English.
+ *
+ * Every entry shows the English the lawyer approved. One approved before the
+ * client read English has none, and is shown in Turkish under a sentence that
+ * says so - sending a translation nobody approved is the thing approval exists
+ * to prevent. The official title stays Turkish and is labelled as the official
+ * title, because it is the name the client will be asked about.
+ */
+function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
+  const intro =
+    input.entries.length === 1
+      ? 'We would like to bring to your attention a regulatory change we believe is relevant to you:'
+      : `We would like to bring to your attention ${input.entries.length} regulatory changes we believe are relevant to you:`;
+
+  const text: string[] = ['Hello,', '', intro, ''];
+  for (const [index, entry] of input.entries.entries()) {
+    text.push(`${index + 1}. ${entry.subjectEn ?? entry.title}`);
+    if (entry.isCritical) text.push('   [URGENT]');
+    text.push(`   Official title (Turkish): ${entry.title}`, '');
+    if (entry.bodyEn) {
+      text.push(entry.bodyEn.trim());
+    } else {
+      text.push('(An English version of this update was not prepared. The Turkish text follows.)', '', entry.bodyTr.trim());
+    }
+    text.push('');
+    text.push(`   Source: ${entry.sourceNameTr}${entry.officialRef ? ` — No. ${entry.officialRef}` : ''}`);
+    if (entry.publishedAt) text.push(`   Published: ${formatDateEn(entry.publishedAt)}`);
+    text.push(`   ${entry.sourceUrl}`, '', '---', '');
+  }
+  if (input.signatureTr) text.push(input.signatureTr, '');
+  text.push(`To stop receiving these updates, use this one-click link: ${input.unsubscribeUrl}`);
+  if (input.privacyNoticeUrl) text.push('', `How your personal data is processed: ${input.privacyNoticeUrl}`);
+
+  const items = input.entries
+    .map((entry) => {
+      const meta = [
+        escapeHtml(entry.sourceNameTr),
+        entry.officialRef ? `No. ${escapeHtml(entry.officialRef)}` : null,
+        entry.publishedAt ? escapeHtml(formatDateEn(entry.publishedAt)) : null,
+      ]
+        .filter((v): v is string => v !== null)
+        .join(' &middot; ');
+      const paragraphs = (value: string) =>
+        value
+          .trim()
+          .split(/\n{2,}/)
+          .map((p) => `<p style="margin:0 0 12px">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+          .join('');
+      const body = entry.bodyEn
+        ? paragraphs(entry.bodyEn)
+        : '<p style="margin:0 0 12px;color:#8a6d1d">An English version of this update was not prepared. The Turkish text follows.</p>' +
+          `<div lang="tr">${paragraphs(entry.bodyTr)}</div>`;
+      return [
+        '<li style="margin:0 0 28px">',
+        entry.isCritical ? '<div style="font-weight:600;color:#9b1c1c;margin-bottom:6px">URGENT</div>' : '',
+        `<h2 style="font-size:16px;margin:0 0 4px">${escapeHtml(entry.subjectEn ?? entry.title)}</h2>`,
+        `<p style="margin:0 0 10px;font-size:13px;color:#555">Official title (Turkish): <span lang="tr">${escapeHtml(entry.title)}</span></p>`,
+        body,
+        `<p style="margin:0;font-size:13px;color:#555">${meta} &middot; `,
+        `<a href="${safeHref(entry.sourceUrl)}">View the official text</a></p>`,
+        '</li>',
+      ].join('');
+    })
+    .join('');
+
+  const html = [
+    '<div lang="en" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;',
+    'font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px">',
+    '<p>Hello,</p>',
+    `<p>${escapeHtml(intro)}</p>`,
+    `<ol style="padding-left:18px;margin:24px 0">${items}</ol>`,
+    input.signatureTr ? `<p style="white-space:pre-line">${escapeHtml(input.signatureTr)}</p>` : '',
+    '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
+    '<p style="font-size:12px;color:#777">',
+    `To stop receiving these updates, <a href="${safeHref(input.unsubscribeUrl)}">unsubscribe with one click</a>.`,
+    input.privacyNoticeUrl
+      ? ` For how your personal data is processed, see the <a href="${safeHref(input.privacyNoticeUrl)}">privacy notice</a>.`
+      : '',
+    '</p>',
+    '</div>',
+  ].join('');
+
+  return { subjectTr: englishSubject(input.entries, now), textBody: text.join('\n'), htmlBody: html };
 }

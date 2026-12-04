@@ -10,6 +10,7 @@ import {
   type GeneratedSummary,
   type PublishedChange,
 } from '@/lib/panel-data';
+import { englishFor, englishIsStale, type EnglishText } from '@/lib/english';
 import { summaryFor } from '@/lib/summaries';
 import type { TargetDocument } from '@/lib/targeting';
 import { LICENSE_LABELS_TR, SECTOR_LABELS_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
@@ -58,6 +59,13 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const [body, setBody] = useState(change.flash.bodyTr);
   const [subject, setSubject] = useState(change.flash.subjectTr);
   const [editing, setEditing] = useState(false);
+  // English, for clients who read English: the shared machine translation, the
+  // firm's own English once saved, and when each language was last touched.
+  const [lang, setLang] = useState<'tr' | 'en'>('tr');
+  const [english, setEnglish] = useState<EnglishText | null>(englishFor(change.id, 'flash'));
+  const [editingEnglish, setEditingEnglish] = useState(false);
+  const [trEditedAt, setTrEditedAt] = useState<number | null>(null);
+  const [enEditedAt, setEnEditedAt] = useState<number | null>(null);
   const [litQuote, setLitQuote] = useState<string | null>(null);
   const [showText, setShowText] = useState(true);
 
@@ -88,6 +96,12 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
   const chosen = useMemo(() => chosenRecipients(document, CLIENTS, selection), [document, selection]);
   const englishReaders = chosen.filter((c) => c.dil === 'en').length;
+  const englishStale = englishIsStale({ trEditedAt, enEditedAt });
+  // What approval waits for, when English readers are on the list: an English
+  // text, reviewed after the last change to the Turkish. The API refuses the
+  // same approval for the same reasons.
+  const englishReady = english !== null && english.subject.trim().length > 0 && english.body.trim().length > 0;
+  const englishBlocks = delivers && englishReaders > 0 && (!englishReady || englishStale);
 
   /** The same style, read through the other audience's lens. */
   function switchLens(next: Lens) {
@@ -98,6 +112,15 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
     setSubject(rewritten.subjectTr);
     setBody(rewritten.bodyTr);
     setEditing(false);
+    resetEnglish(summary.style);
+  }
+
+  /** A new text in Turkish is a new text in English: the firm's edits of the old one do not carry over. */
+  function resetEnglish(style: string) {
+    setEnglish(englishFor(change.id, style));
+    setEditingEnglish(false);
+    setTrEditedAt(null);
+    setEnEditedAt(null);
   }
 
   async function pickStyle(style: string) {
@@ -113,6 +136,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
     setBody(next.bodyTr);
     setProduced((prev) => (prev.includes(style) ? prev : [...prev, style]));
     setEditing(false);
+    resetEnglish(style);
     setGenerating(null);
   }
 
@@ -243,21 +267,138 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                   ))}
                 </div>
               )}
-              <button
-                type="button"
-                onClick={() => setEditing((v) => !v)}
-                className="shrink-0 rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
-              >
-                {editing ? 'Düzenlemeyi bitir' : 'Düzenle'}
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {delivers && englishReaders > 0 && (
+                  <div className="flex gap-1 rounded-lg border border-black/8 bg-white p-1" role="tablist" aria-label="Metnin dili">
+                    {(['tr', 'en'] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={lang === key}
+                        onClick={() => setLang(key)}
+                        className={`relative rounded-md px-2.5 py-1 text-[12px] transition-colors duration-200 ${
+                          lang === key ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:text-text-on-paper'
+                        }`}
+                      >
+                        {key === 'tr' ? 'Türkçe' : 'İngilizce'}
+                        {key === 'en' && englishBlocks && (
+                          <span aria-hidden className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-seal-500" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => (lang === 'en' ? setEditingEnglish((v) => !v) : setEditing((v) => !v))}
+                  className="rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+                >
+                  {(lang === 'en' ? editingEnglish : editing) ? 'Düzenlemeyi bitir' : 'Düzenle'}
+                </button>
+              </div>
             </header>
 
+            {delivers && englishReaders > 0 && englishStale && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-brass-400/30 bg-brass-400/[0.08] px-6 py-3" role="status">
+                <p className="min-w-0 flex-1 text-[13px] leading-[1.55] text-text-on-paper">
+                  Türkçe metni değiştirdiniz. İngilizce okuyan {englishReaders} alıcı için İngilizce metni de gözden
+                  geçirip kaydedin — makine çevirisi özgün Türkçe özetten yapıldı.
+                </p>
+                {lang === 'tr' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLang('en');
+                      setEditingEnglish(true);
+                    }}
+                    className="shrink-0 text-[13px] font-semibold text-seal-600 underline underline-offset-4"
+                  >
+                    İngilizce metni aç
+                  </button>
+                )}
+              </div>
+            )}
+
+            {lang === 'en' && delivers && englishReaders > 0 ? (
+              <div className="px-6 py-5" lang="en">
+                {english ? (
+                  <>
+                    <p className="eyebrow text-text-on-paper-muted">Subject</p>
+                    {editingEnglish ? (
+                      <input
+                        value={english.subject}
+                        onChange={(e) => setEnglish({ ...english, subject: e.target.value })}
+                        className="mt-1.5 w-full rounded-lg border border-seal-500/30 bg-white px-3 py-2 text-[15.5px] font-semibold text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+                      />
+                    ) : (
+                      <p className="mt-1.5 text-[16px] font-semibold leading-[1.4] text-text-on-paper">{english.subject}</p>
+                    )}
+                    <div className="mt-5">
+                      {editingEnglish ? (
+                        <textarea
+                          value={english.body}
+                          onChange={(e) => setEnglish({ ...english, body: e.target.value })}
+                          rows={12}
+                          className="w-full resize-y rounded-xl border border-seal-500/30 bg-white p-4 text-[15px] leading-[1.78] text-text-on-paper focus:border-seal-500/60 focus:outline-none"
+                        />
+                      ) : (
+                        <div className="whitespace-pre-line text-[15px] leading-[1.78] text-text-on-paper">{english.body}</div>
+                      )}
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3" lang="tr">
+                      <p className="cite text-text-on-paper-muted">
+                        {enEditedAt === null
+                          ? 'makine çevirisi · tarih ve sayılar Türkçe metinle karşılaştırıldı'
+                          : 'sizin İngilizce metniniz · kaydedildi'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={!englishReady}
+                        onClick={() => {
+                          setEnEditedAt(Date.now());
+                          setEditingEnglish(false);
+                        }}
+                        className={`rounded-full px-4 py-2 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                          englishStale
+                            ? 'bg-ink-900 text-text-on-ink'
+                            : 'border border-black/12 text-text-on-paper hover:border-black/25'
+                        }`}
+                      >
+                        {englishStale ? 'İnceledim, İngilizce metni kaydet' : 'İngilizce metni kaydet'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div lang="tr" className="rounded-xl border border-dashed border-black/15 bg-white px-5 py-8 text-center">
+                    <p className="text-[14px] font-medium text-text-on-paper">Bu biçimin İngilizcesi hazırlanıyor</p>
+                    <p className="mx-auto mt-1.5 max-w-[52ch] text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+                      Çeviri, özgün Türkçe özetten yapılır ve tarihler ile sayılar karşılaştırılmadan gösterilmez. İsterseniz
+                      İngilizce metni kendiniz de yazabilirsiniz.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEnglish({ subject: '', body: '' });
+                        setEditingEnglish(true);
+                      }}
+                      className="mt-4 rounded-full border border-black/12 px-4 py-2 text-[13px] text-text-on-paper hover:border-black/25"
+                    >
+                      İngilizce metni kendim yazacağım
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="px-6 py-5">
               <p className="eyebrow text-text-on-paper-muted">Konu</p>
               {editing ? (
                 <input
                   value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  onChange={(e) => {
+                    setSubject(e.target.value);
+                    setTrEditedAt(Date.now());
+                  }}
                   className="mt-1.5 w-full rounded-lg border border-seal-500/30 bg-white px-3 py-2 text-[15.5px] font-semibold text-text-on-paper focus:border-seal-500/60 focus:outline-none"
                 />
               ) : (
@@ -270,7 +411,10 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 {editing ? (
                   <textarea
                     value={body}
-                    onChange={(e) => setBody(e.target.value)}
+                    onChange={(e) => {
+                      setBody(e.target.value);
+                      setTrEditedAt(Date.now());
+                    }}
                     rows={14}
                     className="w-full resize-y rounded-xl border border-seal-500/30 bg-white p-4 text-[15px] leading-[1.78] text-text-on-paper focus:border-seal-500/60 focus:outline-none"
                   />
@@ -281,6 +425,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 )}
               </div>
             </div>
+            )}
 
             {/* ----------------------- 3. why it says that -------------------- */}
             <div className="border-t border-black/8 bg-white/50 px-6 py-5">
@@ -514,7 +659,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
               <button
                 type="button"
-                disabled={(delivers && chosen.length === 0) || generating !== null}
+                disabled={(delivers && chosen.length === 0) || generating !== null || englishBlocks}
                 onClick={() => (delivers ? setConfirming(true) : setApproved({ at: new Date(), count: 0, queued: false }))}
                 className="seal-gradient glass-sweep mt-4 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
               >
@@ -523,7 +668,11 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                     ? 'Onayla ve arşive al'
                     : chosen.length === 0
                       ? 'Alıcı seçilmedi'
-                      : `Onayla ve ${chosen.length} müvekkile gönder`}
+                      : englishBlocks
+                        ? !englishReady
+                          ? 'İngilizce metin bekleniyor'
+                          : 'Önce İngilizce metni gözden geçirin'
+                        : `Onayla ve ${chosen.length} müvekkile gönder`}
                 </span>
               </button>
 
@@ -581,6 +730,15 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               <p className="cite mt-2 text-text-on-paper-muted">
                 {summary.styleNameTr} · {body.split(/\s+/).filter(Boolean).length} kelime
               </p>
+              {englishReaders > 0 && english && (
+                <div className="mt-3 border-t border-black/6 pt-3" lang="en">
+                  <p className="eyebrow text-text-on-paper-muted" lang="tr">İngilizce · {englishReaders} alıcı</p>
+                  <p className="mt-1 text-[14px] font-semibold leading-[1.45] text-text-on-paper">{english.subject}</p>
+                  <p className="cite mt-1 text-text-on-paper-muted" lang="tr">
+                    Onayınız İngilizce metni de kapsar; İngilizce okuyan müvekkillere bu metin gider.
+                  </p>
+                </div>
+              )}
             </div>
             <div className="mt-3 rounded-xl border border-black/8 bg-white p-4">
               <p className="eyebrow text-text-on-paper-muted">Alıcılar · {chosen.length}</p>
