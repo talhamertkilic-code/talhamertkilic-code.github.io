@@ -11,6 +11,7 @@ import { createNotifyHandler } from './handlers/notify.js';
 import { createOperatorAlertHandler } from './handlers/operator-alerts.js';
 import { createSmtpSender } from '@mr/delivery';
 import { parseChatIds } from '@mr/alerts';
+import { startTelegramInbox } from './telegram-inbox.js';
 
 /**
  * Worker entry point.
@@ -177,7 +178,24 @@ for (const queue of ['crawl', 'extract', 'classify', 'summarise', 'fanout', 'not
 // worker mid-flight, so it gets a longer lease.
 consume('deliver', 300);
 
-logger.info({ workerId: config.WORKER_ID, queues: handles.length }, 'worker started');
+// Reading button presses, which is the half of alerting that has no queue.
+// Telegram spins the button until the press is answered, so this holds its own
+// long poll instead of waiting for a tick - a button that visibly does nothing
+// is the fastest way to teach an operator to mute the channel.
+if (operatorChannel) {
+  handles.push(
+    startTelegramInbox({
+      db: db.owner,
+      telegram: operatorChannel,
+      log: (event) => logger.info(event),
+    }),
+  );
+}
+
+logger.info(
+  { workerId: config.WORKER_ID, queues: handles.length, operatorAlerts: operatorChannel !== null },
+  'worker started',
+);
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');

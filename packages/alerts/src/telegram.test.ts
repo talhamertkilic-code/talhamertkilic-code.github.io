@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { formatAlert, parseAckCallback, parseChatIds, sendToAll } from './telegram.js';
+import {
+  formatAlert,
+  getUpdates,
+  parseAckCallback,
+  parseChatIds,
+  pressedBy,
+  sendToAll,
+} from './telegram.js';
 
 describe('parseChatIds', () => {
   it('reads a comma-separated list, one chat per phone', () => {
@@ -96,5 +103,94 @@ describe('sendToAll', () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 403 });
     const results = await sendToAll(config, 'merhaba', { fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(results[0]).toMatchObject({ ok: false, error: 'http 403' });
+  });
+});
+
+describe('getUpdates', () => {
+  function server(body: unknown, status = 200): typeof fetch {
+    return (async () =>
+      new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
+  }
+
+  const press = (updateId: number, data: string) => ({
+    update_id: updateId,
+    callback_query: {
+      id: 'cb-1',
+      data,
+      from: { id: 111, first_name: 'Talha' },
+      message: { chat: { id: 111 } },
+    },
+  });
+
+  const config = { botToken: 't', chatIds: ['111'] };
+
+  it('returns the presses and the offset that confirms them', async () => {
+    const batch = await getUpdates(config, {
+      fetchImpl: server({ ok: true, result: [press(7, 'ack:x'), press(9, 'ack:y')] }),
+    });
+
+    expect(batch.updates).toHaveLength(2);
+    expect(batch.nextOffset).toBe(10);
+  });
+
+  it('advances past updates it does not understand', async () => {
+    // A stray "merhaba" to the bot that never gets confirmed would pin the
+    // offset in place, and no button pressed after it would ever be read.
+    const batch = await getUpdates(config, {
+      fetchImpl: server({ ok: true, result: [{ update_id: 42 }] }),
+    });
+
+    expect(batch.updates).toHaveLength(1);
+    expect(batch.updates[0]?.callback_query).toBeUndefined();
+    expect(batch.nextOffset).toBe(43);
+  });
+
+  it('leaves the offset alone when nothing arrived', async () => {
+    const batch = await getUpdates(config, { fetchImpl: server({ ok: true, result: [] }) });
+    expect(batch.nextOffset).toBeUndefined();
+  });
+
+  it('asks only for button presses', async () => {
+    // Asking for message updates too would mean holding whatever an operator
+    // types at the bot, for no reason: we act on nothing else.
+    let sent: Record<string, unknown> = {};
+    const capture = (async (_url: string, init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body));
+      return new Response('{"ok":true,"result":[]}', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await getUpdates(config, { fetchImpl: capture, offset: 5 });
+
+    expect(sent.allowed_updates).toEqual(['callback_query']);
+    expect(sent.offset).toBe(5);
+  });
+
+  it('rejects a body that is not what Telegram promises', async () => {
+    await expect(
+      getUpdates(config, { fetchImpl: server({ ok: true, result: [{ nope: 1 }] }) }),
+    ).rejects.toThrow();
+  });
+
+  it('throws on a transport failure rather than reporting an empty channel', async () => {
+    // Silently returning no updates would look exactly like a quiet channel,
+    // and the button would stop working with nothing said.
+    await expect(getUpdates(config, { fetchImpl: server({}, 502) })).rejects.toThrow('502');
+  });
+});
+
+describe('pressedBy', () => {
+  const from = (over: Record<string, unknown>) => ({
+    id: 'cb',
+    from: { id: 111, ...over },
+    data: 'ack:x',
+  });
+
+  it('prefers the name the other operators will recognise', () => {
+    expect(pressedBy(from({ first_name: 'Talha', username: 'tmk' }))).toBe('Talha');
+  });
+
+  it('falls back to the username, then to the id', () => {
+    expect(pressedBy(from({ username: 'tmk' }))).toBe('tmk');
+    expect(pressedBy(from({}))).toBe('111');
   });
 });

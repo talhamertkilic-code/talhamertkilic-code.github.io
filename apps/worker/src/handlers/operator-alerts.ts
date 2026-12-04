@@ -3,10 +3,11 @@ import {
   acknowledgeKeyboard,
   decideSend,
   formatAlert,
+  resolutionBroadcast,
   sendToAll,
   type TelegramConfig,
 } from '@mr/alerts';
-import { openAlerts, recordAlertNotified, type Database } from '@mr/db';
+import { claimResolvedAlerts, openAlerts, recordAlertNotified, type Database } from '@mr/db';
 import type { Handler } from '../consumer.js';
 
 /**
@@ -122,7 +123,32 @@ export function createOperatorAlertHandler(deps: OperatorAlertDeps, fallback: Ha
       }
     }
 
-    deps.log({ event: 'operator_alerts_pushed', open: open.length, sent, suppressed });
+    // Closing the loop. An operator who got twelve messages about Resmî Gazete
+    // and then nothing cannot tell "fixed" from "the alerting died too", so the
+    // ending is sent as deliberately as the start. Only for alerts that were
+    // actually pushed to somebody - the silence check closes an alert for every
+    // healthy source on every pass, and announcing those would be a stream of
+    // good news about problems nobody had heard of.
+    const closed = await claimResolvedAlerts(deps.db);
+    for (const notice of closed) {
+      const broadcast = resolutionBroadcast(
+        deps.telegram.chatIds,
+        notice.messageTr,
+        notice.closedBy,
+        notice.durationMinutes,
+      );
+      await sendToAll(deps.telegram, broadcast.textTr, {
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      });
+    }
+
+    deps.log({
+      event: 'operator_alerts_pushed',
+      open: open.length,
+      sent,
+      suppressed,
+      closed: closed.length,
+    });
     // The job succeeded even when individual sends did not. Retrying the whole
     // batch would re-send everything that did work, and the next tick is two
     // minutes away.

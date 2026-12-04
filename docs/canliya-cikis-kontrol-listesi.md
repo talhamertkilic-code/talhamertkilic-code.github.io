@@ -94,10 +94,17 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 
 | # | Yapılacak | Neden |
 |---|---|---|
-| 4.1 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` doldurulmuş | Şu an boş: bir kaynak bozulursa kayıt düşer ama **kimse haber almaz** |
+| 4.1 | `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_IDS` doldurulmuş | **Tek eksik bu.** Kanal 2026-09-10'da bağlandı: iki dakikada bir açık alarmlar gönderiliyor, "Üstlendim" düğmesi okunuyor, kapanış duyuruluyor. Token boşken worker açılışta uyarı basar ve hiçbir şey göndermez — `operator_alerts` dolar, kimse duymaz |
 | 4.2 | `HEALTHCHECK_PING_URL` (healthchecks.io, ücretsiz) | Sistemin tamamı ölürse içerideki hiçbir alarm bunu bildiremez |
 | 4.3 | Alarm sohbeti Rahatsız Etmeyin'i delecek şekilde ayarlı | P1 uyandırmalı |
 | 4.4 | P1 alarmı uçtan uca denenmiş | Kanalın gerçekten çalıştığını olay anında öğrenmek geç olur |
+| 4.5 | **Düğme denenmiş**: alarm gelsin, "Üstlendim"e bas, tekrarın durduğunu ve diğer telefona "X üstlendi" düştüğünü gör | Düğmenin görünüp hiçbir şey yapmaması, kanalı susturmanın en hızlı yolu — bu ürün ilk günlerinde tam olarak öyleydi |
+| 4.6 | Bot **grup sohbetine değil**, her operatörün özel sohbetine bağlı | Yalnızca `TELEGRAM_CHAT_IDS`'teki sohbetlerden gelen basışlar kabul edilir; listede olmayan sohbet sessizce reddedilir ve log'a düşer |
+
+> **Bilinen açık:** Üstlenilen bir alarm bir daha hiç ses çıkarmaz. Bu bilinçli
+> ("üstlenmenin ödülü sessizliktir"), ama üstlenip unutulan bir p1 sonsuza kadar
+> sessiz kalır. Kapanış duyurusu bunu kısmen görünür kılıyor; kalıcı çözüm,
+> üstlenilmiş ama saatlerdir kapanmamış bir p1'i yeniden uyandırmak.
 
 ---
 
@@ -189,7 +196,7 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 | B.3 | Kuyruk derinliğini kontrol et (`pgmq.metrics_all()`) | Worker ölürse kuyruk büyür; `enqueue_once` tekrarı engelliyor ama derinlik hâlâ ilk göstergedir |
 | B.4 | Kendi hesabınla **uçtan uca bir tur at**: kayıt → taslak → düzenleme → onay | Test edilmemiş yol, çalışmayan yoldur |
 | B.5 | İkinci bir hesapla davet akışını dene | Tek kullanıcılı bir üründe rol ayrımı hiç çalışmamış olur |
-| B.6 | `operator_alerts` tablosunu ilk gün iki kez oku | Alarm kanalı kurulana kadar tek gözün orası |
+| B.6 | İlk gün bir kez `operator_alerts` tablosunu da elle oku | Telegram'a düşenle tabloda duran aynı olmalı; değilse kanal değil, gönderim bozuk demektir |
 | B.7 | İlk müvekkil gönderiminden **önce** İYS kaydını doğrula | ETK; gönderim sonrası kayıt geç kalmış kayıttır |
 | B.8 | `npm run db:audit` üretim veritabanına karşı bir kez | Şemanın canlıdaki hâli tek gerçektir |
 

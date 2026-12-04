@@ -5,15 +5,25 @@ import type { Handler, QueueMessage } from '../consumer.js';
 
 vi.mock('@mr/db', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, openAlerts: vi.fn(), recordAlertNotified: vi.fn() };
+  return {
+    ...actual,
+    openAlerts: vi.fn(),
+    recordAlertNotified: vi.fn(),
+    claimResolvedAlerts: vi.fn(),
+  };
 });
 
 type Mock = ReturnType<typeof vi.fn>;
 
-async function stubs(): Promise<{ openAlerts: Mock; recordAlertNotified: Mock }> {
+async function stubs(): Promise<{
+  openAlerts: Mock;
+  recordAlertNotified: Mock;
+  claimResolvedAlerts: Mock;
+}> {
   return (await import('@mr/db')) as unknown as {
     openAlerts: Mock;
     recordAlertNotified: Mock;
+    claimResolvedAlerts: Mock;
   };
 }
 
@@ -63,7 +73,12 @@ const p1 = {
   notificationCount: 0,
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(async () => {
+  vi.clearAllMocks();
+  const s = await stubs();
+  s.openAlerts.mockResolvedValue([]);
+  s.claimResolvedAlerts.mockResolvedValue([]);
+});
 
 describe('pushing what nobody was reading', () => {
   /**
@@ -236,5 +251,63 @@ describe('pushing what nobody was reading', () => {
     )(message({ job: 'operator-alerts' }));
 
     expect(String((posted[0] as { text: string }).text)).toContain('45');
+  });
+});
+
+/**
+ * The other half of closing the loop. An operator who got twelve messages about
+ * Resmî Gazete and then nothing cannot tell "fixed" from "the alerting died
+ * too", so the ending is sent as deliberately as the start.
+ */
+describe('telling people it is over', () => {
+  const closed = {
+    id: 'a-9',
+    messageTr: 'Resmî Gazete sekiz saattir cevap vermiyor.',
+    closedBy: 'sistem',
+    durationMinutes: 37,
+  };
+
+  it('announces a resolved alert to every operator chat', async () => {
+    const s = await stubs();
+    s.claimResolvedAlerts.mockResolvedValue([closed]);
+    const posted: unknown[] = [];
+
+    await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', posted) }),
+      fallback,
+    )(message({ job: 'operator-alerts' }));
+
+    expect(posted).toHaveLength(2);
+    const text = String((posted[0] as { text: string }).text);
+    expect(text).toContain('Çözüldü');
+    expect(text).toContain('37 dk');
+  });
+
+  /**
+   * The silence check closes an alert for every healthy source on every pass.
+   * Announcing those would be a stream of good news about problems nobody had
+   * heard of - which is how a channel gets muted just as surely as noise does.
+   * The filter lives in claimResolvedAlerts; this only proves nothing is sent
+   * when it hands back nothing.
+   */
+  it('says nothing when no closure is owed', async () => {
+    const posted: unknown[] = [];
+
+    await createOperatorAlertHandler(
+      deps({ fetchImpl: telegramServer('ok', posted) }),
+      fallback,
+    )(message({ job: 'operator-alerts' }));
+
+    expect(posted).toHaveLength(0);
+  });
+
+  it('does not go looking for closures when there is nowhere to send', async () => {
+    const s = await stubs();
+
+    await createOperatorAlertHandler(deps({ telegram: null }), fallback)(
+      message({ job: 'operator-alerts' }),
+    );
+
+    expect(s.claimResolvedAlerts).not.toHaveBeenCalled();
   });
 });

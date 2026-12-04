@@ -41,10 +41,26 @@ export const operatorAlerts = pgTable(
     /** Channels this alert actually went out on, so a silent failure is visible. */
     channelsNotified: text('channels_notified').array().notNull().default([]),
 
+    /**
+     * When it last went out, and how often. The repeat interval widens with the
+     * count - a p1 knocks every five minutes for the first half hour, then every
+     * ten, then every thirty - so this is state the send decision reads, not
+     * bookkeeping.
+     */
+    lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
+    notificationCount: integer('notification_count').notNull().default(0),
+
     acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
     acknowledgedBy: text('acknowledged_by'),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     resolutionNoteTr: text('resolution_note_tr'),
+
+    /**
+     * When the closure was announced. Resolved and unannounced means somebody is
+     * still owed an ending: an operator who got twelve messages and then nothing
+     * cannot tell "fixed" from "the alerting died too".
+     */
+    resolutionAnnouncedAt: timestamp('resolution_announced_at', { withTimezone: true }),
 
     ...timestamps,
   },
@@ -55,6 +71,15 @@ export const operatorAlerts = pgTable(
       .on(t.dedupeKey)
       .where(sql`status <> 'resolved'`),
     index('operator_alerts_triage_idx').on(t.status, t.severity, t.lastSeenAt),
+    // What the sender reads on every tick: open alerts, least recently told
+    // first. Partial, because a resolved alert is never a candidate and the
+    // table keeps them for a year.
+    index('operator_alerts_pending_notification_idx')
+      .on(t.severity, t.lastNotifiedAt)
+      .where(sql`resolved_at IS NULL`),
+    index('operator_alerts_unannounced_resolution_idx')
+      .on(t.resolvedAt)
+      .where(sql`resolved_at IS NOT NULL AND resolution_announced_at IS NULL`),
   ],
 );
 

@@ -103,3 +103,72 @@ export async function recordAlertNotified(
 function asDate(value: string | Date): Date {
   return value instanceof Date ? value : new Date(value);
 }
+
+/**
+ * Take an alert, on behalf of the operator who pressed the button.
+ *
+ * Returns null when the id names nothing - a stale button from an alert that
+ * retention has already expired, which is worth telling the presser rather than
+ * swallowing.
+ *
+ * `didAcknowledge` is false when somebody got there first, or when the problem
+ * had already resolved itself. Both cases are worth distinguishing to the person
+ * pressing, and only the first press should announce anything to the others.
+ */
+export async function acknowledgeAlert(
+  db: Database,
+  alertId: string,
+  by: string,
+): Promise<{ didAcknowledge: boolean; messageTr: string } | null> {
+  const rows = await db.execute<{ did_acknowledge: boolean; alert_message_tr: string }>(sql`
+    select did_acknowledge, alert_message_tr
+    from app.acknowledge_alert(${alertId}::uuid, ${by})
+  `);
+
+  const row = rows[0];
+  if (!row) return null;
+  return { didAcknowledge: row.did_acknowledge, messageTr: row.alert_message_tr };
+}
+
+/** A closure that still owes somebody an ending. */
+export interface ResolvedAlertNotice {
+  id: string;
+  messageTr: string;
+  closedBy: string;
+  durationMinutes: number;
+}
+
+/**
+ * Claim the resolved alerts nobody has been told about yet.
+ *
+ * Claiming and reading are one statement: the rows are marked announced before
+ * the messages go out. That loses a closing notice if the worker dies in
+ * between, which is the right way for this to fail - the alternative repeats the
+ * good news every two minutes until someone mutes the channel, and it is the
+ * alert itself, not its ending, that must never be lost.
+ *
+ * Only alerts that were actually sent are returned. The silence check resolves
+ * an alert for every healthy source on every pass, and most of those were never
+ * pushed to anybody.
+ */
+export async function claimResolvedAlerts(
+  db: Database,
+  limit = 20,
+): Promise<ResolvedAlertNotice[]> {
+  const rows = await db.execute<{
+    alert_id: string;
+    alert_message_tr: string;
+    closed_by: string;
+    duration_minutes: number;
+  }>(sql`
+    select alert_id, alert_message_tr, closed_by, duration_minutes
+    from app.claim_resolved_alerts(${limit})
+  `);
+
+  return rows.map((r) => ({
+    id: r.alert_id,
+    messageTr: r.alert_message_tr,
+    closedBy: r.closed_by,
+    durationMinutes: Number(r.duration_minutes),
+  }));
+}
