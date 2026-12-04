@@ -1,0 +1,18 @@
+# Dependency updates, weekly. Added in the 2026-09-13 security review.
+#
+# Grouped so a week of minor and patch releases arrives as one pull request
+# rather than twenty; majors come one by one, because those are the ones that
+# need reading. Nothing merges on its own - a person reviews every one, and the
+# test suite runs against it like any other change.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Istanbul
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

@@ -24,7 +24,32 @@ const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
  */
 const STATIC_PREVIEW = process.env.STATIC_PREVIEW === '1';
 
+/**
+ * Security headers on every page. Found missing in the 2026-09-13 security
+ * review: the API sent them, the site and panel sent none.
+ *
+ * The Content-Security-Policy is deliberately the part that cannot break a Next
+ * page - no framing, no `<base>` rewrite, no plugins, forms only to ourselves -
+ * and leaves script and style sources alone. A strict script policy needs a
+ * nonce per request, which belongs with the real authentication work; a strict
+ * policy without one would block Next's own inline hydration and ship a blank
+ * page.
+ *
+ * Not applied in the static preview: an exported site has no server to send
+ * headers, and `next build` refuses `headers()` alongside `output: 'export'`.
+ */
+const SECURITY_HEADERS = [
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), usb=()' },
+  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+];
+
 const nextConfig: NextConfig = {
+  // Which framework served the page is nobody's business.
+  poweredByHeader: false,
   outputFileTracingRoot: workspaceRoot,
   turbopack: {
     root: workspaceRoot,
@@ -34,7 +59,11 @@ const nextConfig: NextConfig = {
         output: 'export',
         images: { unoptimized: true },
       }
-    : {}),
+    : {
+        async headers() {
+          return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+        },
+      }),
 };
 
 export default nextConfig;

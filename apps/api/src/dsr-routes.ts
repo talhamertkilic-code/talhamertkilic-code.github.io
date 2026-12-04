@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { APPROVER_ROLES, requireRole, type AuthProvider } from '@mr/core';
 import {
   exportSubjectData,
@@ -10,6 +11,11 @@ import {
 } from '@mr/db';
 import { authenticate } from './oauth-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
+import { badRequest, parseBody, uuid } from './validation.js';
+
+const eraseSchema = z.object({
+  dsrRequestId: uuid.optional(),
+});
 
 /**
  * The firm's tooling for answering its own clients under KVKK article 11.
@@ -69,16 +75,23 @@ export async function createDsrRequest(
   // the firm speaking, so it carries the same bar as approving a draft.
   requireRole(user, APPROVER_ROLES, 'ilgili kişi başvurusu kaydetme');
 
-  const input = body as { type?: unknown; subjectEmail?: unknown };
-  if (!isDsrType(input.type) || typeof input.subjectEmail !== 'string') {
+  const input = (typeof body === 'object' && body !== null ? body : {}) as {
+    type?: unknown;
+    subjectEmail?: unknown;
+  };
+  if (
+    !isDsrType(input.type) ||
+    typeof input.subjectEmail !== 'string' ||
+    !z.email().max(320).safeParse(input.subjectEmail.trim()).success
+  ) {
     return json(400, {
-      error: `type alanı ${DSR_TYPES.join(' | ')} olmalı ve subjectEmail gerekli.`,
+      error: `type alanı ${DSR_TYPES.join(' | ')} olmalı ve subjectEmail geçerli bir e-posta adresi olmalı.`,
     });
   }
 
   const request = await recordDsrRequest(deps.db, user.orgId, {
     type: input.type,
-    subjectEmail: input.subjectEmail,
+    subjectEmail: input.subjectEmail.trim(),
     actorUserId: user.userId,
   });
 
@@ -144,8 +157,11 @@ export async function eraseSubject(
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'ilgili kişi verisi silme');
 
-  const input = (body ?? {}) as { dsrRequestId?: unknown };
-  const dsrRequestId = typeof input.dsrRequestId === 'string' ? input.dsrRequestId : undefined;
+  const parsed = parseBody(eraseSchema, body ?? {});
+  if (!parsed.ok) {
+    return badRequest('`dsrRequestId` verilecekse başvurunun kimliği (UUID) olmalı.');
+  }
+  const dsrRequestId = parsed.data.dsrRequestId;
 
   const outcome = await fulfilErasure(deps.db, user.orgId, {
     recipientId,

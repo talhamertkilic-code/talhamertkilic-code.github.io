@@ -18,8 +18,47 @@ import {
   type Database,
   type DraftStatus,
 } from '@mr/db';
+import { z } from 'zod';
 import { authenticate } from './oauth-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
+import { intParam, parseBody, uuid } from './validation.js';
+
+const editSchema = z.object({
+  // Checked for content without trimming what is stored: the lawyer's own
+  // whitespace is part of their wording.
+  bodyTr: z
+    .string({ error: '`bodyTr` boş olamaz.' })
+    .max(50_000, 'Metin 50.000 karakteri aşamaz.')
+    .refine((text) => text.trim().length > 0, '`bodyTr` boş olamaz.'),
+  subjectTr: z.string().max(500, 'Konu en fazla 500 karakter olabilir.').optional(),
+});
+
+const approveSchema = z.object({
+  alicilar: z
+    .array(uuid, {
+      error:
+        '`alicilar` zorunludur: ekranda gördüğünüz alıcı listesi. ' +
+        'Kimseye gönderilmeyecekse boş dizi gönderin.',
+    })
+    .max(5_000, 'Alıcı listesi çok uzun.'),
+});
+
+const discardSchema = z.object({
+  gerekce: z
+    .string({ error: '`gerekce` zorunludur.' })
+    .trim()
+    .min(
+      3,
+      '`gerekce` zorunludur. Bu alan "özet yanlıştı" ile "bu kaynak gereksiz" ' +
+        'arasındaki farkı gösteren tek sinyaldir ve ikisi farklı düzeltme gerektirir.',
+    )
+    .max(2_000, 'Gerekçe en fazla 2.000 karakter olabilir.'),
+});
+
+const recipientSchema = z.object({
+  muvekkilId: z.uuid({ error: '`muvekkilId` gerekli.' }),
+  islem: z.enum(['ekle', 'cikar'], { error: '`islem` "ekle" veya "cikar" olmalı.' }),
+});
 
 /**
  * What a lawyer does every morning: read what changed, fix the wording, check
@@ -68,10 +107,12 @@ export async function getDraftInbox(
   if (beforeDate && Number.isNaN(beforeDate.getTime())) {
     return json(400, { error: '`once` geçerli bir tarih olmalı.' });
   }
+  const limit = intParam(query, 'adet', { fallback: 25, min: 1, max: 100 });
+  if (!limit.ok) return limit.response;
 
   const page = await listDrafts(deps.db, user.orgId, {
     ...(requested.length > 0 ? { statuses: requested } : {}),
-    limit: Number(query.get('adet') ?? 25),
+    limit: limit.value,
     ...(beforeDate ? { before: beforeDate } : {}),
   });
 
@@ -126,21 +167,16 @@ export async function patchDraft(
   const user = await authenticate(deps, authorization);
   // Deliberately open to an assistant: preparing the text is the work, and it is
   // reversible - the machine's original is never overwritten.
-  const input = (body ?? {}) as { bodyTr?: unknown; subjectTr?: unknown };
-
-  if (typeof input.bodyTr !== 'string' || input.bodyTr.trim().length === 0) {
-    return json(400, { error: '`bodyTr` boş olamaz.' });
-  }
-  if (input.bodyTr.length > 50_000) {
-    return json(400, { error: 'Metin 50.000 karakteri aşamaz.' });
-  }
+  const parsed = parseBody(editSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
 
   try {
     const { revisionNo } = await editDraft(deps.db, user.orgId, {
       draftId,
       userId: user.userId,
       bodyTr: input.bodyTr,
-      subjectTr: typeof input.subjectTr === 'string' ? input.subjectTr : undefined,
+      subjectTr: input.subjectTr,
     });
     deps.log?.({ event: 'draft_edited', orgId: user.orgId, draftId, revisionNo });
     return json(200, { revizyon: revisionNo });
@@ -169,20 +205,14 @@ export async function postApproveDraft(
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'taslak onaylama');
 
-  const input = (body ?? {}) as { alicilar?: unknown };
-  if (!Array.isArray(input.alicilar) || input.alicilar.some((id) => typeof id !== 'string')) {
-    return json(400, {
-      error:
-        '`alicilar` zorunludur: ekranda gördüğünüz alıcı listesi. ' +
-        'Kimseye gönderilmeyecekse boş dizi gönderin.',
-    });
-  }
+  const parsed = parseBody(approveSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
 
   try {
     const result = await approveDraft(deps.db, user.orgId, {
       draftId,
       userId: user.userId,
-      expectedRecipientIds: input.alicilar as string[],
+      expectedRecipientIds: parsed.data.alicilar,
     });
 
     deps.log?.({
@@ -234,19 +264,13 @@ export async function postDiscardDraft(
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'taslak reddetme');
 
-  const input = (body ?? {}) as { gerekce?: unknown };
-  if (typeof input.gerekce !== 'string' || input.gerekce.trim().length < 3) {
-    return json(400, {
-      error:
-        '`gerekce` zorunludur. Bu alan "özet yanlıştı" ile "bu kaynak gereksiz" ' +
-        'arasındaki farkı gösteren tek sinyaldir ve ikisi farklı düzeltme gerektirir.',
-    });
-  }
+  const parsed = parseBody(discardSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
 
   const { discarded } = await discardDraft(deps.db, user.orgId, {
     draftId,
     userId: user.userId,
-    reason: input.gerekce.trim(),
+    reason: parsed.data.gerekce,
   });
 
   if (!discarded) {
@@ -268,13 +292,9 @@ export async function postDraftRecipient(
 ): Promise<HttpResponse> {
   const user = await authenticate(deps, authorization);
 
-  const input = (body ?? {}) as { muvekkilId?: unknown; islem?: unknown };
-  if (typeof input.muvekkilId !== 'string') {
-    return json(400, { error: '`muvekkilId` gerekli.' });
-  }
-  if (input.islem !== 'ekle' && input.islem !== 'cikar') {
-    return json(400, { error: '`islem` "ekle" veya "cikar" olmalı.' });
-  }
+  const parsed = parseBody(recipientSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
 
   try {
     await changeDraftRecipient(deps.db, user.orgId, {

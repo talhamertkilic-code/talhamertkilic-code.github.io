@@ -61,6 +61,7 @@ import {
   type MemberDeps,
 } from './member-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
+import { loggablePath } from './loggable-path.js';
 
 /**
  * The public HTTP surface. Two endpoints, and no framework for two endpoints.
@@ -204,7 +205,7 @@ function limited(
   const decision = rateLimiter.check(`${scope}:${identity}`, rule);
   if (decision.allowed) return null;
 
-  logger.warn({ scope, path: req.url }, 'rate limited');
+  logger.warn({ scope, path: loggablePath(req.url) }, 'rate limited');
   return {
     status: 429,
     contentType: 'application/json; charset=utf-8',
@@ -426,6 +427,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         return;
       }
       if (url.pathname === '/oauth/google/disconnect' && method === 'POST') {
+        // The one mailbox route that had no limit (2026-09-13 security review).
+        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-disconnect');
+        if (refused) { send(res, refused); return; }
         send(res, await disconnectMailbox(oauth, req.headers.authorization));
         return;
       }
@@ -499,7 +503,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const refused = limited(req, RATE_LIMITS.authenticated, 'urun');
       if (refused) { send(res, refused); return; }
 
-      const draftPath = /^\/taslaklar(?:\/([0-9a-f-]{36}))?(?:\/(onayla|reddet|alicilar))?$/
+      const draftPath = /^\/taslaklar(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?(?:\/(onayla|reddet|alicilar))?$/
         .exec(url.pathname);
       if (draftPath) {
         const [, draftId, action] = draftPath;
@@ -593,12 +597,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send(res, await postInvite(members, req.headers.authorization, await readJsonBody(req)));
           return;
         }
-        const invitePath = /^\/uyeler\/davet\/([0-9a-f-]{36})$/.exec(url.pathname);
+        const invitePath = /^\/uyeler\/davet\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
         if (invitePath?.[1] && method === 'DELETE') {
           send(res, await deleteInvitation(members, req.headers.authorization, invitePath[1]));
           return;
         }
-        const memberPath = /^\/uyeler\/([0-9a-f-]{36})$/.exec(url.pathname);
+        const memberPath = /^\/uyeler\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(url.pathname);
         if (memberPath?.[1]) {
           if (method === 'DELETE') {
             send(res, await deleteMember(members, req.headers.authorization, memberPath[1]));
@@ -613,7 +617,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         }
       }
 
-      const clientPath = /^\/muvekkiller(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);
+      const clientPath = /^\/muvekkiller(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/.exec(url.pathname);
       if (clientPath) {
         const clientId = clientPath[1];
 
@@ -660,7 +664,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         return;
       }
 
-      const subject = /^\/kvkk\/ilgili-kisi\/([0-9a-f-]{36})(\/sil)?$/.exec(url.pathname);
+      const subject = /^\/kvkk\/ilgili-kisi\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/sil)?$/.exec(url.pathname);
       if (subject?.[1]) {
         if (!subject[2] && method === 'GET') {
           // The most expensive query in the system and the most sensitive
@@ -692,7 +696,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 const server = createServer((req, res) => {
   route(req, res).catch((error: unknown) => {
-    logger.error({ err: String(error), path: req.url }, 'request failed');
+    logger.error({ err: String(error), path: loggablePath(req.url) }, 'request failed');
     // Never the underlying message: it can name a table or a token.
     send(res, { status: 500, contentType: 'text/plain; charset=utf-8', body: 'Beklenmeyen hata' });
   });

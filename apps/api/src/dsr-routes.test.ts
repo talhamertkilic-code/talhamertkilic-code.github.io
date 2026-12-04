@@ -251,12 +251,12 @@ describe('erasure', () => {
     db.resolveMembership.mockResolvedValue(lawyer);
     db.fulfilErasure.mockResolvedValue({ erased: true, retained: { deliveryRecords: 0, reasonTr: 'x' } });
 
-    await eraseSubject(deps(), await bearer(), RECIPIENT, { dsrRequestId: 'dsr-9' });
+    await eraseSubject(deps(), await bearer(), RECIPIENT, { dsrRequestId: '99999999-9999-4999-8999-999999999999' });
 
     expect(db.fulfilErasure).toHaveBeenCalledWith({}, ORG, {
       recipientId: RECIPIENT,
       actorUserId: 'u1',
-      dsrRequestId: 'dsr-9',
+      dsrRequestId: '99999999-9999-4999-8999-999999999999',
     });
   });
 

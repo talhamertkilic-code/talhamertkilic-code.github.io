@@ -42,7 +42,16 @@ export function normaliseHost(input: string): string {
   const trimmed = input.trim().toLowerCase();
   // Accept a pasted URL as well as a bare host: somebody setting this up has
   // just come from a DNS panel and will paste whichever they have.
-  const host = trimmed.startsWith('http') ? new URL(trimmed).hostname : trimmed.replace(/\/+$/, '');
+  let host: string;
+  try {
+    host = trimmed.startsWith('http') ? new URL(trimmed).hostname : trimmed.replace(/\/+$/, '');
+  } catch {
+    // "http://" and other broken pastes: the caller's mistake, not a 500.
+    throw new ValidationError('Geçerli bir alan adı girin, örneğin: bildirim.buronuz.av.tr');
+  }
+  if (host.length > 253) {
+    throw new ValidationError('Alan adı en fazla 253 karakter olabilir.');
+  }
 
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)) {
     throw new ValidationError('Geçerli bir alan adı girin, örneğin: bildirim.buronuz.av.tr');

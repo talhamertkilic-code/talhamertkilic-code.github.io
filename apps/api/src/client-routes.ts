@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { APPROVER_ROLES, ValidationError, requireRole, type AuthProvider } from '@mr/core';
 import {
   addClient,
@@ -9,6 +10,36 @@ import {
 } from '@mr/db';
 import { authenticate } from './oauth-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
+import { badRequest, intParam, parseBody } from './validation.js';
+
+const topics = z
+  .array(
+    z.string({ error: 'Konular metin olmalı.' }).trim().min(1).max(80, 'Konu en fazla 80 karakter olabilir.'),
+    { error: '`konular` bir liste olmalı.' },
+  )
+  .max(50, 'En fazla 50 konu seçilebilir.');
+
+const addClientSchema = z.object({
+  eposta: z.string({ error: '`eposta` gerekli.' }).trim().max(320, 'E-posta adresi çok uzun.'),
+  segmentler: z
+    .array(z.string({ error: 'Segment metin olmalı.' }), {
+      error:
+        '`segmentler` gerekli: entrepreneur ve/veya investor. Bu alan, müvekkile hangi mevzuatın gideceğini belirler.',
+    })
+    .max(10),
+  onayKaynagi: z.string({
+    error:
+      '`onayKaynagi` gerekli: existing_client | written | iys | web_form. ' +
+      'ETK ispat yükü büroya aittir; onayın nereden geldiği kayda geçmeden müvekkil eklenemez.',
+  }),
+  onayNotu: z.string().max(2_000, 'Onay notu en fazla 2.000 karakter olabilir.').optional(),
+  konular: topics.optional(),
+});
+
+const patchClientSchema = z.object({
+  segmentler: z.array(z.string({ error: 'Segment metin olmalı.' })).max(10).optional(),
+  konular: topics.optional(),
+});
 
 /**
  * The firm's client list.
@@ -55,12 +86,19 @@ export async function getClients(
     return json(400, { error: `segment ${SEGMENTS.join(' | ')} olmalı.` });
   }
 
+  const limit = intParam(query, 'adet', { fallback: 50, min: 1, max: 200 });
+  if (!limit.ok) return limit.response;
+  const offset = intParam(query, 'atla', { fallback: 0, min: 0, max: 1_000_000 });
+  if (!offset.ok) return offset.response;
+  const search = query.get('ara');
+  if (search && search.length > 200) return badRequest('`ara` en fazla 200 karakter olabilir.');
+
   const { clients, total } = await listClients(deps.db, user.orgId, {
-    search: query.get('ara') ?? undefined,
+    search: search ?? undefined,
     segment: (segment as Segment | null) ?? undefined,
     includeOptedOut: query.get('cikanlarDahil') === 'true',
-    limit: Number(query.get('adet') ?? 50),
-    offset: Number(query.get('atla') ?? 0),
+    limit: limit.value,
+    offset: offset.value,
   });
 
   // Counts only in the log; the response carries the list because that is what
@@ -86,28 +124,20 @@ export async function postClient(
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'müvekkil ekleme');
 
-  const input = (body ?? {}) as Record<string, unknown>;
-  if (typeof input.eposta !== 'string') return json(400, { error: '`eposta` gerekli.' });
-  if (!Array.isArray(input.segmentler)) {
-    return json(400, {
-      error: '`segmentler` gerekli: entrepreneur ve/veya investor. Bu alan, müvekkile hangi mevzuatın gideceğini belirler.',
-    });
-  }
-  if (typeof input.onayKaynagi !== 'string') {
-    return json(400, {
-      error:
-        '`onayKaynagi` gerekli: existing_client | written | iys | web_form. ' +
-        'ETK ispat yükü büroya aittir; onayın nereden geldiği kayda geçmeden müvekkil eklenemez.',
-    });
-  }
+  const parsed = parseBody(addClientSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
 
   try {
+    // Segment and consent-source values, and the address itself, are checked by
+    // addClient against the database's own lists; the schema only guarantees
+    // their shape.
     const client = await addClient(deps.db, user.orgId, {
       email: input.eposta,
       segments: input.segmentler as Segment[],
-      topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
+      topicInterests: input.konular,
       consentSource: input.onayKaynagi as 'existing_client' | 'written' | 'iys' | 'web_form',
-      consentEvidence: typeof input.onayNotu === 'string' ? input.onayNotu : undefined,
+      consentEvidence: input.onayNotu,
       userId: user.userId,
     });
 
@@ -132,8 +162,10 @@ export async function patchClient(
   const user = await authenticate(deps, authorization);
   requireRole(user, APPROVER_ROLES, 'müvekkil güncelleme');
 
-  const input = (body ?? {}) as Record<string, unknown>;
-  if ('eposta' in input) {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return badRequest('Gövde bir JSON nesnesi olmalı.');
+  }
+  if ('eposta' in body) {
     return json(400, {
       error:
         'E-posta adresi değiştirilemez. Adres değişirse onay kaydı, bastırma ' +
@@ -143,10 +175,12 @@ export async function patchClient(
   }
 
   try {
+    const parsed = parseBody(patchClientSchema, body);
+    if (!parsed.ok) return parsed.response;
     const updated = await updateClient(deps.db, user.orgId, {
       clientId,
-      segments: Array.isArray(input.segmentler) ? (input.segmentler as Segment[]) : undefined,
-      topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
+      segments: parsed.data.segmentler as Segment[] | undefined,
+      topicInterests: parsed.data.konular,
       userId: user.userId,
     });
 
