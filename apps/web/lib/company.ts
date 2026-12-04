@@ -58,7 +58,7 @@ export const LEGAL_REVIEW: { status: 'draft' | 'reviewed'; reviewedAt: string | 
 };
 
 /** The date printed as "Son güncelleme" on the legal texts. */
-export const LEGAL_UPDATED_AT = '2026-09-13';
+export const LEGAL_UPDATED_AT = '2026-09-19';
 
 /** True once every field a legal page prints is filled in. */
 export function companyIsComplete(company: Company = COMPANY): boolean {

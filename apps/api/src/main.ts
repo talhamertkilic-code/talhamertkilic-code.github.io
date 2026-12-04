@@ -236,6 +236,23 @@ const dsr: DsrDeps | null = auth
  */
 const rateLimiter = createRateLimiter();
 
+/**
+ * Who may read /operasyon from a browser: the site's own origin, anything in
+ * OPS_ALLOWED_ORIGINS (the operations panel if it lives elsewhere), and in
+ * development any localhost port - the local panel runs on 3100 against an API
+ * on 3000. In production localhost is not on the list.
+ */
+const operationsCors = {
+  allowedOrigins: [
+    new URL(config.PUBLIC_BASE_URL).origin,
+    ...(config.OPS_ALLOWED_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim().replace(/\/+$/, ''))
+      .filter((o) => o.length > 0),
+  ],
+  allowLocalhost: config.NODE_ENV !== 'production',
+};
+
 // Without this the key map grows once per distinct address forever, turning the
 // defence against flooding into a way to exhaust memory.
 const rateLimitSweep = setInterval(() => {
@@ -454,12 +471,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // session: one shared operator token, and data that belongs to no tenant.
   if (url.pathname === '/operasyon') {
     const origin = req.headers.origin;
-    if (method === 'OPTIONS') { send(res, operationsPreflight(origin)); return; }
+    if (method === 'OPTIONS') { send(res, operationsPreflight(operationsCors, origin)); return; }
     if (method === 'GET') {
       const refused = limited(req, RATE_LIMITS.authenticated, 'operasyon');
       if (refused) { send(res, refused); return; }
       send(res, await getOperations(
-        { db: db.owner, token: config.OPS_TOKEN, log: (event) => logger.info(event) },
+        { db: db.owner, token: config.OPS_TOKEN, ...operationsCors, log: (event) => logger.info(event) },
         req.headers.authorization,
         origin,
       ));

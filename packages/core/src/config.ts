@@ -196,6 +196,15 @@ const envSchema = z.object({
    */
   OPS_TOKEN: z.string().min(24, 'OPS_TOKEN en az 24 karakter olmalı.').optional(),
 
+  /**
+   * Other origins whose pages may read `/operasyon`, comma-separated - the
+   * operations panel on Vercel, say. The site's own origin (PUBLIC_BASE_URL)
+   * is always allowed and needs no entry here. Until 2026-09-19 the endpoint
+   * echoed whatever origin asked; harmless without the token, and still the
+   * first thing a penetration test lists.
+   */
+  OPS_ALLOWED_ORIGINS: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,
     z

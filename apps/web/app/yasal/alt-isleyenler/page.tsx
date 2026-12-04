@@ -44,7 +44,17 @@ const PROVIDERS: {
   },
   {
     name: 'Anthropic PBC',
-    role: 'Mevzuat metinlerinin özetlenmesi ve sınıflandırılması',
+    role: 'Mevzuat özetlerinin üretilmesi ve İngilizce / Almanca çevirisi',
+    region: 'ABD',
+    data: <strong>Kişisel veri gitmez. Yalnızca kamuya açık mevzuat metni gönderilir.</strong>,
+  },
+  // Missing until 2026-09-19, while every document the crawler read was being
+  // classified by it (apps/worker/src/pipeline.ts, createOpenAiClassifier) - and
+  // Anthropic above was credited with the classifying. Same terms as Anthropic:
+  // public legislation text only (CLAUDE.md red line #1).
+  {
+    name: 'OpenAI, L.L.C.',
+    role: 'Yayınların sınıflandırılması (konu, ilgili kitle, aciliyet)',
     region: 'ABD',
     data: <strong>Kişisel veri gitmez. Yalnızca kamuya açık mevzuat metni gönderilir.</strong>,
   },

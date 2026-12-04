@@ -3,7 +3,7 @@
 Geliştirme ortamında çalışan ama üretimde **sessizce** bozulan şeylerin listesi.
 Buradaki maddelerin çoğu unutulduğunda hata vermez — sadece çalışmaz.
 
-Son güncelleme: 2026-09-10.
+Son güncelleme: 2026-09-19.
 
 ---
 
@@ -85,22 +85,32 @@ eksikse crawler dürüst değil, sadece dürüst görünüyor demektir.
 
 ## 2A. Kaynaklar — bugün ne çalışıyor
 
-**Çalışan iki kaynak var.** Yirmi bir kaynak `paused` ve bu dürüst bir durum:
-adaptörü olmayan kaynak kuyruğa iş atmaz.
+**26 kaynağın 22'si aktif** (ölçüldü 2026-09-19; 21'i yapısal uç, 1'i tarayıcı).
+Sitenin gösterdiği liste (`apps/web/lib/catalogue.generated.ts`, 2026-09-14
+dökümü) veritabanıyla kaynak kaynak aynı durumda. Aktif 22 kaynağın hepsi
+ölçüm anında son 4 saat içinde başarılı istek yapmıştı; 21'i belge üretiyor,
+Mevzuat Bilgi Sistemi ise `documents`'a değil `legislation_updates`'e yazar
+(hangi konsolide metnin değiştiği; 16 kayıt).
 
-| Kaynak | Durum | Not |
+Aktif olmayan dört kaynak ve nedeni:
+
+| Kaynak | Durum | Neden |
 |---|---|---|
-| Resmî Gazete | ✅ aktif | Fihrist + HTML kalem + PDF. Taranmış görüntü PDF'ler `image_only` olarak kaydedilir, özetlenmez |
-| Mevzuat Bilgi Sistemi | ✅ aktif | "BUGÜN GÜNCELLENENLER" — hangi konsolide metnin değiştiği |
-| TÜİK | ⛔ SDMX servisi kapalı | `nsiws.tuik.gov.tr` gerçek bir SDMX servisi ama 401 dönüyor. **Önceki satır "hesap alınmalı" diyordu; bu bir çıkarımdı, ölçüm değil** — o servisin kurum dışına kimlik verip vermediği bilinmiyor. Ölçülmemiş asıl yol: TÜFE haber bülteni açık ve ilan edilmiş takvimle yayımlanıyor, yapısal olarak çekilebilir mi? Öncelik TÜFE, çünkü kira artış tavanı 12 aylık ortalamaya bağlı (TBK m.344) |
-| TCMB | ⛔ tarayıcı gerekir | Duyuru listesi JS ile geliyor, RSS ve sitemap yok |
-| GİB | ⛔ tarayıcı gerekir | Next.js SPA; robots.txt'teki sitemap iç pod adına işaret ediyor |
-| Diğer 18 kaynak | ⛔ adaptör yok | Çoğu SPA olma ihtimali yüksek |
+| KAP | ⏸ duraklatıldı | Adaptör yok |
+| Rekabet Kurumu | ⏸ duraklatıldı | Adaptör yok; `/tr/Rss` hata sayfası dönüyor |
+| Ticaret Sicili Gazetesi | ⏸ duraklatıldı | Adaptör yok |
+| SEDDK | ⛔ askıda | robots.txt kök dizini bütün ajanlara kapatıyor; kurumdan yazılı izin alınmadan açılmaz |
 
-> **Karar bekleyen:** Kaynak sayısını artırmak artık tek tek küçük işler değil,
-> **tek bir karar**: başsız tarayıcı (Playwright) çalıştıracak mıyız? Bedeli
-> gerçek — worker'da Chromium, bellek, ve ban riskinde artış. İki kaynakla da
-> ürün çalışır; Resmî Gazete zaten yayımlananın çoğunu taşıyor.
+> **Veri robotları fazına bırakılan iki gözlem (2026-09-19):**
+> 1. mevzuat.gov.tr "bugün güncellenenler" tablosu 19 Eylül sabahından beri
+>    işçiye boş geliyor (parmak izi `sha256("[]")`), oysa aynı gün tek bir
+>    elle istekte tabloda 18 Eylül'ün 8 kalemi vardı. Sunucular farklı cevap
+>    veriyor olabilir.
+> 2. Tekilleştirme anahtarı (tür, no, tertip, **tarama günü**). Sayfa önceki
+>    günün listesini ertesi gün de gösterirse aynı kalemler "bugün güncellendi"
+>    diye ikinci kez kaydedilir — dünkü bilgi bugünkü gibi sunulur. Henüz
+>    olmadı (çift kayıt: 0); düzeltme sitenin davranışı ölçülmeden yapılırsa
+>    gerçek yeni güncellemeleri bastırabilir.
 
 ---
 
@@ -130,7 +140,7 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | 4.7 | P3 günlük özeti geliyor mu — **09:00 (TR)** | P3 kesintiye değmez, ama hiç ulaşmaması ayrı bir arızaydı: 2026-09-10'a kadar her p3 hesaplanıp tabloya yazılıyor ve **kimseye iletilmiyordu**. Sessiz bir gün mesaj üretmez; her gün "bir şey yok" diyen bir kanal duvar kâğıdına döner |
 | 4.8 | healthchecks.io'da bildirim kanalı olarak **kendi Telegram entegrasyonu** (ve e-posta) seçilmiş | Alarm kanalının B planı budur. Sistem ölünce `@mevzudar_alarm_bot` da susar; haberi bizim dışımızdaki izleyici kendi botuyla yazmalı. İki yol birbirine bağlı olmamalı |
 | 4.9 | `TELEGRAM_CHAT_IDS`'te **en az iki telefon** (2026-09-13: yalnız kurucu) | Tek telefon, sessize alınmış ya da şarjı bitmiş bir telefonda p1'in kaybolması demek. Ortağın sohbet kimliği: `npm run telegram:kur` |
-| 4.10a | **Tek elle kalan runbook adımı:** `DELETE FROM app_settings WHERE key IN ('watchdog_telegram_bot_token', 'watchdog_telegram_chat_ids');` | Nöbetçi artık Telegram'a kendisi yazmıyor (`20260919120000`), o yüzden veritabanının bot token'ına ihtiyacı kalmadı. Migration bunu bilerek silmiyor: taze bir kurulumda satırlar zaten boş, çalışan bir kurulumda ise operatörün elle girdiği gerçek bir kimlik duruyor ve onu sessizce silmek migration'ın işi değil. **Önce** aynı değerin `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_IDS`'te olduğu doğrulanmalı — iki süreç de artık oradan okuyor |
+| 4.10a | ~~Runbook adımı~~ **yapıldı 2026-09-19** (kullanıcının onayıyla, değerler .env ile birebir aynıydı): `DELETE FROM app_settings WHERE key IN ('watchdog_telegram_bot_token', 'watchdog_telegram_chat_ids');` | Nöbetçi artık Telegram'a kendisi yazmıyor (`20260919120000`), o yüzden veritabanının bot token'ına ihtiyacı kalmadı. Migration bunu bilerek silmiyor: taze bir kurulumda satırlar zaten boş, çalışan bir kurulumda ise operatörün elle girdiği gerçek bir kimlik duruyor ve onu sessizce silmek migration'ın işi değil. **Önce** aynı değerin `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_IDS`'te olduğu doğrulanmalı — iki süreç de artık oradan okuyor |
 | 4.10b | Nöbetçi notu uçtan uca denenmiş: worker'ı durdur, 20 dk bekle, Telegram'a **API üzerinden** düşsün | Nöbetçinin tek varlık sebebi bu: işçi öldüğünde haber veren yol işçiden geçmemeli. `app.watchdog_run` notu `watchdog_notices`'a yazar; hem API hem worker `SKIP LOCKED` ile alır, yani işçi yokken API taşır. Denemeden bilinmez |
 | 4.10 | Devre kesici alarmı canlıda bir kez görülmüş | 2026-09-14'e kadar domain 24 saat dondurulurken **alarm üretilmiyordu** (`20260914170000`). Artık art arda 5 hatada p2 geliyor, site cevap verince kapanıyor; ilk hafta `operator_alerts`'ta `circuit:` ile başlayan satırlara bakılmalı |
 
@@ -178,6 +188,8 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | # | Madde | Neden |
 |---|---|---|
 | 6A.1 | `API_ORIGIN` web uygulamasında dolu | Site `PUBLIC_BASE_URL`'i sunduğunda `/bot`, `/abonelik/<token>` ve `/auth/google/callback` API'ye bu değerle devredilir (`apps/web/next.config.ts`). Boşken kurumun kontrol ettiği kimlik sayfası da müvekkilin tıkladığı ret linki de 404 olur |
+| 6A.1b | `NEXT_PUBLIC_API_ORIGIN` web **derlemesinde** dolu (API'nin adresi, örn. `https://api.mevzudar.com`) | Operasyon panosu varsayılan API adresini buradan alır. Boşken sayfanın kendi kökenine istek atar; gerçek sitede `/operasyon` bir HTML sayfası olduğu için pano JSON yerine HTML alır ve adres elle düzeltilene kadar çalışmaz. Derleme anında gömülür: değiştirmek yeniden derleme ister |
+| 6A.1c | Operasyon paneli sitenin dışında (Vercel vb.) yayınlanıyorsa API'de `OPS_ALLOWED_ORIGINS` o adresi içeriyor | 2026-09-19'dan beri API `/operasyon` yanıtını yalnızca izinli kökenlere açıyor (sitenin kendi kökeni her zaman izinli). Listede olmayan bir panel doğru anahtarla bile yanıtı okuyamaz |
 | 6A.2 | `apps/web/lib/company.ts` doldurulmuş: ticari unvan, adres, MERSİS, vergi dairesi/no, KEP, telefon, yetkili mahkeme | Yasal sayfalar boş alanı sarı `[doldurulacak: …]` olarak gösteriyor. Bunlar **bizim** şirketimizin sitede yayımlaması zorunlu künye bilgileri; müşteriden alınan veri değil |
 | 6A.3 | Yasal metinler hukukçudan geçmiş, `LEGAL_REVIEW.status = 'reviewed'` | Geçene kadar her yasal sayfanın başında "Taslak" notu var |
 | 6A.4 | Ödeme kuruluşu seçildiğinde: kart **ve fatura** bilgileri yalnızca onun sayfasında girilir, fatura onun üzerinden kesilir | 2026-09-13 kararı: fatura bilgisi (unvan, vergi no, adres) bizde tutulmaz. Fatura yasal olarak alıcı bilgisi ister (VUK m.230); o bilgi ödeme/e-fatura sağlayıcısında durur. Sağlayıcı alt işleyenler sayfasına eklenir |
@@ -289,6 +301,69 @@ Asistan olarak, API rolüyle ve kiracı bağlamıyla denendi; aşağıdakilerin 
 gönderim, kişisel veri yazımı ya da ödeme durumu değil): taslak reddetme,
 takvim aboneliği, gönderim ayarları, öncelik kuralları, KVKK başvuru kaydı.
 Bunlardan birine yeni bir yol açılırsa önce buraya bakın.
+
+---
+
+## 6G. Faz 1 — yayımlanan kısmın kontrolü (2026-09-19)
+
+Herkese açık site (45 sayfa, üç dil) ve girişsiz API uçları; üretim derlemesi
+üzerinde, dışarıdan bir ziyaretçi ve saldırgan gözüyle.
+
+**Doğrulandı:** 40 sayfanın hepsi 200, kırık iç bağlantı yok; üretim modunda her
+sayfada güvenlik başlıkları tam (CSP, HSTS, X-Frame-Options, nosniff,
+Referrer-Policy, Permissions-Policy); üçüncü taraf betik, yazı tipi ya da
+analitik yok; XSS yüzeyi yok (tek `dangerouslySetInnerHTML` sabit bir
+`<noscript>` stili, URL parametreleri beyaz listeyle okunuyor). Paket
+rakamları veritabanıyla birebir (5 gün deneme Solo ve Büro'da, 1 / 6 kullanıcı,
+0 / 50 müvekkil, müvekkil e-postası yalnız Büro+), 8 özet stili, 26 kaynak / 22
+aktif, "veriler Frankfurt'ta" iddiası, saklama süreleri tablosu ve 180 günlük
+çerez. Girişsiz API: kimliksiz ürün uçları 401, sahte JWT reddediliyor, 2 MB
+gövde 413, hız sınırı 429 + `Retry-After`, OAuth dönüşünde açık yönlendirme
+yok, hiçbir yanıt yığın izi ya da SQL sızdırmıyor, ret bağlantısı token
+tahminine izin vermiyor. Üretim bağımlılıklarında bilinen açık yok.
+
+**Bulunup düzeltilen:**
+- **Gece istekleri:** "gece 00:00–06:00 hiç istek yapmayız" sözü yalnızca
+  zamanlamada uygulanıyordu; 10 günde 45 istek atılmıştı. Kural artık alan adı
+  kilidinde ve robots.txt'den önce (`20260919160000`).
+- **`/bot` sayfası:** "hata alırsak 24 saat tamamen bırakırız" diyordu; yarı açık
+  devre kesici 30 dk sonra deniyor. Metin gerçek davranışa göre düzeltildi.
+- **Alt işleyenler:** OpenAI (her belgenin sınıflandırması) listede yoktu,
+  Anthropic'e sınıflandırma yazılmıştı. Düzeltildi, yasal tarih 2026-09-19.
+- **`/operasyon`:** CORS her kökeni yansıtıyordu → izin listesi
+  (`OPS_ALLOWED_ORIGINS`, 6A.1c); anahtarsız isteğe iç ayrıntı dönmüyor.
+- **Operasyon panosu** gerçek sitede kendi kökenine istek atıp HTML alırdı →
+  `NEXT_PUBLIC_API_ORIGIN` (6A.1b).
+- Telegram kimlik satırları `app_settings`'ten silindi (4.10a).
+
+**Açık kalan — karar ya da sonraki faz:**
+1. **Kayıt ve giriş gerçek değil.** "Google ile devam et" ve "Google ile giriş
+   yap" doğrudan örnek verili `/panel`'e gidiyor; web uygulamasında kimlik
+   doğrulama kütüphanesi yok, `/panel` herkese açık. Site bu hâliyle yayına
+   çıkarsa ziyaretçi sahte bir panele girer. Panel ↔ API + Supabase girişi
+   fazının işi; o bitmeden site ya yayına alınmaz ya da kayıt düğmeleri
+   kapatılır.
+2. **"Microsoft 365 hesabından gönderim"** kayıt sayfasında yazıyor; bu kurulumda
+   Microsoft 365 kapalı (1M). Canlıdan önce ya Azure kaydı yapılır ya metin
+   yalnız Gmail'e indirilir.
+3. **Fiyat tek kaynaktan gelmiyor:** site 2.000 / 4.000 ₺ gösteriyor,
+   veritabanında fiyat yok (`pricing_mode = unpriced`). Ödeme bağlanırken tek
+   kaynak seçilmeli (6C).
+4. **Yeni alt işleyenler:** DPA "yeni alt işleyen eklenmeden 30 gün önce
+   bildirilir" diyor. Sunucu, SMTP ve ödeme sağlayıcıları canlıya çıkıştan
+   **önce** listeye yazılmalı; sonra eklenirse bürolara 30 gün önceden bildirim
+   gerekir.
+5. `/bot` ve ret bağlantısı `API_ORIGIN` olmadan 404 (6A.1) — sunucu fazı.
+6. Instagram bağlantısı (`instagram.com/infomevzudar`) — hesabın var olduğu
+   doğrulanmalı.
+7. Mobil görünüm bu turda yeniden gözle doğrulanamadı (pencere küçültülemedi;
+   site çerçevelenmeyi doğru şekilde reddediyor).
+8. Geliştirme bağımlılığı uyarısı (drizzle-kit içindeki eski esbuild) — yalnız
+   esbuild'in geliştirme sunucusunda sömürülebilir, kullanılmıyor; kabul edildi.
+9. Küçükler (panel fazı): `/operasyon`'da "içeriğe geç" bağlantısının hedefi
+   yok; panelde `#muvekkil-epostalari` ve `#antet` çapaları yok; panel detay
+   sayfalarının kendi başlığı yok.
+10. mevzuat.gov.tr gözlemleri — veri robotları fazı (§2A).
 
 ---
 

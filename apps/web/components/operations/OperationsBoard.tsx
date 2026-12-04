@@ -41,7 +41,15 @@ export function OperationsBoard() {
   useEffect(() => {
     try {
       setToken(localStorage.getItem(TOKEN_KEY) ?? '');
-      setApiBase(localStorage.getItem(API_KEY) ?? window.location.origin.replace(':3100', ':3000'));
+      // The API's address, when nobody has typed one yet. On the real site the
+      // page's own origin is the wrong answer - /operasyon there is this page,
+      // not the API - so a build names it (NEXT_PUBLIC_API_ORIGIN, inlined at
+      // build time). Locally the site is on 3100 and the API on 3000.
+      setApiBase(
+        localStorage.getItem(API_KEY) ??
+          process.env.NEXT_PUBLIC_API_ORIGIN ??
+          window.location.origin.replace(':3100', ':3000'),
+      );
     } catch {
       // A browser with storage blocked still works; it just asks every time.
     }
