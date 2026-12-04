@@ -55,7 +55,7 @@ export function LandingPage({ locale }: { locale: Locale }) {
           plans={planCards(copy)}
           comparison={comparisonText(copy)}
         />
-        <Faq text={faqText(copy)} />
+        <Faq text={faqText(copy, locale)} />
       </main>
       <Closing copy={copy} locale={locale} />
     </div>

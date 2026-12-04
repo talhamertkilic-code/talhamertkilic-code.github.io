@@ -83,7 +83,7 @@ export function DpaDialog({
         <a
           href="/yasal/veri-isleme-sozlesmesi"
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="text-text-on-paper underline underline-offset-4"
         >
           Veri İşleyen Sözleşmesi

@@ -324,7 +324,7 @@ export function BlocksPreview({ blocks, accent }: { blocks: readonly Block[]; ac
               <p key={i}>
                 {block.lead}{' '}
                 {href ? (
-                  <a href={href} target="_blank" rel="noreferrer" className="text-seal-600 underline underline-offset-4">
+                  <a href={href} target="_blank" rel="noopener noreferrer" className="text-seal-600 underline underline-offset-4">
                     {block.label}
                   </a>
                 ) : (

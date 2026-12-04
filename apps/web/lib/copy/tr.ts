@@ -32,8 +32,11 @@ export const tr = {
     // appeared nowhere on the site, while it is the term the whole market is
     // searched with - and an answer engine matches the question's words too.
     title: 'Mevzudar — Mevzuat Takip ve Resmî Gazete İzleme Platformu',
+    // Measured 2026-09-20: the page said "değişiklik" but never "mevzuat
+    // değişikliği", and never "hukuk bürosu" - the two phrases the query is
+    // actually made of. Both are here now, in a sentence that is still true.
     description:
-      'Resmî Gazete ve mevzuat kaynaklarını her gün takip eder, değişikliği hukukçunun okuyacağı biçimde özetler, onayınızdan sonra müvekkilinize sizin adınıza yazar.',
+      'Hukuk büroları için mevzuat takibi: Resmî Gazete ve kurumları her gün okur, mevzuat değişikliğini hukukçu diliyle özetler, onayınızla müvekkilinize yazar.',
     ogDescription: 'Mevzuat değişikliğini siz aramadan bulur, özetler ve onayınızla müvekkilinize ulaştırır.',
     ogLocale: 'tr_TR',
   },
@@ -57,7 +60,7 @@ export const tr = {
   },
 
   hero: {
-    marker: 'Hukuk Mevzuatı Platformu',
+    marker: 'Hukuk Büroları İçin Mevzuat Takibi',
     line1: ['Mevzuat', 'değişti.'],
     line2: ['Müvekkiliniz', 'bunu'],
     accent: 'sizden',

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { GUIDES } from '@/lib/guides';
 import { LEGAL_DOCS } from '@/lib/legal';
 import { LEGAL_UPDATED_AT } from '@/lib/company';
 import { SOURCES_UPDATED_AT } from '@/lib/product';
@@ -25,7 +26,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
       },
     })),
     { url: `${SITE_URL}/kayit`, changeFrequency: 'monthly', priority: 0.8 },
-    { url: `${SITE_URL}/giris`, changeFrequency: 'yearly', priority: 0.3 },
+    // The guides: the pages that answer a query rather than sell, and the only
+    // ones besides the landing page written to be found by someone who has
+    // never heard the name.
+    ...GUIDES.map((guide) => ({
+      url: `${SITE_URL}${guide.href}`,
+      lastModified: new Date(`${SOURCES_UPDATED_AT}T00:00:00Z`),
+      changeFrequency: 'monthly' as const,
+      priority: 0.7,
+    })),
     { url: `${SITE_URL}/guvenlik`, lastModified: legal, changeFrequency: 'monthly', priority: 0.6 },
     { url: `${SITE_URL}/iletisim`, lastModified: legal, changeFrequency: 'yearly', priority: 0.5 },
     { url: `${SITE_URL}/yasal`, lastModified: legal, changeFrequency: 'monthly', priority: 0.4 },

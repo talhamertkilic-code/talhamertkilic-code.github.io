@@ -28,6 +28,8 @@ function Blank({ children }: { children: string }) {
 export default function ClientNoticeTemplatePage() {
   return (
     <LegalPage
+      path="/yasal/muvekkil-aydinlatma-sablonu"
+      description={String(metadata.description)}
       eyebrow="Yasal"
       title="Müvekkil Aydınlatma Metni Şablonu"
       summary={

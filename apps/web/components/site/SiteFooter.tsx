@@ -3,6 +3,7 @@ import { Logo } from '@/components/ui/Logo';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { COMPANY } from '@/lib/company';
 import { CONTACT } from '@/lib/product';
+import { GUIDES } from '@/lib/guides';
 import { localePath, type Locale } from '@/lib/i18n';
 import type { SiteCopy } from '@/lib/copy';
 
@@ -24,6 +25,11 @@ export function SiteFooter({ copy, locale }: { copy: SiteCopy; locale: Locale })
       // The landing page's own sections, in the language being read.
       links: copy.footer.productLinks.map((link) => ({ href: `${home}#${link.id}`, label: link.label })),
     },
+    // The guides are Turkish only, so they are offered to the Turkish reader
+    // only - an English page that links into Turkish prose reads as a dead end.
+    ...(locale === 'tr'
+      ? [{ title: 'Rehber', links: GUIDES.map((guide) => ({ href: guide.href, label: guide.navLabel })) }]
+      : []),
     { title: copy.footer.company, links: copy.footer.companyLinks },
     { title: copy.footer.legal, links: copy.footer.legalLinks },
   ];
@@ -46,14 +52,14 @@ export function SiteFooter({ copy, locale }: { copy: SiteCopy; locale: Locale })
                 </a>
               </li>
               <li>
-                <a href={CONTACT.instagram} target="_blank" rel="noreferrer" className={linkClass}>
+                <a href={CONTACT.instagram} target="_blank" rel="noopener noreferrer" className={linkClass}>
                   Instagram
                 </a>
               </li>
             </ul>
           </div>
 
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 sm:gap-14">
+          <div className="grid grid-cols-2 gap-10 sm:grid-cols-4 sm:gap-12">
             {columns.map((column) => (
               <nav key={column.title} aria-label={column.title}>
                 <p className="eyebrow mb-4 text-text-on-ink-muted">{column.title}</p>

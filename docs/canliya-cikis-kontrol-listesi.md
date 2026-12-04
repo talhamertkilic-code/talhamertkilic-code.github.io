@@ -787,8 +787,74 @@ yapılır", "Resmî Gazete'yi takip etmenin yolları"), (6) ilk müşteri refera
 Anahtar kelime doldurmak yapılmaz — GEO araştırması bunun görünürlüğü
 **düşürdüğünü** ölçmüş.
 
+### İkinci geçiş — içerik ve iç sayfalar (aynı gün)
+
+İlk geçiş işaretlemeyi düzeltti; ikinci geçiş **cevabı olmayan sayfayı**
+düzeltti. Ölçüm: 20 sayfanın tamamı tek tek çekilip başlık/açıklama uzunluğu,
+H1 sayısı, JSON-LD, canonical ve gövde kelime sayısı sayıldı.
+
+**Düzeltilen ölçüm hataları (hepsi sonuç ekranında kesilen ya da hiç okunmayan
+metinlerdi):**
+- `/en` açıklaması 204, `/de` 247 karakterdi (sınır ~160) — ikisi de kısaldı.
+- `/kayit` 183, `/guvenlik` 168, `/yasal` 179, `/yasal/kvkk-aydinlatma` 188 →
+  hepsi sınırın altına indi. `/kayit` açıklamasındaki "22 kurum" elle
+  yazılmıştı; artık katalogdan okunuyor.
+- `/guvenlik` başlığı yalnızca "Güvenlik"ti; kimsenin aramadığı bir kelime.
+- `/kayit` ve `/yasal` hiç yapısal veri taşımıyordu → `pageJsonLd` eklendi.
+- Kalan uyarı: **0/20.**
+
+**Asıl eksik: ürünü anlatan tek bir sayfa vardı, soruyu cevaplayan hiçbiri
+yoktu.** İnsanlar "mevzuat takip programı" diye değil, "mevzuat takibi nasıl
+yapılır" ve "Resmî Gazete nasıl takip edilir" diye de arıyor; ana sayfa bu iki
+soruya cevap veren bir sayfa değil, bir satış sayfasıdır. İki rehber yazıldı
+(`apps/web/components/marketing/GuidePage.tsx` çerçevesiyle):
+
+- **`/mevzuat-takibi`** (~1.200 kelime) — takibin kapsamı, elle takibin
+  koptuğu dört yer, dört yöntemin dürüst karşılaştırması (abonelikli
+  veritabanı dahil; bizim sınırımız da tabloda: *yorum yapmaz*), satın alırken
+  sorulacak yedi soru.
+- **`/resmi-gazete-takibi`** (~1.150 kelime) — yayın düzeni, mükerrer sayılar,
+  otomatik takibin ölçülmüş tuzakları (ETag yok, her istekte değişen form
+  belirteci, ek sayıların kendi fihristi), Gazete'nin tek başına neden
+  yetmediği.
+
+Her rehberin üstünde **"Kısa cevap"** bloğu var: iki cümlelik, kendi başına
+ayakta duran cevap. Üretken motorlar ilk bağımsız pasajı alıntılar; cevabını
+dokuzuncu paragrafta kuran sayfa başkasının birinci paragrafından özetlenir.
+Sayfa altındaki SSS ile JSON-LD'deki `FAQPage` **aynı diziden** üretiliyor:
+ekranda olmayan bir soruyu işaretlemede göstermek her motorda manipülasyon
+sayılır.
+
+Rehberler `lib/guides.ts`'te tek listede duruyor; site haritası, footer
+("Rehber" sütunu, yalnızca Türkçe), ana sayfadaki SSS ("Uzun cevaplar") ve
+`llms.txt` aynı listeyi okuyor — linklenmemiş bir sayfa yazılamıyor.
+
+**Anahtar kelime ölçümü (kök hâlleriyle, Türkçe eklerden bağımsız):**
+
+| Kelime | Önce | Sonra |
+|---|---|---|
+| "mevzuat takibi" başlık/açıklamada | yok | ana sayfa + rehber |
+| "mevzuat değişikliği" | 0 | ana sayfa açıklaması + rehber |
+| "hukuk bürosu/büroları" | 1 (gövdede) | açıklama, H1/H2, gövde |
+| "Resmî Gazete takibi" başlıkta | yok | rehber H1 |
+| "mükerrer sayı" | 4 | 21 |
+
+Ana sayfanın açıklaması artık şu cümle: *"Hukuk büroları için mevzuat takibi:
+Resmî Gazete ve kurumları her gün okur, mevzuat değişikliğini hukukçu diliyle
+özetler, onayınızla müvekkilinize yazar."* — dördü de doğal bir cümlenin
+içinde. Kelime doldurma yapılmadı; GEO araştırması bunun görünürlüğü
+**düşürdüğünü** ölçmüş, ve hukukçu okuyucuda güveni de düşürür.
+
+**Yapay zekâ tarayıcıları:** `robots.txt` joker kuralla herkese açık, yani
+GPTBot, ClaudeBot, PerplexityBot ve Google-Extended dahil. Bu bilinçli: bir
+motorun bizi önerebilmesi için önce okuyabilmesi gerekiyor. Kapatmak
+istenirse tek yer `apps/web/app/robots.ts`.
+
 **Sonraki adımlar (yayına alınca):** Google Rich Results Test ve Search Console
-doğrulaması; canlı adreste `site:mevzudar.com` ile dizinlenme kontrolü.
+doğrulaması; canlı adreste `site:mevzudar.com` ile dizinlenme kontrolü; üç ayda
+bir rehberlerin güncellenmesi (tarihli sayfa, güncellenmeyen sayfadan iyidir) ve
+insanların sorduğu yeni sorular için yeni rehber — bugünkü iki sayfa başlangıç,
+bitiş değil.
 
 ---
 

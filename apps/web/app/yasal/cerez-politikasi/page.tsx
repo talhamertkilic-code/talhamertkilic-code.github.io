@@ -19,6 +19,8 @@ export const metadata: Metadata = {
 export default function CookiePolicyPage() {
   return (
     <LegalPage
+      path="/yasal/cerez-politikasi"
+      description={String(metadata.description)}
       title="Çerez Politikası"
       summary={
         <p>

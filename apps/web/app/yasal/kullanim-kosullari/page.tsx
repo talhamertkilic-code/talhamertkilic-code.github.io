@@ -23,6 +23,8 @@ export default function TermsPage() {
 
   return (
     <LegalPage
+      path="/yasal/kullanim-kosullari"
+      description={String(metadata.description)}
       title="Kullanım Koşulları"
       summary={
         <p>

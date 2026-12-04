@@ -4,15 +4,31 @@ import { AuthShell } from '@/components/auth/AuthShell';
 import { StartTrialButton } from '@/components/auth/StartTrialButton';
 import { ChosenPlan } from '@/components/auth/ChosenPlan';
 import { SignUpAside } from '@/components/auth/SignUpAside';
-import { TRIAL } from '@/lib/product';
+import { LIVE_SOURCE_COUNT, TRIAL } from '@/lib/product';
+import { SITE_URL } from '@/lib/site';
+import { pageJsonLd } from '@/lib/structured-data';
 
 export const metadata = {
-  title: 'Ücretsiz deneyin',
-  description: `${TRIAL.days} gün ücretsiz. Kart bilgisi istemiyoruz.`,
+  title: 'Ücretsiz deneyin — mevzuat takibi 5 gün ücretsiz',
+  description:
+    `Mevzudar'ı ${TRIAL.days} gün ücretsiz deneyin: Resmî Gazete ve ${LIVE_SOURCE_COUNT} kurumu her gün okuyan ` +
+    'mevzuat takibi, hukukçunun diliyle özetler. Kart bilgisi istemiyoruz.',
+  alternates: { canonical: `${SITE_URL}/kayit` },
 };
 
 export default function SignUpPage() {
   return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: pageJsonLd({
+            path: '/kayit',
+            title: 'Ücretsiz deneyin',
+            description: String(metadata.description),
+          }),
+        }}
+      />
     <AuthShell
       title={`${TRIAL.days} gün ücretsiz deneyin`}
       lede="Google hesabınızla girin, kayıt biter. Kart bilgisi istemiyoruz; deneme bitiminde hesabınız kendiliğinden durur."
@@ -78,6 +94,7 @@ export default function SignUpPage() {
         </p>
       </div>
     </AuthShell>
+    </>
   );
 }
 

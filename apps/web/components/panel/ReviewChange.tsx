@@ -253,7 +253,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 <a
                   href={change.sourceUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-[13px] text-seal-600 transition-opacity duration-200 hover:opacity-75"
                 >
                   Kaynağında aç

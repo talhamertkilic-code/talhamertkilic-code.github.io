@@ -6,7 +6,7 @@ import { COMPANY } from '@/lib/company';
 export const metadata: Metadata = {
   title: 'KVKK Aydınlatma Metni',
   description:
-    'Mevzudar’ın site ziyaretçileri ve kullanıcıları hakkında hangi kişisel verileri, hangi amaç ve hukuki sebeple işlediği, kime aktardığı, ne kadar sakladığı ve KVKK m.11 kapsamındaki haklar.',
+    'Mevzudar hangi kişisel verileri, hangi amaç ve hukuki sebeple işler; kime aktarır, ne kadar saklar ve KVKK m.11 kapsamındaki haklarınızı nasıl kullanırsınız.',
   alternates: { canonical: '/yasal/kvkk-aydinlatma' },
 };
 
@@ -26,6 +26,8 @@ export const metadata: Metadata = {
 export default function KvkkNoticePage() {
   return (
     <LegalPage
+      path="/yasal/kvkk-aydinlatma"
+      description={String(metadata.description)}
       title="KVKK Aydınlatma Metni"
       summary={
         <p>

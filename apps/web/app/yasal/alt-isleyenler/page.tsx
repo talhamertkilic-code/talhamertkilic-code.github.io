@@ -75,6 +75,8 @@ const PENDING = [
 export default function SubprocessorsPage() {
   return (
     <LegalPage
+      path="/yasal/alt-isleyenler"
+      description={String(metadata.description)}
       title="Alt Veri İşleyenler"
       summary={
         <p>

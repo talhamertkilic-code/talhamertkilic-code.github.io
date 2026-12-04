@@ -1,4 +1,5 @@
 import { COPY } from '@/lib/copy';
+import { GUIDES } from '@/lib/guides';
 import { LIVE_SOURCE_COUNT, PLANS, TRIAL, VIA_GAZETTE_COUNT, formatTry } from '@/lib/product';
 import { SITE_URL } from '@/lib/site';
 
@@ -68,6 +69,7 @@ export function GET(): Response {
     `- Ana sayfa (Türkçe): ${SITE_URL}/`,
     `- English: ${SITE_URL}/en`,
     `- Deutsch: ${SITE_URL}/de`,
+    ...GUIDES.map((guide) => `- ${guide.navLabel}: ${SITE_URL}${guide.href} — ${guide.summary}`),
     `- Güvenlik: ${SITE_URL}/guvenlik`,
     `- Tarayıcı kimliği ve nezaket kuralları: ${SITE_URL}/bot`,
     `- Yasal metinler: ${SITE_URL}/yasal`,

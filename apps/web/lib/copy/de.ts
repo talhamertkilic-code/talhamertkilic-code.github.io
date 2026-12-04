@@ -18,8 +18,9 @@ import { COOKIE_COPY } from './cookies';
 export const de: SiteCopy = {
   meta: {
     title: 'Mevzudar — türkisches Recht, jeden Tag gelesen',
+    // Unter 160 Zeichen, sonst bricht das Suchergebnis den Satz ab.
     description:
-      'Wir verfolgen das Amtsblatt (Resmî Gazete) und die türkischen Aufsichtsbehörden jeden Tag, fassen jede Änderung so zusammen, wie eine Kanzlei sie schreiben würde, und schreiben — erst nach Ihrer Freigabe — im Namen Ihrer Kanzlei an Ihre Mandanten.',
+      'Türkisches Recht täglich verfolgt: Amtsblatt und Aufsichtsbehörden, juristisch zusammengefasst, an Mandanten erst nach Ihrer Freigabe.',
     ogDescription:
       'Findet die Änderung, bevor Sie danach suchen, fasst sie zusammen und bringt sie mit Ihrer Freigabe zu Ihrem Mandanten.',
     ogLocale: 'de_DE',

@@ -17,6 +17,8 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <LegalPage
+      path="/yasal/gizlilik"
+      description={String(metadata.description)}
       title="Gizlilik Politikası"
       summary={
         <p>

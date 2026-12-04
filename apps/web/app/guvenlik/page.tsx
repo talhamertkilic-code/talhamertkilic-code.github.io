@@ -4,9 +4,9 @@ import { LegalPage } from '@/components/legal/LegalPage';
 import { COMPANY } from '@/lib/company';
 
 export const metadata: Metadata = {
-  title: 'Güvenlik',
+  title: 'Güvenlik — müvekkil verileriniz nasıl korunur',
   description:
-    'Mevzudar’ın güvenlik kuralları: onaysız e-posta yok, satır düzeyinde kiracı ayrımı, yapay zekâya kişisel veri yok, şifreli erişim anahtarları; güvenlik açığı bildirimi.',
+    'Mevzudar’ın güvenlik kuralları: onaysız e-posta gitmez, kiracı ayrımı satır düzeyindedir, yapay zekâya kişisel veri gitmez, müvekkilin adı hiç tutulmaz.',
   alternates: { canonical: '/guvenlik' },
 };
 
@@ -19,6 +19,8 @@ export const metadata: Metadata = {
 export default function SecurityPage() {
   return (
     <LegalPage
+      path="/guvenlik"
+      description={String(metadata.description)}
       eyebrow="Kurumsal"
       title="Güvenlik"
       summary={

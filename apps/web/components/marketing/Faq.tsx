@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Section, SectionHead } from './Section';
 import { Rich } from './Rich';
 import { Reveal } from '@/components/ui/Reveal';
@@ -25,6 +26,8 @@ export interface FaqText {
   title: string;
   lede: string;
   items: readonly { q: string; a: string }[];
+  /** The longer answers, for the reader whose question needs a whole page. */
+  guides?: readonly { href: string; label: string }[];
 }
 
 export function Faq({ text }: { text: FaqText }) {
@@ -40,6 +43,24 @@ export function Faq({ text }: { text: FaqText }) {
             title={<Rich text={text.title} />}
             lede={text.lede}
           />
+
+          {text.guides && text.guides.length > 0 && (
+            <div className="mt-8">
+              <p className="eyebrow mb-3 text-text-on-ink-muted">Uzun cevaplar</p>
+              <ul className="space-y-2 text-[14px]">
+                {text.guides.map((guide) => (
+                  <li key={guide.href}>
+                    <Link
+                      href={guide.href}
+                      className="text-text-on-ink-muted underline underline-offset-4 transition-colors duration-300 hover:text-text-on-ink"
+                    >
+                      {guide.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <div className="divide-y divide-white/8 border-y border-white/8">

@@ -6,7 +6,8 @@ import { CONTACT } from '@/lib/product';
 
 export const metadata: Metadata = {
   title: 'İletişim ve künye',
-  description: 'Mevzudar’a ulaşma yolları, şirket bilgileri, KVKK başvurusu ve kurumlar için iletişim.',
+  description:
+    'Mevzudar iletişim: destek ve satış için e-posta, şirket künyesi, KVKK başvuru yolu, tarayıcımızı kaydında gören kurumlar için teknik iletişim.',
   alternates: { canonical: '/iletisim' },
 };
 
@@ -18,6 +19,8 @@ export const metadata: Metadata = {
 export default function ContactPage() {
   return (
     <LegalPage
+      path="/iletisim"
+      description={String(metadata.description)}
       eyebrow="Kurumsal"
       title="İletişim ve künye"
       summary={<p>Sorunuz, talebiniz ya da şikâyetiniz için bize buradan ulaşabilirsiniz.</p>}
@@ -40,7 +43,7 @@ export default function ContactPage() {
                 </li>
                 <li>
                   Instagram:{' '}
-                  <a href={CONTACT.instagram} target="_blank" rel="noreferrer">
+                  <a href={CONTACT.instagram} target="_blank" rel="noopener noreferrer">
                     @infomevzudar
                   </a>
                 </li>

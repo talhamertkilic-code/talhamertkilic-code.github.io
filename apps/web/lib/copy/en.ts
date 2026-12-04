@@ -19,8 +19,10 @@ import { COOKIE_COPY } from './cookies';
 export const en: SiteCopy = {
   meta: {
     title: 'Mevzudar — Turkish Legislation, Read Every Day',
+    // Under 160 characters, or a result shows half a sentence. The long version
+    // of this line lives in the hero, where there is room for it.
     description:
-      'We follow the Resmî Gazete and Türkiye’s regulators every day, summarise what changed in the form a lawyer would write it, and — only once you have approved it — write to your clients in your firm’s name.',
+      'Turkish legislation monitoring: we read the Resmî Gazete and the regulators daily, summarise each change for lawyers, and write to clients once you approve.',
     ogDescription: 'Finds the change before you go looking, summarises it, and reaches your client with your approval.',
     ogLocale: 'en_GB',
   },

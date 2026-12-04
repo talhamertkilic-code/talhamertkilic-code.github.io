@@ -154,5 +154,86 @@ export function serialise(value: unknown): string {
     .replace(/[\u2028\u2029]/g, '');
 }
 
+/**
+ * An inner page: what it is, where it sits, and when it last changed.
+ *
+ * The landing pages carry the product; these carry the trust. A crawler that
+ * can place `/yasal/kvkk-aydinlatma` under `/yasal` under the site - and see a
+ * date on it - reads a maintained document rather than an orphan, and the
+ * breadcrumb is what a result shows instead of a bare URL.
+ *
+ * The path is the one the page already links in its own breadcrumb, so the
+ * markup and the visible trail cannot disagree.
+ */
+export function pageJsonLd(input: {
+  path: string;
+  title: string;
+  description?: string | undefined;
+  /** The trail above this page, nearest last. Home is added here. */
+  trail?: readonly { name: string; path: string }[] | undefined;
+  updatedAt?: string | undefined;
+  /**
+   * The questions this page answers on the page itself.
+   *
+   * Only ever passed the same questions the reader sees: an answer engine that
+   * quotes a question we never printed is quoting something we invented, and a
+   * search engine that finds the markup without the text on the page treats it
+   * as a manipulation rather than a description.
+   */
+  faq?: readonly { q: string; a: string }[] | undefined;
+}): string {
+  const url = `${SITE_URL}${input.path}`;
+  const trail = [{ name: 'Ana sayfa', path: '/' }, ...(input.trail ?? [])];
+
+  const page: JsonLdNode = {
+    '@type': 'WebPage',
+    '@id': `${url}#page`,
+    name: input.title,
+    url,
+    inLanguage: LOCALE_TAG.tr,
+    isPartOf: { '@id': `${SITE_URL}/#website` },
+    publisher: { '@id': `${SITE_URL}/#organization` },
+    ...(input.description ? { description: input.description } : {}),
+    ...(input.updatedAt ? { dateModified: input.updatedAt } : {}),
+    breadcrumb: { '@id': `${url}#breadcrumb` },
+  };
+
+  const breadcrumb: JsonLdNode = {
+    '@type': 'BreadcrumbList',
+    '@id': `${url}#breadcrumb`,
+    itemListElement: [
+      ...trail.map((step, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: step.name,
+        item: `${SITE_URL}${step.path === '/' ? '' : step.path}`,
+      })),
+      { '@type': 'ListItem', position: trail.length + 1, name: input.title },
+    ],
+  };
+
+  const questions: JsonLdNode[] =
+    input.faq && input.faq.length > 0
+      ? [
+          {
+            '@type': 'FAQPage',
+            '@id': `${url}#faq`,
+            inLanguage: LOCALE_TAG.tr,
+            isPartOf: { '@id': `${url}#page` },
+            mainEntity: input.faq.map((item) => ({
+              '@type': 'Question',
+              name: plain(item.q),
+              acceptedAnswer: { '@type': 'Answer', text: plain(item.a) },
+            })),
+          },
+        ]
+      : [];
+
+  return serialise({
+    '@context': 'https://schema.org',
+    '@graph': [organisation(), page, breadcrumb, ...questions],
+  });
+}
+
 /** Every locale's graph, for the test that keeps them honest. */
 export const LOCALES_WITH_GRAPH = Object.keys(COPY) as Locale[];

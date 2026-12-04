@@ -20,6 +20,8 @@ export const metadata: Metadata = {
 export default function KvkkApplicationPage() {
   return (
     <LegalPage
+      path="/yasal/kvkk-basvuru"
+      description={String(metadata.description)}
       title="KVKK Başvuru Rehberi"
       summary={
         <p>

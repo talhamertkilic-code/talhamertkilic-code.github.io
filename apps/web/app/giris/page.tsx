@@ -1,11 +1,22 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { SITE_URL } from '@/lib/site';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { SignedOutNotice } from '@/components/auth/SignedOutNotice';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { TRIAL } from '@/lib/product';
 
-export const metadata = { title: 'Giriş' };
+/**
+ * A door rather than a page: nobody searches for it, it has nothing to say to
+ * somebody who has not signed up, and an indexed one competes with the page
+ * that should answer the query. Out of the index and out of the sitemap.
+ */
+export const metadata = {
+  title: 'Giriş',
+  description: 'Mevzudar hesabınıza girin.',
+  robots: { index: false, follow: true },
+  alternates: { canonical: `${SITE_URL}/giris` },
+};
 
 export default function SignInPage() {
   return (

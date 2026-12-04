@@ -3,6 +3,8 @@ import type { SiteCopy } from './index';
 import type { NavText } from '@/components/marketing/Nav';
 import type { FaqText } from '@/components/marketing/Faq';
 import type { PlanCard, PricingText } from '@/components/marketing/Pricing';
+import { GUIDES } from '@/lib/guides';
+import type { Locale } from '@/lib/i18n';
 
 /**
  * What the interactive parts of the page are given.
@@ -29,12 +31,17 @@ export function navText(copy: SiteCopy): NavText {
   };
 }
 
-export function faqText(copy: SiteCopy): FaqText {
+export function faqText(copy: SiteCopy, locale: Locale): FaqText {
   return {
     eyebrow: copy.faq.eyebrow,
     title: copy.faq.title,
     lede: copy.faq.lede,
     items: copy.faq.items(LIVE_SOURCE_COUNT, VIA_GAZETTE_COUNT),
+    // Turkish only: the guides are written for the Turkish query, and a link
+    // out of an English page into Turkish prose is a dead end.
+    ...(locale === 'tr'
+      ? { guides: GUIDES.map((guide) => ({ href: guide.href, label: guide.navLabel })) }
+      : {}),
   };
 }
 

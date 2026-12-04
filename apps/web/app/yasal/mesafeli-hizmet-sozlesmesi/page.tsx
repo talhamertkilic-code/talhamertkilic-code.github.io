@@ -20,6 +20,8 @@ export default function DistanceContractPage() {
 
   return (
     <LegalPage
+      path="/yasal/mesafeli-hizmet-sozlesmesi"
+      description={String(metadata.description)}
       title="Mesafeli Hizmet Sözleşmesi ve Ön Bilgilendirme"
       summary={
         <p>

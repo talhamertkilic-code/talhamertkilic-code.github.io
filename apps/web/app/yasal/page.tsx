@@ -4,7 +4,8 @@ import { Nav } from '@/components/marketing/Nav';
 import { SiteFooter } from '@/components/site/SiteFooter';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { LEGAL_DOCS } from '@/lib/legal';
-import { LEGAL_REVIEW } from '@/lib/company';
+import { LEGAL_REVIEW, LEGAL_UPDATED_AT } from '@/lib/company';
+import { pageJsonLd } from '@/lib/structured-data';
 import { copyFor } from '@/lib/copy';
 import { navText } from '@/lib/copy/props';
 
@@ -14,13 +15,24 @@ const TR = copyFor('tr');
 export const metadata: Metadata = {
   title: 'Yasal metinler',
   description:
-    'Mevzudar kullanım koşulları, KVKK aydınlatma metni, gizlilik ve çerez politikası, veri işleyen sözleşmesi, alt veri işleyenler, mesafeli hizmet sözleşmesi ve iptal-iade koşulları.',
+    'Mevzudar kullanım koşulları, KVKK aydınlatma metni, gizlilik ve çerez politikası, veri işleyen sözleşmesi, alt veri işleyenler ve mesafeli hizmet sözleşmesi.',
   alternates: { canonical: '/yasal' },
 };
 
 export default function LegalIndexPage() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: pageJsonLd({
+            path: '/yasal',
+            title: 'Yasal metinler',
+            description: String(metadata.description),
+            updatedAt: LEGAL_UPDATED_AT,
+          }),
+        }}
+      />
       <Nav text={navText(TR)} locale="tr" />
       <main id="icerik">
         <header className="grain relative isolate overflow-hidden bg-ink-900 pb-14 pt-[120px] text-text-on-ink sm:pt-[140px]">

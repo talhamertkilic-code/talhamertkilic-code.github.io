@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Nav } from '@/components/marketing/Nav';
 import { SiteFooter } from '@/components/site/SiteFooter';
+import { pageJsonLd } from '@/lib/structured-data';
 import { COMPANY, LEGAL_REVIEW, LEGAL_UPDATED_AT, type Company } from '@/lib/company';
 import { copyFor } from '@/lib/copy';
 import { navText } from '@/lib/copy/props';
@@ -32,6 +33,8 @@ export function LegalPage({
   version,
   sections,
   aside,
+  path,
+  description,
 }: {
   eyebrow?: string;
   title: string;
@@ -39,9 +42,28 @@ export function LegalPage({
   version: string;
   sections: readonly LegalSection[];
   aside?: ReactNode;
+  /** This page's own address, the one its breadcrumb and its markup both use. */
+  path: string;
+  /** The page's own description, when it has one worth repeating to a machine. */
+  description?: string | undefined;
 }) {
   return (
     <>
+      {/* What this page is and where it sits, for the crawler that will show a
+          trail instead of a bare URL - built from the same path the breadcrumb
+          above links, so the two cannot disagree. */}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: pageJsonLd({
+            path,
+            title,
+            ...(description ? { description } : {}),
+            trail: eyebrow === 'Yasal' ? [{ name: 'Yasal', path: '/yasal' }] : [],
+            updatedAt: LEGAL_UPDATED_AT,
+          }),
+        }}
+      />
       <Nav text={navText(TR)} locale="tr" />
       <main id="icerik">
         <header className="grain relative isolate overflow-hidden bg-ink-900 pb-14 pt-[120px] text-text-on-ink sm:pb-16 sm:pt-[140px]">

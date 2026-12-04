@@ -17,6 +17,8 @@ export const metadata: Metadata = {
 export default function CancellationPage() {
   return (
     <LegalPage
+      path="/yasal/iptal-iade"
+      description={String(metadata.description)}
       title="İptal ve İade Koşulları"
       summary={<p>Taahhüt yok. Aboneliğinizi istediğiniz zaman, panelden tek adımla sonlandırabilirsiniz.</p>}
       version="1.0"

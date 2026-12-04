@@ -23,6 +23,8 @@ export const metadata: Metadata = {
 export default function DpaPage() {
   return (
     <LegalPage
+      path="/yasal/veri-isleme-sozlesmesi"
+      description={String(metadata.description)}
       title="Veri İşleyen Sözleşmesi"
       summary={
         <p>
