@@ -1,4 +1,4 @@
-import { loadConfig } from '@mr/core';
+import { SENSITIVE_KEYS, loadConfig } from '@mr/core';
 import { createDatabase, startOperatorNoteCourier } from '@mr/db';
 import { createBrowserPool } from '@mr/fetcher';
 import pino from 'pino';
@@ -25,7 +25,25 @@ import { startDeadMansSwitch } from './dead-mans-switch.js';
  */
 
 const config = loadConfig();
-const logger = pino({ level: config.LOG_LEVEL });
+/**
+ * Last lock on the log line.
+ *
+ * Every call site here is written not to log an address or a token, and one of
+ * them will be wrong one day - the calendar token and a failing query's
+ * parameters both reached the log that way (2026-09-20). `SENSITIVE_KEYS` was
+ * written for this and had never been wired to anything, so a field named
+ * `email` printed itself. Now it cannot, whoever writes the next log line.
+ */
+const REDACT_PATHS = [
+  ...SENSITIVE_KEYS,
+  ...SENSITIVE_KEYS.map((key) => `*.${key}`),
+  ...SENSITIVE_KEYS.map((key) => `*.*.${key}`),
+];
+
+const logger = pino({
+  level: config.LOG_LEVEL,
+  redact: { paths: REDACT_PATHS, censor: '<gizli>' },
+});
 
 // The owner connection: the pipeline crosses tenants by design (one document is
 // summarised once for everyone), and nothing here takes a tenant id from user

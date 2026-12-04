@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import {
   RATE_LIMITS,
   clientAddress,
+  SENSITIVE_KEYS,
   loggableError,
   createRateLimiter,
   createSupabaseAuthProvider,
@@ -104,7 +105,25 @@ import { loggablePath } from './loggable-path.js';
  */
 
 const config = loadConfig();
-const logger = pino({ level: config.LOG_LEVEL });
+/**
+ * Last lock on the log line.
+ *
+ * Every call site here is written not to log an address or a token, and one of
+ * them will be wrong one day - the calendar token and a failing query's
+ * parameters both reached the log that way (2026-09-20). `SENSITIVE_KEYS` was
+ * written for this and had never been wired to anything, so a field named
+ * `email` printed itself. Now it cannot, whoever writes the next log line.
+ */
+const REDACT_PATHS = [
+  ...SENSITIVE_KEYS,
+  ...SENSITIVE_KEYS.map((key) => `*.${key}`),
+  ...SENSITIVE_KEYS.map((key) => `*.*.${key}`),
+];
+
+const logger = pino({
+  level: config.LOG_LEVEL,
+  redact: { paths: REDACT_PATHS, censor: '<gizli>' },
+});
 
 // The RLS-bound connection for anything serving a request. The unsubscribe path
 // is the exception that proves it: it has no tenant context because the person

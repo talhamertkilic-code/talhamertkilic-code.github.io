@@ -88,11 +88,24 @@ export interface SummariseRequest {
   officialRef?: string | undefined;
   audience: Audience;
   styles: readonly SummaryStyle[];
-  /** The firm's voice, injected when it has one. */
-  toneProfileTr?: string | undefined;
-  /** Recent (before, after) edits from this firm, as few-shot examples. */
-  recentEdits?: readonly { before: string; after: string }[] | undefined;
 }
+
+/*
+ * There is no slot here for the firm's voice, and there was one: a tone profile
+ * and the firm's last few edits, offered to the prompt as examples. Both are
+ * gone, for two reasons that each stand alone.
+ *
+ * A lawyer's edit is text we have not read. It is written for one client and it
+ * may name them, so sending it to a model is the thing red line #1 forbids -
+ * the same reason a translation is made from the machine summary and never from
+ * the approved draft.
+ *
+ * And a summary is cached globally, by document, style, audience and prompt
+ * version: no firm in the key. A prompt input that differs per firm would put
+ * one firm's wording - and whatever it contains - into the summary the next
+ * firm is served. A field nobody fills today is a field somebody fills
+ * tomorrow, so it does not exist.
+ */
 
 export type SummariseResult =
   | { ok: true; output: SummaryOutput; usage: TokenUsage; verifiedCitations: Citation[] }
@@ -106,18 +119,6 @@ export function buildUserPrompt(request: SummariseRequest): string {
     request.officialRef ? `RESMÎ REFERANS: ${request.officialRef}` : null,
     `URL: ${request.sourceUrl}`,
   ].filter((p): p is string => p !== null);
-
-  if (request.toneProfileTr) {
-    parts.push('', 'BÜRONUN ÜSLUBU:', request.toneProfileTr);
-  }
-
-  if (request.recentEdits && request.recentEdits.length > 0) {
-    // The firm's own corrections teach the voice far better than any style note.
-    parts.push('', 'BU BÜRONUN SON DÜZENLEMELERİ (üslubu buradan öğren):');
-    for (const edit of request.recentEdits.slice(0, 3)) {
-      parts.push(`- Önce: ${edit.before}`, `  Sonra: ${edit.after}`);
-    }
-  }
 
   parts.push('', 'KAYNAK METİN:', '---', request.documentBodyText, '---');
   return parts.join('\n');
