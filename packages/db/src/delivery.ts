@@ -184,6 +184,8 @@ export interface SendableDelivery extends Record<string, unknown> {
   signature_tr: string | null;
   reply_to_address: string | null;
   privacy_notice_url: string | null;
+  /** The firm's own domain when verified, otherwise ours. */
+  unsubscribe_base: string;
 }
 
 /**
@@ -199,6 +201,8 @@ export async function loadSendableDelivery(
   db: Database,
   orgId: string,
   deliveryId: string,
+  /** Our own base URL, used when the firm has not verified a domain of its own. */
+  defaultBase: string,
 ): Promise<SendableDelivery | null> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<SendableDelivery>(sql`
@@ -219,6 +223,10 @@ export async function loadSendableDelivery(
         ods.signature_tr,
         ods.reply_to_address,
         ods.privacy_notice_url,
+        -- Resolved in SQL so the fallback cannot be forgotten at a call site: a
+        -- firm mid-setup would otherwise get a link to a domain that does not
+        -- answer yet, and an opt-out that 404s is worse than one carrying our name.
+        app.unsubscribe_base(del.org_id, ${defaultBase}) as unsubscribe_base,
         (
           select count(*) from deliveries d2
           where d2.email_account_id = ea.id

@@ -5,3 +5,4 @@ export * from './gmail.js';
 export * from './oauth.js';
 export * from './smtp.js';
 export * from './notification.js';
+export * from './dns-verify.js';

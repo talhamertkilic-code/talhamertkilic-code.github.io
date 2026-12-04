@@ -34,6 +34,12 @@ import {
   postClient,
   type ClientDeps,
 } from './client-routes.js';
+import {
+  getDomainSettings,
+  putDomainSettings,
+  verifyDomain,
+  type DomainDeps,
+} from './domain-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -175,6 +181,23 @@ const product: (DraftDeps & ClientDeps) | null = config.SUPABASE_JWT_SECRET
   : null;
 
 /**
+ * The firm's own domain for opt-out links.
+ *
+ * The CNAME target is a host of ours that serves the same unsubscribe route, so
+ * a firm's `bildirim.buro.av.tr` reaches the same handler. `ourHost` is passed
+ * separately so a firm cannot "verify" by pointing its record back at us.
+ */
+const domainSettings: DomainDeps | null = product
+  ? {
+      db: product.db,
+      auth: product.auth,
+      cnameTarget: `abonelik.${new URL(config.PUBLIC_BASE_URL).hostname}`,
+      ourHost: new URL(config.PUBLIC_BASE_URL).hostname,
+      log: (event) => logger.info(event),
+    }
+  : null;
+
+/**
  * Read a JSON request body, with a ceiling.
  *
  * Unauthenticated or not, an endpoint that will buffer whatever it is sent is a
@@ -307,7 +330,11 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
 
-  if (url.pathname.startsWith('/taslaklar') || url.pathname.startsWith('/muvekkiller')) {
+  if (
+    url.pathname.startsWith('/taslaklar') ||
+    url.pathname.startsWith('/muvekkiller') ||
+    url.pathname.startsWith('/ayarlar/')
+  ) {
     if (!product) {
       send(res, {
         status: 501,
@@ -353,6 +380,21 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           send(res, await postDraftRecipient(product, req.headers.authorization, draftId, body));
           return;
         }
+      }
+
+      if (url.pathname === '/ayarlar/alan-adi' && domainSettings) {
+        if (method === 'GET') {
+          send(res, await getDomainSettings(domainSettings, req.headers.authorization));
+          return;
+        }
+        if (method === 'PUT') {
+          send(res, await putDomainSettings(domainSettings, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+      }
+      if (url.pathname === '/ayarlar/alan-adi/dogrula' && method === 'POST' && domainSettings) {
+        send(res, await verifyDomain(domainSettings, req.headers.authorization));
+        return;
       }
 
       const clientPath = /^\/muvekkiller(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);

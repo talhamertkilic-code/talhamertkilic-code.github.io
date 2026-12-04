@@ -111,7 +111,7 @@ export function digestSubject(entries: readonly DigestEntry[], now: Date = new D
     return first.isCritical ? `Acil: ${first.title}` : first.title;
   }
   const critical = entries.some((e) => e.isCritical);
-  const head = `${entries.length} mevzuat gelişmesi — ${formatDate(now)}`;
+  const head = `${entries.length} mevzuat değişikliği — ${formatDate(now)}`;
   return critical ? `Acil: ${head}` : head;
 }
 
@@ -121,8 +121,12 @@ export function renderDigest(input: DigestInput): RenderedDigest {
 
   const intro =
     input.entries.length === 1
-      ? 'Sizi ilgilendirdiğini düşündüğümüz bir mevzuat gelişmesi var:'
-      : `Sizi ilgilendirdiğini düşündüğümüz ${input.entries.length} mevzuat gelişmesi var:`;
+      // A letter from their lawyer, not a newsletter. "Bülten" and "abonelik"
+      // are the words a marketing list uses, and a client who reads them stops
+      // reading the message as advice - which is the whole thing the firm is
+      // paying for.
+      ? 'Sizi ilgilendirdiğini düşündüğümüz bir mevzuat değişikliğini bilginize sunarız:'
+      : `Sizi ilgilendirdiğini düşündüğümüz ${input.entries.length} mevzuat değişikliğini bilginize sunarız:`;
 
   return {
     subjectTr: digestSubject(input.entries, now),
@@ -159,10 +163,11 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
   if (input.signatureTr) parts.push(input.signatureTr, '');
   parts.push(input.firmName);
   parts.push('');
-  // Legally required and practically important: a reader who cannot find the way
-  // out uses the spam button, and that lands on the firm's own domain.
-  parts.push('Bu bültenleri almak istemiyorsanız aboneliğinizi tek tıkla');
-  parts.push(`sonlandırabilirsiniz: ${input.unsubscribeUrl}`);
+  // Required by ETK and, just as practically, by the reader: somebody who cannot
+  // find the way out uses the spam button instead, and that lands on the firm's
+  // own domain reputation rather than ours.
+  parts.push('Bu bilgilendirmeleri almak istemiyorsanız tek tıkla');
+  parts.push(`durdurabilirsiniz: ${input.unsubscribeUrl}`);
 
   if (input.privacyNoticeUrl) {
     parts.push('');
@@ -217,8 +222,8 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
     `<p style="margin-top:24px">${escapeHtml(input.firmName)}</p>`,
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
-    'Bu bültenleri almak istemiyorsanız ',
-    `<a href="${safeHref(input.unsubscribeUrl)}">aboneliğinizi tek tıkla sonlandırabilirsiniz</a>.`,
+    'Bu bilgilendirmeleri almak istemiyorsanız ',
+    `<a href="${safeHref(input.unsubscribeUrl)}">tek tıkla durdurabilirsiniz</a>.`,
     input.privacyNoticeUrl
       ? ' Kişisel verilerinizin işlenmesi hakkında bilgi için ' +
         `<a href="${safeHref(input.privacyNoticeUrl)}">aydınlatma metnini</a> inceleyebilirsiniz.`

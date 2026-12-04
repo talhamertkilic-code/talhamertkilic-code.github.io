@@ -90,7 +90,7 @@ describe('the subject line', () => {
 
   it('counts them when there are several, with the date in Turkish', () => {
     const { subjectTr } = render({ entries: [entry, entry, entry] });
-    expect(subjectTr).toBe('3 mevzuat gelişmesi — 8 Eylül 2026');
+    expect(subjectTr).toBe('3 mevzuat değişikliği — 8 Eylül 2026');
   });
 
   it('marks a critical item so it reads as urgent in a full inbox', () => {

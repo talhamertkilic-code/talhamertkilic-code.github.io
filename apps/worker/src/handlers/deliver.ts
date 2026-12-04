@@ -150,12 +150,26 @@ async function enqueueSend(deps: DeliverDeps, orgId: string, deliveryId: string)
   `);
 }
 
-function unsubscribeUrl(config: Config, token: string): string {
-  return `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}/abonelik/${token}`;
+/** Our own base. Used for the digest subject pass and as the fallback. */
+function ourBase(config: Config): string {
+  return config.PUBLIC_BASE_URL.replace(/\/+$/, '');
+}
+
+/**
+ * The opt-out link a client sees.
+ *
+ * Built under the firm's own verified domain where there is one, because the
+ * email is from the client's lawyer and everything in it should read that way.
+ * Our domain appearing in the footer announces a third party the client never
+ * engaged, and for a law firm the value they are paying for is precisely that
+ * the alert comes from them.
+ */
+function unsubscribeUrl(base: string, token: string): string {
+  return `${base.replace(/\/+$/, '')}/abonelik/${token}`;
 }
 
 async function send(deps: DeliverDeps, orgId: string, deliveryId: string): ReturnType<Handler> {
-  const delivery = await loadSendableDelivery(deps.db, orgId, deliveryId);
+  const delivery = await loadSendableDelivery(deps.db, orgId, deliveryId, ourBase(deps.config));
 
   if (!delivery) {
     // A gate closed between bundling and sending: the client opted out, the firm
@@ -212,7 +226,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     recipientName: delivery.recipient_name,
     firmName: delivery.firm_name,
     entries: entries.map(toEntry),
-    unsubscribeUrl: unsubscribeUrl(deps.config, delivery.unsubscribe_token),
+    unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
     signatureTr: delivery.signature_tr,
     privacyNoticeUrl: delivery.privacy_notice_url,
   });
@@ -238,7 +252,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
       subject: rendered.subjectTr,
       textBody: rendered.textBody,
       htmlBody: rendered.htmlBody,
-      unsubscribeUrl: unsubscribeUrl(deps.config, delivery.unsubscribe_token),
+      unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
     });
 
     await markDeliverySent(deps.db, orgId, deliveryId, result.providerMessageId);
