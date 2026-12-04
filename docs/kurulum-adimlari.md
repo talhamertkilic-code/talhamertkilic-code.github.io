@@ -234,3 +234,38 @@ npm test
 ```
 
 `db:migrate` başarılıysa `DATABASE_URL` doğru demektir.
+
+---
+
+## RLS bağlantısı (`DATABASE_URL_APP`) — atlanamaz
+
+`mr_app` rolü ilk RLS migration'ından beri var ve `NOLOGIN` olarak duruyordu.
+Bağlanılamadığı için `DATABASE_URL_APP` boş kalmıştı, `createDatabase` sessizce
+owner bağlantısına düşüyordu, owner'da `BYPASSRLS` var — yani **şemadaki bütün
+kiracı politikaları etkisizdi.** Testte bir büro diğerinin müvekkilini dışa
+aktarabildi.
+
+Yeni bir kurulumda bu adım zorunludur:
+
+```sql
+-- Rastgele, URL'de sorun çıkarmayan bir parola üretin (harf+rakam).
+ALTER ROLE mr_app WITH LOGIN PASSWORD '<uzun-rastgele-parola>';
+GRANT CONNECT ON DATABASE postgres TO mr_app;
+GRANT USAGE ON SCHEMA public TO mr_app;
+GRANT USAGE ON SCHEMA app TO mr_app;
+```
+
+Sonra `.env`:
+
+```
+DATABASE_URL_APP=postgresql://mr_app.<proje-ref>:<parola>@<host>:5432/postgres
+```
+
+Supabase pooler'da kullanıcı adı `rol.<proje-ref>` biçimindedir; `postgres.` ön
+ekini `mr_app.` ile değiştirin, host ve veritabanı aynı kalır.
+
+**Doğrulama:** `apps/api` açılışta `assertRlsIsEnforced` çağırır. Bağlantı
+`BYPASSRLS` veya süper kullanıcı taşıyorsa üretimde başlamayı reddeder,
+geliştirmede yüksek sesle uyarır. Env değişkeninin dolu olması yetmez — kontrol
+rolün **özelliğine** bakar, çünkü dolu ama süper kullanıcıya bakan bir URL de
+aynı açığı üretir.
