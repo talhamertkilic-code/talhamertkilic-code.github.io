@@ -228,6 +228,33 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 | **Davet e-postası** | Aynı sebep. Davet **bağlantı** olarak üretiliyor, büro sahibi kendi kanalıyla iletiyor | SMTP kararıyla birlikte |
 | **Microsoft Graph gönderici** | `EmailSender` arayüzü hazır, Gmail çalışıyor | Talep gelince |
 | **Playwright kaynakları** | Yukarıdaki karar | Sen karar verince |
+| **Hesap kapatma (KVKK m.7)** | Panelin Hesabım sayfası "hesabınızı kapatabilirsiniz" diyor, arkasında bir uç yok. Silinecek şeyin ne olduğu — hangi kayıt kanıt olarak kalır, hangisi gider — ayrı bir tasarım | Ödemeden hemen sonra; en geç ilk gerçek müşteriden önce |
+| **Panel ↔ API** | Panel bugün `panel-data.ts` içindeki temsili veriyle çalışıyor; hiçbir ekran API'ye bağlı değil | Ödeme kararıyla birlikte |
+
+---
+
+## 6C. Ödeme geldiğinde uyulacak kurallar
+
+Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve
+yetki tarafı hazır; yapılmaması gerekenler burada duruyor (2026-09-18 güvenlik
+turu).
+
+- **Plan ve statü istemciden alınmaz.** `POST /baslangic` yalnızca `solo|buro`
+  kabul eder ve `app.sign_up` bunu bir daha doğrular. Aynı disiplin abonelik
+  ucunda da geçerli: `active` yazan tek şey ödeme kuruluşunun webhook'u olmalı,
+  panelden gelen bir istek değil.
+- **Webhook imzalı ve idempotent olmalı.** Tablo hazır (`iyzico_subscription_code`,
+  webhook olay tablosu): olay kimliği bir kez işlenir, ikinci teslimat yok sayılır.
+- **`current_period_end` her yenilemede ileri taşınır.** `app.subscription_is_live`
+  `active` için de tarihe bakar; taşınmayan bir tarih, ödeme devam etse bile
+  erişimi keser — ve taşınırken statü düşmezse tersi olur.
+
+**Hız sınırı:** bugünkü sınırlayıcı süreç içi ve IP başına
+(`packages/core/src/util/rate-limit.ts`). Tek API örneğinde doğru çalışır; iki
+örneğe çıkıldığı gün sınır ikiye katlanır ve tek NAT arkasındaki bir büro
+kendi limitini yer. İkinci örnekten **önce** paylaşımlı sayaç (veritabanı ya da
+Redis) ve org başına ikinci bir kova gerekir. Proxy arkasına konursa
+`trustProxy` açılmalı, yoksa bütün trafik tek IP görünür.
 
 ---
 

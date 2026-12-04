@@ -66,6 +66,7 @@ import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery
 import { deleteWatchedLaw, getWatchList, postWatchedLaw } from './watch-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
+import { patchPlan } from './plan-routes.js';
 import {
   deleteInvitation,
   deleteMember,
@@ -610,6 +611,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     url.pathname.startsWith('/mevzuat/') ||
     url.pathname.startsWith('/uyeler') ||
     url.pathname.startsWith('/takvim') ||
+    url.pathname === '/paket' ||
     url.pathname.startsWith('/ayarlar/')
   ) {
     if (!product) {
@@ -669,6 +671,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       }
 
       // When and in which colour the firm's client emails go out.
+      // Switching the running trial between Solo and Büro. Refused outside a
+      // live trial by app.choose_trial_plan, which is also where the clock is
+      // protected from being restarted.
+      if (url.pathname === '/paket' && method === 'PATCH') {
+        send(res, await patchPlan(product, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+
       if (url.pathname === '/ayarlar/gonderim') {
         if (method === 'GET') {
           send(res, await getDeliverySettingsRoute(product, req.headers.authorization));

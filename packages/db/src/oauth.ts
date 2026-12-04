@@ -17,6 +17,18 @@ export interface ResolvedMembership {
   orgId: string;
   role: MembershipRole;
   email: string;
+  /** The package the firm is on, whether or not it is paying for it. */
+  planKey: string;
+  subscriptionStatus: string;
+  periodEnd: Date | null;
+  /**
+   * Whether the firm may use the product right now.
+   *
+   * Answered by `app.subscription_is_live` in the same round trip as the
+   * membership, which is what lets the API refuse a lapsed firm by default
+   * rather than at whichever call sites somebody remembered.
+   */
+  subscriptionLive: boolean;
 }
 
 /**
@@ -35,11 +47,24 @@ export async function resolveMembership(
     org_id: string;
     role: MembershipRole;
     email: string;
+    plan_key: string;
+    subscription_status: string;
+    period_end: string | null;
+    subscription_live: boolean;
   }>(sql`select * from app.resolve_membership(${authSubject})`);
 
   const row = rows[0];
   return row
-    ? { userId: row.user_id, orgId: row.org_id, role: row.role, email: row.email }
+    ? {
+        userId: row.user_id,
+        orgId: row.org_id,
+        role: row.role,
+        email: row.email,
+        planKey: row.plan_key,
+        subscriptionStatus: row.subscription_status,
+        periodEnd: row.period_end ? new Date(row.period_end) : null,
+        subscriptionLive: row.subscription_live,
+      }
     : null;
 }
 

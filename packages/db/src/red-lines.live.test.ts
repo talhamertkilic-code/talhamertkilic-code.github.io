@@ -1100,3 +1100,215 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     });
   });
 });
+
+/**
+ * The five days, tried against the database.
+ *
+ * Until 2026-09-17 there was nothing here to try: the trial always opened on
+ * Solo whatever the price table had sold, and nothing ever ended it, because
+ * no ceiling asked whether the period was still running except for a trial and
+ * no route asked at all. The product was free and permanent.
+ *
+ * These do the two things a firm would try - keep using it after the five days,
+ * and switch packages to buy another five - and require the database to refuse.
+ */
+describe('the trial ends', () => {
+  /** A firm whose subscription is in a given state, period end included. */
+  async function firmWith(
+    tx: Tx,
+    slug: string,
+    planKey: string,
+    status: string,
+    /** Where the period ends, relative to now. Negative is a lapsed one. */
+    endsInDays: number,
+  ): Promise<string> {
+    const [org] = await tx`insert into organizations (slug) values (${slug}) returning id`;
+    const orgId = String(org?.['id']);
+    await tx`
+      insert into subscriptions (org_id, plan_id, status, current_period_start, current_period_end)
+      select ${orgId}::uuid, id, ${status}::subscription_status,
+             now() - interval '30 days', now() + make_interval(days => ${endsInDays})
+        from plans where key = ${planKey}
+    `;
+    return orgId;
+  }
+
+  it('grants the package it was started on while it runs', async () => {
+    await inRolledBackTx(async (tx) => {
+      const buro = await firmWith(tx, 'probe-trial-live', 'buro', 'trialing', 2);
+      const [gate] = await tx`
+        select app.org_has_entitlement(${buro}::uuid, 'client_delivery.enabled') as ok
+      `;
+      expect(gate?.['ok']).toBe(true);
+    });
+  });
+
+  it('grants nothing the moment its last day is past', async () => {
+    await inRolledBackTx(async (tx) => {
+      const buro = await firmWith(tx, 'probe-trial-over', 'buro', 'trialing', -1);
+
+      // The status still says 'trialing'; the job that writes 'expired' tidies
+      // the row and is not what ends the access.
+      const [gate] = await tx`
+        select app.org_has_entitlement(${buro}::uuid, 'client_delivery.enabled') as ok,
+               app.subscription_is_live(${buro}::uuid) as live,
+               app.seat_limit(${buro}::uuid) as seats
+      `;
+      expect(gate?.['live']).toBe(false);
+      expect(gate?.['ok']).toBe(false);
+      // A lapsed Büro firm falls back to the Solo ceiling, not to Büro's six.
+      expect(Number(gate?.['seats'])).toBe(1);
+    });
+  });
+
+  it('gives a failed card two weeks, and not a month', async () => {
+    await inRolledBackTx(async (tx) => {
+      const recent = await firmWith(tx, 'probe-past-due', 'buro', 'past_due', -3);
+      const stale = await firmWith(tx, 'probe-past-due-old', 'buro', 'past_due', -30);
+
+      const [rows] = await tx`
+        select app.subscription_is_live(${recent}::uuid) as recent,
+               app.subscription_is_live(${stale}::uuid) as stale
+      `;
+      expect(rows?.['recent']).toBe(true);
+      expect(rows?.['stale']).toBe(false);
+    });
+  });
+
+  it('starts on the package the firm chose, and refuses one that is not sold', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-subject-buro', 'probe-buro@example.test',
+                                  'probe-buro@example.test', 'buro')
+      `;
+      expect(row?.['plan_key']).toBe('buro');
+      expect(row?.['trial_granted']).toBe(true);
+
+      const message = await rejects(tx, (sp) => sp`
+        select * from app.sign_up('probe-subject-partner', 'probe-partner@example.test',
+                                  'probe-partner@example.test', 'partner')
+      `);
+      expect(message).toMatch(/solo or buro/i);
+    });
+  });
+
+  it('does not buy a day by switching packages', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-subject-switch', 'probe-switch@example.test',
+                                  'probe-switch@example.test', 'solo')
+      `;
+      const orgId = String(row?.['org_id']);
+      const userId = String(row?.['user_id']);
+      const [before] = await tx`
+        select current_period_end from subscriptions where org_id = ${orgId}::uuid
+      `;
+
+      await tx`select set_config('app.current_org_id', ${orgId}, true)`;
+      const [chosen] = await tx`select * from app.choose_trial_plan(${userId}::uuid, 'buro')`;
+      expect(chosen?.['plan_key']).toBe('buro');
+
+      const [after] = await tx`
+        select current_period_end from subscriptions where org_id = ${orgId}::uuid
+      `;
+      expect(String(after?.['current_period_end'])).toBe(String(before?.['current_period_end']));
+    });
+  });
+
+  it('cannot be restarted after it is over', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-subject-restart', 'probe-restart@example.test',
+                                  'probe-restart@example.test', 'solo')
+      `;
+      const orgId = String(row?.['org_id']);
+      const userId = String(row?.['user_id']);
+      await tx`
+        update subscriptions set current_period_end = now() - interval '1 day'
+         where org_id = ${orgId}::uuid
+      `;
+
+      await tx`select set_config('app.current_org_id', ${orgId}, true)`;
+      const message = await rejects(tx, (sp) => sp`
+        select * from app.choose_trial_plan(${userId}::uuid, 'buro')
+      `);
+      expect(message).toMatch(/deneme süresi/i);
+    });
+  });
+
+  it('is not the owner’s to hand to somebody who is not the owner', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`
+        select * from app.sign_up('probe-subject-role', 'probe-role@example.test',
+                                  'probe-role@example.test', 'buro')
+      `;
+      const orgId = String(row?.['org_id']);
+
+      const [other] = await tx`
+        insert into users (auth_subject, email)
+        values ('probe-subject-assistant', 'probe-assistant@example.test') returning id
+      `;
+      const otherId = String(other?.['id']);
+      await tx`
+        insert into memberships (org_id, user_id, role)
+        values (${orgId}::uuid, ${otherId}::uuid, 'assistant')
+      `;
+
+      await tx`select set_config('app.current_org_id', ${orgId}, true)`;
+      const message = await rejects(tx, (sp) => sp`
+        select * from app.choose_trial_plan(${otherId}::uuid, 'buro')
+      `);
+      expect(message).toMatch(/owner/i);
+    });
+  });
+});
+
+/**
+ * A disconnected mailbox keeps no key.
+ *
+ * `revoked_at` stopped us using the token and left the sealed value in the row.
+ * A refresh token is the standing ability to send mail as a law firm, and a
+ * firm that presses disconnect has said, in the only words the product gives
+ * it, that we should not be able to. Keeping the sealed value afterwards means
+ * the one thing that could still do it is the one thing we did not throw away.
+ */
+describe('a revoked mailbox', () => {
+  async function mailbox(tx: Tx, orgId: string): Promise<string> {
+    const [row] = await tx`
+      insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                  refresh_token_ciphertext, token_key_version)
+      values (${orgId}::uuid, 'gmail', ${`buro-${orgId}@probe.test`},
+              array['https://www.googleapis.com/auth/gmail.send'], 'v1.sealed-probe', 1)
+      returning id
+    `;
+    return String(row?.['id']);
+  }
+
+  it('drops the key when the connection is revoked', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-revoke', 'buro');
+      const id = await mailbox(tx, org);
+
+      await tx`update email_accounts set revoked_at = now() where id = ${id}::uuid`;
+
+      const [after] = await tx`
+        select refresh_token_ciphertext as key, revoked_at from email_accounts where id = ${id}::uuid
+      `;
+      expect(after?.['key']).toBeNull();
+      expect(after?.['revoked_at']).not.toBeNull();
+    });
+  });
+
+  it('will not let a live connection exist without one', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-keyless', 'buro');
+      const message = await rejects(tx, (sp) => sp`
+        insert into email_accounts (org_id, provider, email_address, scopes_granted,
+                                    refresh_token_ciphertext, token_key_version)
+        values (${org}::uuid, 'gmail', 'keyless@probe.test',
+                array['https://www.googleapis.com/auth/gmail.send'], null, 1)
+      `);
+      expect(message).toMatch(/email_accounts_live_row_has_a_key/i);
+    });
+  });
+});

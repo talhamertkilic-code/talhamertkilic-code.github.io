@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { AuthShell } from '@/components/auth/AuthShell';
-import { GoogleButton } from '@/components/auth/GoogleButton';
+import { StartTrialButton } from '@/components/auth/StartTrialButton';
 import { ChosenPlan } from '@/components/auth/ChosenPlan';
 import { SignUpAside } from '@/components/auth/SignUpAside';
 import { TRIAL } from '@/lib/product';
@@ -36,7 +36,10 @@ export default function SignUpPage() {
           <ChosenPlan />
         </Suspense>
 
-        <GoogleButton label="Google ile devam et" />
+        {/* Reads the query string, so it needs its own boundary to prerender. */}
+        <Suspense fallback={<div className="h-[52px] rounded-full bg-paper-50" />}>
+          <StartTrialButton label="Google ile devam et" />
+        </Suspense>
 
         <div className="space-y-2.5 border-t border-black/8 pt-5">
           <Note>

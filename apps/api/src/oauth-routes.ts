@@ -1,6 +1,7 @@
 import {
   AuthError,
   ForbiddenError,
+  SubscriptionRequiredError,
   MAILBOX_ADMIN_ROLES,
   bearerToken,
   requireRole,
@@ -72,16 +73,34 @@ export interface MicrosoftOAuthDeps extends OAuthDeps {
 export async function authenticate(
   deps: Pick<OAuthDeps, 'db' | 'auth'>,
   authorization: string | undefined,
+  options: { allowLapsed?: boolean } = {},
 ): Promise<AuthenticatedUser> {
   const verified = await deps.auth.verify(bearerToken(authorization));
   const membership = await resolveMembership(deps.db, verified.subject);
   if (!membership) throw new AuthError('no_membership');
+
+  const subscription = {
+    planKey: membership.planKey,
+    status: membership.subscriptionStatus,
+    endsAt: membership.periodEnd,
+    live: membership.subscriptionLive,
+  };
+
+  // Closed by default. A gate each route has to remember to close is a gate
+  // that will be open on the route somebody adds next month - and the whole
+  // product was free until 2026-09-17 for exactly that reason. The handful of
+  // things a lapsed firm must still be able to do pass `allowLapsed` and say
+  // why they do.
+  if (!options.allowLapsed && !subscription.live) {
+    throw new SubscriptionRequiredError(subscription);
+  }
 
   return {
     userId: membership.userId,
     email: membership.email,
     orgId: membership.orgId,
     role: membership.role,
+    subscription,
   };
 }
 
@@ -240,7 +259,9 @@ export async function disconnectMailbox(
   deps: OAuthDeps,
   authorization: string | undefined,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // Revoking our standing permission to send as the firm outlives the
+  // subscription: a firm that has stopped paying may still cut us off.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   requireRole(user, MAILBOX_ADMIN_ROLES, 'posta kutusu bağlantısını kesme');
 
   const { revoked } = await revokeMailbox(deps.db, user.orgId, user.userId);
@@ -363,6 +384,20 @@ export async function completeMicrosoftFlow(
 export function authErrorResponse(error: unknown): HttpResponse | null {
   if (error instanceof AuthError) {
     return json(401, { error: 'Kimlik doğrulanamadı.' });
+  }
+  if (error instanceof SubscriptionRequiredError) {
+    // 402 rather than 403: nothing is wrong with who the caller is, and the way
+    // out is a subscription. The panel shows a different screen for each.
+    return json(402, {
+      error: error.message,
+      abonelik: {
+        paket: error.state.planKey,
+        durum: error.state.status,
+        bitis: error.state.endsAt?.toISOString() ?? null,
+      },
+      // Said plainly, because it is the first thing a firm in this state asks.
+      verilerTr: 'Büronuzun taslakları, takip listesi ve ayarları silinmedi.',
+    });
   }
   if (error instanceof ForbiddenError) {
     return json(403, { error: error.message });

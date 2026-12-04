@@ -24,6 +24,24 @@ export interface AuthenticatedUser {
   email: string;
   orgId: string;
   role: MembershipRole;
+  /** What the firm is on, and whether it may still use it. */
+  subscription: SubscriptionState;
+}
+
+/**
+ * The firm's standing with us, as one answer.
+ *
+ * `live` is `app.subscription_is_live` - the database decides, and this is a
+ * copy carried alongside the caller so a route can refuse without a second
+ * round trip. Like every other TypeScript copy of a permission in this
+ * codebase, it is for deciding what to answer, never the last word: the tables
+ * themselves are behind policies that ask the database again.
+ */
+export interface SubscriptionState {
+  planKey: string;
+  status: string;
+  endsAt: Date | null;
+  live: boolean;
 }
 
 /** The claims we are prepared to believe from a token, before any lookup. */
@@ -69,6 +87,31 @@ export class AuthError extends AppError {
 export class ForbiddenError extends AppError {
   readonly code = 'FORBIDDEN';
   override readonly expose = true;
+}
+
+/**
+ * Raised when the firm's trial or subscription has lapsed.
+ *
+ * Its own error, not a ForbiddenError, because the answer is different in kind:
+ * nothing is wrong with who the caller is, and the way out is a subscription
+ * rather than a different account. The panel needs to tell those apart to show
+ * the right screen, so the wire tells them apart - 402 rather than 403.
+ *
+ * Nothing is deleted when this starts being thrown. The firm, its drafts and
+ * its settings are where they were; a firm that subscribes in March finds its
+ * work waiting.
+ */
+export class SubscriptionRequiredError extends AppError {
+  readonly code = 'SUBSCRIPTION_REQUIRED';
+  override readonly expose = true;
+
+  constructor(
+    readonly state: SubscriptionState,
+    message = 'Deneme süreniz sona erdi. Devam etmek için abonelik başlatmanız gerekiyor; ' +
+      'büronuzun verileri duruyor ve abonelik başlattığınızda kaldığınız yerden devam edersiniz.',
+  ) {
+    super(message);
+  }
 }
 
 /**

@@ -45,7 +45,9 @@ export const emailAccounts = pgTable(
      * portability), and a KMS binds us to one provider. The key lives in
      * TOKEN_ENCRYPTION_KEY and is never written to the database.
      */
-    refreshTokenCiphertext: text('refresh_token_ciphertext').notNull(),
+    // Null once the row is revoked: app.forget_revoked_mailbox_key drops the
+    // key with the connection, and a CHECK requires a live row to have one.
+    refreshTokenCiphertext: text('refresh_token_ciphertext'),
     /** Which key encrypted it, so rotation is a background job rather than a migration. */
     tokenKeyVersion: integer('token_key_version').notNull().default(1),
 

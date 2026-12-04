@@ -93,7 +93,7 @@ async function bearer(subject = 'auth-subject-owner'): Promise<string> {
   return `Bearer ${token}`;
 }
 
-const owner = { userId: 'u1', orgId: ORG_A, role: 'owner' as const, email: 'sahip@buro.av.tr' };
+const owner = { userId: 'u1', orgId: ORG_A, role: 'owner' as const, email: 'sahip@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
 
 beforeEach(() => vi.clearAllMocks());
 

@@ -37,9 +37,13 @@ function liveDefinitionOf(qualifiedName: string): string {
   // Anchored on CREATE, because `COMMENT ON FUNCTION app.due_sources(...)` also
   // starts with "FUNCTION app.due_sources(" and would swallow everything up to
   // the next function's terminator.
+  // `CREATE OR REPLACE` and a plain `CREATE` after a DROP are both how a
+  // definition gets replaced - the second is the only way when the signature
+  // changes. Matching only the first made every re-created function invisible
+  // to these tests, which is the opposite of the point.
   const all = [
     ...migration.matchAll(
-      new RegExp(`CREATE OR REPLACE FUNCTION ${escaped}\\([\\s\\S]*?\\$\\$;`, 'g'),
+      new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${escaped}\\([\\s\\S]*?\\$\\$;`, 'g'),
     ),
   ];
   const last = all.at(-1)?.[0];
@@ -90,10 +94,18 @@ describe('the package gate lives in the database', () => {
     expect(migration).toMatch(/FUNCTION app\.org_has_entitlement\(p_org_id uuid, p_key text\)/i);
   });
 
+  /**
+   * The rule moved rather than went: since 20260917100000 every ceiling asks
+   * `app.subscription_is_live`, so that is where the statuses are listed - and
+   * where each one's clock is checked, which is what was missing.
+   */
   it('grants on a lapsed card but not on a cancelled subscription', () => {
-    const fn = liveDefinitionOf('app.org_has_entitlement');
-    expect(fn).toContain("s.status IN ('trialing', 'active', 'past_due')");
+    const fn = liveDefinitionOf('app.subscription_is_live');
+    expect(fn).toContain("status = 'trialing'");
+    expect(fn).toContain("status = 'active'");
+    expect(fn).toContain("status = 'past_due'");
     expect(fn).not.toContain("'cancelled'");
+    expect(liveDefinitionOf('app.org_has_entitlement')).toContain('app.subscription_is_live');
   });
 
   it('checks the package before anything can be queued or sent', () => {
@@ -315,5 +327,49 @@ describe('the crawl cadence', () => {
   it('budgets by domain rather than by source', () => {
     expect(migration).toMatch(/FUNCTION app\.domain_daily_budget\(p_domain text\)/i);
     expect(migration).toContain('SELECT COALESCE(MIN(daily_request_budget), 10)');
+  });
+});
+
+/**
+ * The trial ends, and it ends on the package the firm chose.
+ *
+ * Both halves of one thing. The trial used always to open on Solo whatever the
+ * price table had sold, and nothing ever ended it: no route read the
+ * subscription and `org_has_entitlement` only closed client delivery, so the
+ * whole product stayed free after the five days. These read the SQL back,
+ * because the way both would return is a later migration replacing a function
+ * with one that forgets to ask.
+ */
+describe('the trial', () => {
+  it('starts on the package the firm chose, and never on Partner', () => {
+    const fn = liveDefinitionOf('app.sign_up');
+    // Chosen, not hard-coded: the old body ended `WHERE p.key = 'solo'`.
+    expect(fn).toContain("WHERE p.key = v_want");
+    expect(fn).toMatch(/v_want NOT IN \('solo', 'buro'\)/);
+  });
+
+  it('is over when its last day is, whatever the stored status says', () => {
+    const fn = liveDefinitionOf('app.subscription_is_live');
+    expect(fn).toMatch(/status = 'trialing'[\s\S]*current_period_end > now\(\)/);
+  });
+
+  it('gives a failed card a bounded grace rather than an open one', () => {
+    const fn = liveDefinitionOf('app.subscription_is_live');
+    expect(fn).toMatch(/status = 'past_due'[\s\S]*interval '14 days'/);
+  });
+
+  it('is the one question every ceiling and permission asks', () => {
+    for (const name of ['app.org_has_entitlement', 'app.org_entitlement_limit', 'app.seat_limit']) {
+      expect(liveDefinitionOf(name), name).toContain('app.subscription_is_live');
+    }
+  });
+
+  it('cannot be restarted by switching packages', () => {
+    const fn = liveDefinitionOf('app.choose_trial_plan');
+    // The end date is read into v_ends and never assigned.
+    expect(fn).toContain("SET plan_id = v_plan, updated_at = now()");
+    expect(fn).not.toMatch(/SET[\s\S]*current_period_end\s*=/);
+    expect(fn).toMatch(/status = 'trialing'/);
+    expect(fn).toMatch(/m\.role = 'owner'/);
   });
 });

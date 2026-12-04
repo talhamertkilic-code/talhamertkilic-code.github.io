@@ -70,7 +70,8 @@ export async function createDsrRequest(
   authorization: string | undefined,
   body: unknown,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // KVKK duty, not a paid feature: a lapsed firm must still be able to answer a data subject.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   // An assistant may prepare, a lawyer decides. Answering a statutory request is
   // the firm speaking, so it carries the same bar as approving a draft.
   requireRole(user, APPROVER_ROLES, 'ilgili kişi başvurusu kaydetme');
@@ -120,7 +121,8 @@ export async function exportSubject(
   authorization: string | undefined,
   recipientId: string,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // KVKK duty, not a paid feature: a lapsed firm must still be able to answer a data subject.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   requireRole(user, APPROVER_ROLES, 'ilgili kişi verisi dışa aktarma');
 
   const data = await exportSubjectData(deps.db, user.orgId, recipientId);
@@ -154,7 +156,8 @@ export async function eraseSubject(
   recipientId: string,
   body: unknown,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // KVKK duty, not a paid feature: a lapsed firm must still be able to answer a data subject.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   requireRole(user, APPROVER_ROLES, 'ilgili kişi verisi silme');
 
   const parsed = parseBody(eraseSchema, body ?? {});

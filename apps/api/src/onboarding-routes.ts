@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { bearerToken, type AuthProvider } from '@mr/core';
+import { TRIAL_PLANS, bearerToken, type AuthProvider } from '@mr/core';
 import { currentContext, signUp, type Database } from '@mr/db';
 import type { HttpResponse } from './unsubscribe.js';
 
@@ -29,11 +29,21 @@ export interface OnboardingDeps {
   log?: (event: Record<string, unknown>) => void;
 }
 
-// Nothing to ask. The firm's name and the person's name used to be taken here;
-// neither decided anything, and a name that is never collected cannot leak
+// Almost nothing to ask. The firm's name and the person's name used to be taken
+// here; neither decided anything, and a name that is never collected cannot leak
 // (decided 2026-09-13, migration 20260913140000). The identity comes from the
 // verified token, and `.strict()` refuses anything else a caller sends.
-const signUpSchema = z.object({}).strict();
+//
+// The one field is which package the trial runs on, because the price table
+// sells a Büro trial and the card links to /kayit?paket=buro. It is an enum of
+// exactly the two trialable packages: a caller cannot ask for Partner, which is
+// quoted rather than sold, and cannot invent a plan key. `app.sign_up` refuses
+// anything else again on its own side.
+const signUpSchema = z
+  .object({
+    paket: z.enum(TRIAL_PLANS, { error: '`paket` solo ya da buro olmalı.' }).optional(),
+  })
+  .strict();
 
 function json(status: number, payload: unknown): HttpResponse {
   return {
@@ -70,6 +80,7 @@ export async function postSignUp(
   const membership = await signUp(deps.db, {
     authSubject: verified.subject,
     email: verified.email,
+    ...(parsed.data.paket ? { planKey: parsed.data.paket } : {}),
   });
 
   // Identifiers and the firm's own name, never the person's address: a log line
@@ -99,9 +110,14 @@ export async function postSignUp(
         : 'Bu e-posta adresi deneme hakkını daha önce kullanmış. Deneme her posta kutusu için bir kezdir; devam etmek için abonelik başlatmanız gerekiyor.',
     },
     notTr:
-      'Büronuz Solo paketiyle açıldı. Müvekkil listesi ve müvekkile e-posta gönderimi ' +
-      'Büro paketinde; onu açtığınızda büro kendi müvekkillerinin kişisel verisi ' +
-      'üzerinde veri sorumlusu olur, bu yüzden ayrıca ve bilerek seçilir.',
+      membership.planKey === 'buro'
+        ? 'Büronuz Büro paketiyle açıldı. Müvekkile e-posta gönderimi bu pakette; ' +
+          'büro kendi müvekkillerinin kişisel verisi üzerinde veri sorumlusu olur, ' +
+          'bu yüzden gönderime başlamadan önce Veri İşleyen Sözleşmesi’ni onaylamanız istenir.'
+        : 'Büronuz Solo paketiyle açıldı. Müvekkil listesi ve müvekkile e-posta gönderimi ' +
+          'Büro paketinde; onu açtığınızda büro kendi müvekkillerinin kişisel verisi ' +
+          'üzerinde veri sorumlusu olur, bu yüzden ayrıca ve bilerek seçilir. ' +
+          'Deneme süresi içinde paket sayfasından ücretsiz geçebilirsiniz.',
   });
 }
 

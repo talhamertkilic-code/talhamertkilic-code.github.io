@@ -131,6 +131,42 @@ describe('creating a firm', () => {
 
     expect(body.paket).toBe('solo');
     expect(body.notTr).toContain('veri sorumlusu');
+    expect(s.signUp.mock.calls[0]?.[1]).not.toHaveProperty('planKey');
+  });
+
+  /**
+   * The price table sells a five-day trial of Büro and the card links to
+   * /kayit?paket=buro. Until 2026-09-17 that parameter reached nothing: every
+   * firm opened on Solo, where client delivery is off and the seat ceiling is
+   * one, so a firm that took the site at its word spent its first morning
+   * being refused by a database rule.
+   */
+  it('opens the firm on the package the card sold', async () => {
+    const s = await stubs();
+    s.signUp.mockResolvedValue({ ...created, planKey: 'buro' });
+
+    const body = JSON.parse(
+      (await postSignUp(deps(), await bearer(), { paket: 'buro' })).body as string,
+    );
+
+    expect(s.signUp.mock.calls[0]?.[1]).toMatchObject({ planKey: 'buro' });
+    expect(body.paket).toBe('buro');
+    expect(body.notTr).toContain('Veri İşleyen Sözleşmesi');
+  });
+
+  /**
+   * Partner is quoted rather than sold, so there is nothing for a trial of it
+   * to become. Refused by the schema before it reaches the database, which
+   * refuses it again.
+   */
+  it('refuses a trial of a package that is not sold', async () => {
+    const s = await stubs();
+    s.signUp.mockResolvedValue(created);
+
+    const response = await postSignUp(deps(), await bearer(), { paket: 'partner' });
+
+    expect(response.status).toBe(400);
+    expect(s.signUp).not.toHaveBeenCalled();
   });
 
   /** A double-submitted form is not a request for a second law firm. */

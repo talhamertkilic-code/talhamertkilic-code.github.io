@@ -409,7 +409,9 @@ export async function postPartnerInquiry(
   authorization: string | undefined,
   body: unknown,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // Reaching us about a package is how a lapsed firm starts paying again;
+  // refusing it would be refusing the sale.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   requireRole(user, MAILBOX_ADMIN_ROLES, 'Partner görüşme talebi');
 
   const parsed = partnerSchema.safeParse(body ?? {});
@@ -446,7 +448,9 @@ export async function getPartnerInquiries(
   deps: MemberDeps,
   authorization: string | undefined,
 ): Promise<HttpResponse> {
-  const user = await authenticate(deps, authorization);
+  // Reaching us about a package is how a lapsed firm starts paying again;
+  // refusing it would be refusing the sale.
+  const user = await authenticate(deps, authorization, { allowLapsed: true });
   const inquiries = await partnerInquiries(deps.db, user.orgId);
 
   return json(200, {

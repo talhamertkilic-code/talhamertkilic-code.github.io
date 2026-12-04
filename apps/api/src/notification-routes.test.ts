@@ -57,8 +57,7 @@ const assistant = {
   userId: 'u1',
   orgId: ORG,
   role: 'assistant' as const,
-  email: 'asistan@buro.av.tr',
-};
+  email: 'asistan@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
 
 const daily = {
   cadence: 'daily' as const,

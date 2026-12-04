@@ -47,7 +47,7 @@ async function bearer(): Promise<string> {
   return `Bearer ${token}`;
 }
 
-const solo = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr' };
+const solo = { userId: 'u1', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
 
 /**
  * The row the whole source exists for: a communiqué first published in 2013,

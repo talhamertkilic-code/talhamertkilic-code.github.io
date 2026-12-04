@@ -300,6 +300,45 @@ const SWEEPS: Record<string, Sweep> = {
    * replacement is random rather than a hash, so nothing about the original
    * address survives to be reversed.
    */
+  /**
+   * The mailbox key of a firm that stopped paying and never came back.
+   *
+   * A refresh token is the standing ability to send mail as a law firm. A firm
+   * that disconnects says so in the only words the product gives it, and the
+   * trigger drops the key with the connection; a firm that lapses says nothing
+   * at all, and the key should not outlive that by years either. Revoking is
+   * what drops it - `app.forget_revoked_mailbox_key` does the forgetting - so
+   * this sweep only has to decide when.
+   *
+   * The row stays: which provider, which address, who connected it and when we
+   * stopped. That is the firm's record of what it granted us, and none of it is
+   * the credential. Reconnecting is two clicks if they come back.
+   */
+  lapsed_mailbox_keys: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n
+        from email_accounts a
+        join organizations o on o.id = a.org_id
+       where a.revoked_at is null
+         and not app.subscription_is_live(a.org_id)
+         and o.client_delivery_frozen_at is not null
+         and o.client_delivery_frozen_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      update email_accounts
+         set revoked_at = now(),
+             last_error = 'Abonelik uzun süredir geçerli değil; bağlantı kapatıldı.'
+       where id in (
+         select a.id
+           from email_accounts a
+           join organizations o on o.id = a.org_id
+          where a.revoked_at is null
+            and not app.subscription_is_live(a.org_id)
+            and o.client_delivery_frozen_at is not null
+            and o.client_delivery_frozen_at < now() - ${ageInterval(days)}
+          limit ${cap}
+       )`),
+  },
+
   recipient_personal_data: {
     count: async (db, days) => scalar(db, sql`
       select count(*)::int as n from recipients r

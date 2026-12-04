@@ -218,7 +218,7 @@ const PUBLIC: Record<string, string> = {
 };
 
 /** Behind the prefix block, and proven above to refuse an anonymous caller. */
-const AUTHENTICATED = ['ayarlar', 'ben', 'mevzuat', 'muvekkiller', 'taslaklar', 'uyeler'];
+const AUTHENTICATED = ['ayarlar', 'ben', 'mevzuat', 'muvekkiller', 'paket', 'taslaklar', 'uyeler'];
 
 describe('the routing table', () => {
   it('opens no front door that was not argued for', () => {

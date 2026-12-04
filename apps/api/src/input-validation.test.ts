@@ -53,8 +53,7 @@ beforeEach(async () => {
     orgId: '11111111-1111-4111-8111-111111111111',
     userId: '33333333-3333-4333-8333-333333333333',
     email: 'avukat@buro.example',
-    role: 'owner',
-  });
+    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, });
 });
 
 async function status(response: Promise<{ status: number; body: string }>) {

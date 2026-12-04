@@ -86,8 +86,7 @@ beforeEach(async () => {
     orgId: MINE,
     userId: USER,
     email: 'avukat@buro.example',
-    role: 'owner',
-  });
+    role: 'owner', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true, });
   s['addClient']?.mockResolvedValue({ id: 'c-1', email: 'x@y.test' });
   s['listClients']?.mockResolvedValue({ clients: [], total: 0 });
   s['removeClient']?.mockResolvedValue({ removed: true });

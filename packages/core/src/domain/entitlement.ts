@@ -80,3 +80,18 @@ export const PROVISIONAL_PLAN_KEY = 'provisional';
  * application code is open the day somebody adds a second path to the table.
  */
 export const CLIENT_DELIVERY_KEY = 'client_delivery.enabled' satisfies EntitlementKey;
+
+/**
+ * The packages a five-day trial may run on.
+ *
+ * Solo and Büro are bought from the price table; Partner is a conversation
+ * (`plans.pricing_mode = 'contact'`), so there is nothing for a trial of it to
+ * turn into. `app.sign_up` refuses anything else outright rather than quietly
+ * opening a Solo firm for somebody who clicked Büro.
+ */
+export const TRIAL_PLANS = ['solo', 'buro'] as const;
+export type TrialPlanKey = (typeof TRIAL_PLANS)[number];
+
+export function isTrialPlanKey(value: unknown): value is TrialPlanKey {
+  return typeof value === 'string' && (TRIAL_PLANS as readonly string[]).includes(value);
+}

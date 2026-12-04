@@ -640,3 +640,14 @@ export const TRIAL = {
   /** Once per mailbox, for good. Deleting the account does not return it. */
   oncePerEmailForever: true,
 } as const;
+
+/**
+ * The packages a five-day trial may run on.
+ *
+ * Partner is quoted rather than sold (`pricing_mode = 'contact'`), so there is
+ * nothing for a trial of it to become. The same list is a zod enum in the API
+ * and a check inside `app.sign_up`: a value three layers disagree about is a
+ * value one of them will get wrong.
+ */
+export const TRIAL_PLANS = ['solo', 'buro'] as const;
+export type TrialPlanKey = (typeof TRIAL_PLANS)[number];

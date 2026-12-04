@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { trialMailboxKey, type MembershipRole } from '@mr/core';
+import { trialMailboxKey, type MembershipRole, type TrialPlanKey } from '@mr/core';
 import type { Database } from './client.js';
+import { withTenant } from './client.js';
 
 /**
  * The front door: a firm coming into existence.
@@ -26,6 +27,12 @@ export interface SignUpInput {
   /** The `sub` claim: the identity provider's id for this person. */
   authSubject: string;
   email: string;
+  /**
+   * Which package the trial runs on: `solo` or `buro`, from the card the firm
+   * clicked. Partner is quoted rather than sold, so it is not trialable and
+   * `app.sign_up` refuses it.
+   */
+  planKey?: TrialPlanKey;
 }
 
 export interface Membership {
@@ -79,7 +86,7 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     plan_key: string;
     trial_granted: boolean;
     trial_ends_at: string | null;
-  }>(sql`select * from app.sign_up(${input.authSubject}, ${input.email}, ${mailboxKey})`);
+  }>(sql`select * from app.sign_up(${input.authSubject}, ${input.email}, ${mailboxKey}, ${input.planKey ?? 'solo'})`);
 
   const row = rows[0];
   if (!row) throw new Error('sign_up returned no firm');
@@ -224,3 +231,33 @@ export async function orgsSubscribedTo(
   }));
 }
 
+
+/**
+ * Move a running trial between Solo and Büro.
+ *
+ * The panel has always said the packages may be swapped during the trial, and
+ * that is the honest offer: a firm that starts on Solo and wants to see what
+ * the client bulletin actually looks like should be able to look.
+ *
+ * What it must not become is a way to keep restarting the clock, so the
+ * database decides all of it - a running trial, one of the two trialable
+ * packages, the owner, and the end date read rather than written. This function
+ * only carries the answer.
+ */
+export async function chooseTrialPlan(
+  db: Database,
+  orgId: string,
+  input: { userId: string; planKey: TrialPlanKey },
+): Promise<{ planKey: string; trialEndsAt: Date | null }> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ plan_key: string; trial_ends_at: string | null }>(sql`
+      select * from app.choose_trial_plan(${input.userId}::uuid, ${input.planKey})
+    `);
+    const row = rows[0];
+    if (!row) throw new Error('choose_trial_plan returned nothing');
+    return {
+      planKey: row.plan_key,
+      trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at) : null,
+    };
+  });
+}

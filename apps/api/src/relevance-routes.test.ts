@@ -48,6 +48,10 @@ async function asRole(role: 'owner' | 'lawyer' | 'assistant') {
     userId: '33333333-3333-4333-8333-333333333333',
     email: 'avukat@buro.example',
     role,
+    planKey: 'buro',
+    subscriptionStatus: 'active',
+    periodEnd: null,
+    subscriptionLive: true,
   });
 }
 

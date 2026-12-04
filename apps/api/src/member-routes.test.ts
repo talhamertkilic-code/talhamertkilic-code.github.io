@@ -58,8 +58,8 @@ async function bearer(email = 'sahip@buro.av.tr'): Promise<string> {
   return `Bearer ${token}`;
 }
 
-const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, email: 'sahip@buro.av.tr' };
-const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr' };
+const owner = { userId: 'u-owner', orgId: ORG, role: 'owner' as const, email: 'sahip@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
+const lawyer = { userId: 'u-lawyer', orgId: ORG, role: 'lawyer' as const, email: 'avukat@buro.av.tr', planKey: 'buro', subscriptionStatus: 'active', periodEnd: null, subscriptionLive: true };
 
 /** A wrapped driver error, as drizzle actually delivers a trigger's refusal. */
 function wrapped(message: string): Error {
