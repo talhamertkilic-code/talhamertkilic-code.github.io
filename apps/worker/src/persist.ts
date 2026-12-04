@@ -12,6 +12,12 @@ import { contentHash } from '@mr/core';
  * in seconds before putting their name to it.
  */
 
+/**
+ * Dates cross into raw SQL as ISO strings with an explicit ::timestamptz cast.
+ * postgres.js does not serialise a Date passed through drizzle's `sql` template
+ * and fails at bind time with a type error that names Buffer rather than the
+ * column, which is a slow thing to diagnose from the message alone.
+ */
 export interface PersistDocumentInput {
   sourceId: string;
   sourceUrl: string;
@@ -47,7 +53,8 @@ export async function upsertDocument(
        published_at, observed_at, retrieved_via, body_text, content_hash)
     values (
       ${input.sourceId}::uuid, ${input.sourceUrl}, ${input.fetchedFromUrl},
-      ${input.title}, ${input.officialRef}, ${input.publishedAt}, now(),
+      ${input.title}, ${input.officialRef},
+      ${input.publishedAt?.toISOString() ?? null}::timestamptz, now(),
       ${input.retrievedVia}, ${input.bodyText}, ${hash}
     )
     returning id
@@ -73,8 +80,12 @@ export async function upsertTags(db: Database, input: PersistTagsInput): Promise
     insert into document_tags
       (document_id, audience, topics, urgency, effective_from, confidence, classifier_version)
     values (
-      ${input.documentId}::uuid, ${input.audience}, ${input.topics}::text[],
-      ${input.urgency}, ${input.effectiveFrom}, ${input.confidence}, ${input.classifierVersion}
+      -- sql.param keeps the array as ONE bind parameter. Interpolating it
+      -- directly makes drizzle spread the elements into ($3, $4), which Postgres
+      -- reads as a record and refuses to cast to text[].
+      ${input.documentId}::uuid, ${input.audience}, ${sql.param(input.topics)}::text[],
+      ${input.urgency}, ${input.effectiveFrom?.toISOString() ?? null}::timestamptz,
+      ${input.confidence}, ${input.classifierVersion}
     )
     on conflict (document_id) do update set
       audience = excluded.audience,
@@ -165,4 +176,80 @@ export async function createDraft(
   const id = existing[0]?.id;
   if (!id) throw new Error('draft neither created nor found');
   return { id, created: false };
+}
+
+export interface CachedSummary {
+  id: string;
+  style: string;
+  audience: string;
+  subjectTr: string;
+  bodyTr: string;
+}
+
+/**
+ * Summaries already produced for a document, at the current prompt version.
+ *
+ * This is what makes the cost model work. Summaries are global rather than
+ * per tenant, so the hundredth firm to follow a regulation pays nothing for it:
+ * the model is called once per document, not once per document per firm. Without
+ * this lookup the pipeline would re-summarise on every run and the whole
+ * O(documents) rather than O(documents x tenants) design would be decorative.
+ *
+ * Keyed on prompt version too, so changing the prompt produces fresh summaries
+ * instead of silently mixing two generations of wording in one inbox.
+ */
+export async function findCachedSummaries(
+  db: Database,
+  documentId: string,
+  promptVersion: string,
+  styles: readonly string[],
+  audiences: readonly string[],
+): Promise<CachedSummary[]> {
+  const rows = await db.execute<{
+    id: string;
+    style: string;
+    audience: string;
+    subject_tr: string | null;
+    body_tr: string | null;
+  }>(sql`
+    select id, style, audience, subject_tr, body_tr
+    from summaries
+    where document_id = ${documentId}::uuid
+      and prompt_version = ${promptVersion}
+      and style = any(${sql.param(styles as string[])}::text[])
+      and audience = any(${sql.param(audiences as string[])}::text[])
+      and lifecycle = 'active'
+      and body_tr is not null
+  `);
+
+  return [...rows].map((r) => ({
+    id: r.id,
+    style: r.style,
+    audience: r.audience,
+    subjectTr: r.subject_tr ?? '',
+    bodyTr: r.body_tr ?? '',
+  }));
+}
+
+/** Records that a firm read a summary, so unused variants can be purged first. */
+export async function bumpUseCount(db: Database, summaryId: string): Promise<void> {
+  await db.execute(sql`
+    update summaries set use_count = use_count + 1 where id = ${summaryId}::uuid
+  `);
+}
+
+/**
+ * Find an existing document by the text we just extracted.
+ *
+ * Called before the classifier, so a document already processed on an earlier
+ * run costs neither a classification nor a summarisation the second time.
+ */
+export async function findDocumentByText(
+  db: Database,
+  bodyText: string,
+): Promise<{ id: string } | null> {
+  const rows = await db.execute<{ id: string }>(
+    sql`select id from documents where content_hash = ${contentHash(bodyText)}`,
+  );
+  return rows[0] ? { id: rows[0].id } : null;
 }

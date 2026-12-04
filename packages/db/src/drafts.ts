@@ -74,14 +74,22 @@ export interface DraftView {
   effectiveSubjectTr: string;
 }
 
+/**
+ * Raw query results, as postgres.js actually returns them.
+ *
+ * A `timestamptz` arrives as a string here, not a Date - drizzle's `execute`
+ * does no column mapping. Declaring these as Date compiled cleanly and then
+ * failed at runtime inside Intl, which is the worst combination: the type said
+ * one thing and the driver did another.
+ */
 interface DraftRow extends Record<string, unknown> {
   draft_id: string;
   status: string;
   edited_body: string | null;
   edited_subject: string | null;
   approved_by: string | null;
-  approved_at: Date | null;
-  draft_created_at: Date;
+  approved_at: string | null;
+  draft_created_at: string;
   summary_id: string;
   summary_subject: string | null;
   summary_body: string | null;
@@ -93,15 +101,15 @@ interface DraftRow extends Record<string, unknown> {
   source_domain: string;
   source_url: string;
   official_ref: string | null;
-  published_at: Date | null;
-  observed_at: Date;
+  published_at: string | null;
+  observed_at: string;
   retrieved_via: string;
   document_title: string;
   body_text: string | null;
   tag_audience: string | null;
   topics: string[] | null;
   urgency: string | null;
-  effective_from: Date | null;
+  effective_from: string | null;
   confidence: number | null;
 }
 
@@ -112,6 +120,13 @@ interface DraftRow extends Record<string, unknown> {
  * rather than the query trusting the caller's `orgId`. A bug in the caller
  * cannot turn into one firm reading another's drafts.
  */
+/** Parse a driver-returned timestamp, tolerating null and an unparseable value. */
+function toDate(value: string | null): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export async function getDraftView(
   db: Database,
   orgId: string,
@@ -146,10 +161,12 @@ export async function getDraftView(
       start_offset: number | null;
       end_offset: number | null;
     }>(sql`
-      select quote, start_offset, end_offset
+      -- distinct: the same passage is often cited by more than one style, and a
+      -- reviewer reading the same quote three times learns nothing the second time.
+      select distinct on (quote) quote, start_offset, end_offset
       from summary_citations
       where summary_id = ${r.summary_id}::uuid and verified = 'verified'
-      order by start_offset nulls last
+      order by quote, start_offset nulls last
     `);
 
     const originalBody = r.summary_body ?? '';
@@ -162,8 +179,8 @@ export async function getDraftView(
         editedBodyTr: r.edited_body,
         editedSubjectTr: r.edited_subject,
         approvedByUserId: r.approved_by,
-        approvedAt: r.approved_at,
-        createdAt: r.draft_created_at,
+        approvedAt: toDate(r.approved_at),
+        createdAt: toDate(r.draft_created_at) ?? new Date(0),
       },
       original: {
         summaryId: r.summary_id,
@@ -179,8 +196,8 @@ export async function getDraftView(
         sourceDomain: r.source_domain,
         sourceUrl: r.source_url,
         officialRef: r.official_ref,
-        publishedAt: r.published_at,
-        observedAt: r.observed_at,
+        publishedAt: toDate(r.published_at),
+        observedAt: toDate(r.observed_at) ?? new Date(0),
         retrievedVia: r.retrieved_via,
         documentTitle: r.document_title,
       },
@@ -190,15 +207,19 @@ export async function getDraftView(
             audience: r.tag_audience,
             topics: r.topics ?? [],
             urgency: r.urgency ?? 'normal',
-            effectiveFrom: r.effective_from,
+            effectiveFrom: toDate(r.effective_from),
             confidence: r.confidence ?? 0,
           }
         : null,
-      citations: [...citations].map((c) => ({
-        quote: c.quote,
-        startOffset: c.start_offset,
-        endOffset: c.end_offset,
-      })),
+      citations: [...citations]
+        .map((c) => ({
+          quote: c.quote,
+          startOffset: c.start_offset,
+          endOffset: c.end_offset,
+        }))
+        // Document order, so the list reads alongside the source text rather
+        // than in whatever order the model happened to produce them.
+        .sort((a, b) => (a.startOffset ?? 1e9) - (b.startOffset ?? 1e9)),
       isEdited: r.edited_body !== null,
       effectiveBodyTr: r.edited_body ?? originalBody,
       effectiveSubjectTr: r.edited_subject ?? originalSubject,

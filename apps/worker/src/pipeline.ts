@@ -1,7 +1,15 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '@mr/db';
 import { contentHash } from '@mr/core';
-import { createDraft, persistSummary, upsertDocument, upsertTags } from './persist.js';
+import {
+  bumpUseCount,
+  createDraft,
+  findCachedSummaries,
+  findDocumentByText,
+  persistSummary,
+  upsertDocument,
+  upsertTags,
+} from './persist.js';
 import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
 import {
   extractItem,
@@ -223,6 +231,49 @@ export async function runResmiGazete(
         summaries: [], citations: [], costUsd: 0, draftIds: [], note: 'Boş ayrıştırma (empty_parse)',
       });
       continue;
+    }
+
+    // Already summarised on an earlier run? Then neither model is called again.
+    //
+    // This is the cost model, not an optimisation: summaries are global rather
+    // than per tenant, so the hundredth firm following a regulation pays nothing
+    // for it. Without this check the pipeline would re-summarise every run and
+    // the O(documents) design would be decorative.
+    if (deps.persistForOrgId) {
+      const known = await findDocumentByText(deps.db, extracted.bodyText);
+      if (known) {
+        const cached = await findCachedSummaries(
+          deps.db, known.id, PROMPT_VERSION, styles,
+          ['entrepreneur', 'investor'],
+        );
+
+        if (cached.length > 0) {
+          const draftIds: string[] = [];
+          for (const c of cached) {
+            await bumpUseCount(deps.db, c.id);
+            const draft = await createDraft(deps.db, {
+              orgId: deps.persistForOrgId,
+              documentId: known.id,
+              summaryId: c.id,
+            });
+            draftIds.push(draft.id);
+          }
+
+          deps.log({ event: 'cache_hit', url: item.url, summaries: cached.length });
+          processed.push({
+            item, classification: null, dropped: false, needsTriage: false,
+            summaries: cached.map((c) => ({
+              style: c.style as SummaryStyle,
+              audience: c.audience,
+              subjectTr: c.subjectTr,
+              bodyTr: c.bodyTr,
+            })),
+            citations: [], costUsd: 0, draftIds,
+            note: 'Önbellekten geldi — model çağrılmadı ($0.00)',
+          });
+          continue;
+        }
+      }
     }
 
     // One document must never take the batch down with it. A classifier that

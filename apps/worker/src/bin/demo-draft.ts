@@ -16,8 +16,14 @@ const date = process.argv[2] ?? '2026-09-04';
 const db = createDatabase({ ownerUrl: config.DATABASE_URL });
 
 const rule = '─'.repeat(78);
-const tr = (d: Date | null) =>
-  d ? new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(d) : '—';
+const tr = (d: Date | null) => {
+  if (!d || Number.isNaN(d.getTime())) return '—';
+  return new Intl.DateTimeFormat('tr-TR', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: 'Europe/Istanbul',
+  }).format(d);
+};
 
 try {
   // A demo firm and a demo lawyer. Deleted at the end so the database stays clean.
