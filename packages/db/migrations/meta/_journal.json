@@ -15,6 +15,20 @@
       "when": 1788816878160,
       "tag": "0001_content",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788818039398,
+      "tag": "20260907215359_crawl_observability",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1788818296109,
+      "tag": "20260907215816_operator_alerts",
+      "breakpoints": true
     }
   ]
 }
