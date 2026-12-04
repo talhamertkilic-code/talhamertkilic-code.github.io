@@ -492,18 +492,28 @@ ve **önce yapılması için gerekçe var**: §4.5(a) bugün canlıda duran bir 
 | §4.2–4.3 zamanlayıcı, cron | ✅ | migration `20260908120500` |
 | Token şifreleme (org'a bağlı) | ✅ | `packages/core/src/util/sealed.ts` |
 
+| Auth katmanı (`AuthProvider` + Supabase JWT) | ✅ | `packages/core/src/auth/` |
+| Google OAuth başlat/callback/kes uçları | ✅ | `apps/api/src/oauth-routes.ts`, migration `20260908140000` |
+| `learn-windows` ve `silence-check` işçileri | ✅ | `apps/worker/src/handlers/maintenance.ts` |
+| `crawl` işleyicisi (kaynak → adaptör) | ✅ | `apps/worker/src/handlers/crawl.ts` |
+| `app.raise_alert` (eksikti) | ✅ | migration `20260908130000` |
+| Migration'lar uygulandı | ✅ | 2026-09-08 |
+| Güvenlik denetimi | ✅ | `npm run db:audit` — yeni bulgu yok |
+| Kırmızı çizgiler canlı veritabanında doğrulandı | ✅ | 2026-09-08, tümü geçti |
+| Canlı kaynak testi (Resmî Gazete) | ✅ | 200, sayı 33364, 13 kalem, ayrıştırma sağlam |
+
 **Bekleyenler ve sebepleri:**
 
-- **Google OAuth başlatma/callback uçları yazılmadı.** Callback, verilen izni
-  onu başlatan büroya bağlamak zorundadır; bu bir oturum ister ve projenin
-  tasarladığı `AuthProvider` katmanı henüz yok. Oturumsuz yazılan bir callback,
-  herkesin herhangi bir büro adına kendi posta kutusunu bağlamasına izin verirdi.
-  Auth katmanı geldiğinde eklenecek; `packages/delivery` tarafındaki token
-  yenileme ve gönderim hazır.
-- **`learn-windows` ve `silence-check` işçileri yazılmadı.** Cron girdileri ve
-  saf fonksiyonlar hazır; kuyruk işleyicileri eklenecek.
-- **Migration'lar veritabanına uygulanmadı.** `npm run db:migrate` ile
-  uygulanacak. Şema değişikliğinden sonra Supabase security advisor çalıştırılmalı.
-- **Tetikleyici ve RLS testleri şu an statik.** SQL metnini okuyup kuralların
-  yerinde olduğunu doğruluyorlar (`packages/db/src/delivery-guards.test.ts`);
-  canlı Postgres'e karşı davranış testi migration uygulandıktan sonra eklenecek.
+- **22 kaynağın adaptörü yok, bu yüzden `paused`.** Yalnızca Resmî Gazete
+  çekilebiliyor. Katalog artık bunu dürüstçe söylüyor (migration
+  `20260908160000`): `active` işaretli 23 kaynak, cron'un beş dakikada bir
+  işlenemeyen 23 iş kuyruğa atması demekti — günde ~6.600 başarısız iş ve o
+  kadar alarm. Bir adaptör yazıldığında o commit'in son satırı
+  `status = 'active'` olur.
+- **Tetikleyici testlerinin bir kısmı hâlâ statik.** `delivery-guards.test.ts`
+  SQL metnini okur; canlı davranış ayrıca doğrulandı ama bu doğrulama henüz
+  CI'da koşan bir test değil, elle çalıştırılan bir betik.
+- **Microsoft Graph adaptörü yazılmadı.** `EmailSender` arayüzü hazır; Gmail
+  çalışıyor.
+- **`SUPABASE_JWT_SECRET` boş.** Doldurulana kadar `/oauth/google/*` uçları 501
+  döner — Solo paketi bundan etkilenmez.

@@ -102,6 +102,13 @@ ikinci bir yol açıldığı gün baypas edilir.
   histogram bu kuralı 7/24 taramaya çevirirdi.
 - `ETag`/`Last-Modified` varsa koşullu istek; yoksa içerik SHA-256 ile karşılaştır.
   (Resmî Gazete `no-store` döner ve ETag vermez — orada hash zorunlu.)
+- **Node `--use-system-ca` olmadan çalıştırılmaz.** resmigazete.gov.tr eksik
+  sertifika zinciri sunuyor; bayrak olmadan istek TLS aşamasında
+  `UNABLE_TO_VERIFY_LEAF_SIGNATURE` ile düşer ve bu, `fetch_attempts`'e
+  `connection` hatası olarak yazılır — yani kurumun sitesi çalışıyorken bizde
+  arıza varmış gibi görünür. `apps/worker` ve `apps/api` script'lerinde bayrak
+  var; elle çalıştırılan her şeyde de olmalı. (Ölçüldü: bayraksız 96 ms'de
+  bağlantı hatası, bayrakla 169 ms'de 200.)
 - **HTTP 200 başarı demek değildir.** Kiralama, durum satırıyla değil ayrıştırma
   sonucuyla kapatılır: WAF challenge sayfası da, bakım sayfası da 200 döner ve
   boş ayrıştırılır (`empty_parse`). Bunu başarı sayan bir tarayıcı, kendisini
