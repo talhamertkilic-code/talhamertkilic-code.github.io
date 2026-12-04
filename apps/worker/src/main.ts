@@ -50,7 +50,10 @@ const logger = pino({
 // The owner connection: the pipeline crosses tenants by design (one document is
 // summarised once for everyone), and nothing here takes a tenant id from user
 // input. Anything serving an HTTP request uses the RLS-bound `app` connection.
-const db = createDatabase({ ownerUrl: config.DATABASE_URL });
+// Five connections for eight concurrent loops: each query is short, so a loop
+// that finds the pool busy waits a moment rather than failing - and the
+// session pooler's fifteen are shared with the API and every ops tool.
+const db = createDatabase({ ownerUrl: config.DATABASE_URL, max: 5 });
 
 /**
  * The headless browser, for the handful of sources whose list only exists after

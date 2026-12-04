@@ -129,9 +129,13 @@ const logger = pino({
 // is the exception that proves it: it has no tenant context because the person
 // clicking has no account, so it goes through a single owner-side function that
 // resolves the token to exactly one recipient row and touches nothing else.
+// Three per pool (owner and mr_app): with the worker's five that is eleven of
+// the session pooler's fifteen, leaving room for ops:status, db:audit and a
+// migration. Moving the API to the transaction pooler is a separate decision.
 const db = createDatabase({
   ownerUrl: config.DATABASE_URL,
   ...(config.DATABASE_URL_APP ? { appUrl: config.DATABASE_URL_APP } : {}),
+  max: 3,
 });
 
 const unsubscribe = createUnsubscribeHandler({

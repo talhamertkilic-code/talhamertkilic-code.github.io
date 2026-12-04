@@ -23,17 +23,30 @@ export interface DatabaseHandles {
   close: () => Promise<void>;
 }
 
+/**
+ * Idle connections are handed back after this long.
+ *
+ * Supabase's session pooler admits fifteen clients and refuses the sixteenth
+ * (EMAXCONNSESSION). With no idle timeout every pool kept whatever it had ever
+ * opened: the worker and the API's two pools could hold thirty between them,
+ * and on 2026-09-21 they held fifteen of fifteen - so ops:status, db:audit and
+ * a migration would each have been refused. Nothing here depends on a session
+ * outliving its query (no LISTEN, no advisory lock, no reserved connection), so
+ * closing an idle one costs only the reconnect.
+ */
+const IDLE_TIMEOUT_SECONDS = 20;
+
 export function createDatabase(options: {
   ownerUrl: string;
   appUrl?: string | undefined;
+  /** Per pool. The worker and the API pass their own; see IDLE_TIMEOUT_SECONDS for why it matters. */
   max?: number;
 }): DatabaseHandles {
-  const ownerClient = postgres(options.ownerUrl, { max: options.max ?? 10 });
+  const pool = { max: options.max ?? 10, idle_timeout: IDLE_TIMEOUT_SECONDS };
+  const ownerClient = postgres(options.ownerUrl, pool);
   // Falling back to the owner URL keeps local development working, but a
   // production boot check (apps/api) refuses to start without a real app URL.
-  const appClient = options.appUrl
-    ? postgres(options.appUrl, { max: options.max ?? 10 })
-    : ownerClient;
+  const appClient = options.appUrl ? postgres(options.appUrl, pool) : ownerClient;
 
   return {
     owner: drizzle(ownerClient, { schema }),
