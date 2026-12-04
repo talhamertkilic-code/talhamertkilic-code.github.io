@@ -157,6 +157,18 @@ describe('a Ticaret Bakanlığı announcement page', () => {
     expect(ticaretDuyuruPublishedAt(withPicture)).toBe('2026-06-22');
   });
 
+  it('reads a month whose name the page writes as entities', () => {
+    // Measured on ticaret.gov.tr/duyurular/39-ahilik-haftasina-dua-ve-dayanismayla-basliyoruz:
+    // "12 Eyl&#252;l 2026". Şubat, Ağustos, Eylül and Aralık all arrive this way,
+    // and the two recorded pages fall in the two months that do not.
+    const page =
+      '<div class="__header with-image"><h2>Duyuru</h2><p></p>' +
+      '<div class="poster" style="background-image:url(x.png)"></div>' +
+      '<span>12 Eyl&#252;l 2026</span></div><div class="__content"><p>Metin.</p></div>';
+    expect(ticaretDuyuruPublishedAt(page)).toBe('2026-09-12');
+    expect(ticaretDuyuruPublishedAt(page.replace('Eyl&#252;l', 'A&#287;ustos'))).toBe('2026-08-12');
+  });
+
   it('gives the announcement’s own text, not the column of other announcements beside it', () => {
     const article = extractArticle(detail, 'https://ticaret.gov.tr/duyurular/tareks-planli-kesinti');
     expect(looksLikeArticle(article)).toBe(true);

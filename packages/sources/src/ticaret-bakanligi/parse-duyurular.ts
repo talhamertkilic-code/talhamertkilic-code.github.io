@@ -1,5 +1,6 @@
 import {
   absoluteUrl,
+  decodeEntities,
   isPdfUrl,
   parseTurkishDate,
   plainText,
@@ -95,6 +96,12 @@ export function ticaretDuyuruPublishedAt(html: string): string | null {
   // date, and stopping at that div's `</div>` walks past the date. Measured on
   // tagm.ticaret.gov.tr, where the directorates post the ministry's news.
   const after = html.slice(open.index + open[0].length);
-  const printed = HEADER_DATE.exec(after.slice(0, CONTENT_OPEN.exec(after)?.index ?? 2000))?.[1];
+  // Decoded before the month is matched, not after. The page writes "12
+  // Eyl&#252;l 2026" - the four months with a Turkish letter in them (Şubat,
+  // Ağustos, Eylül, Aralık) arrive as entities, and a pattern that expects
+  // letters skips exactly those four. Measured 2026-09-20; the two recorded
+  // pages happened to fall in Haziran and Temmuz, which have none.
+  const header = decodeEntities(after.slice(0, CONTENT_OPEN.exec(after)?.index ?? 2000));
+  const printed = HEADER_DATE.exec(header)?.[1];
   return printed ? parseTurkishDate(printed) : null;
 }
