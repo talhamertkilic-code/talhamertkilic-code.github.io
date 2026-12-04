@@ -417,6 +417,90 @@ kez eklenmiyor. Hepsi `watch-list.live.test.ts` ile sabitlendi (7 test).
 
 ---
 
+## 6I. Faz 3 — uyum takvimi (2026-09-19)
+
+Vaat (site ve panel): "Yürürlük ve son tarihler Outlook ya da Google
+Takviminize düşer; 7 gün ve 1 gün önce hatırlatılır." Her tarih onu belirleyen
+cümleyle gelir, hesaplanan tarih "hesaplandı" diye işaretlidir, metin tarih
+vermiyorsa tarih yoktur, model kullanılmaz.
+
+**Doğrulandı:**
+- Tarihler modelden değil metinden okunuyor; her kaydın alıntısı kaynağın
+  birebir dilimi (testli). Hesaplanan tarih hem panelde (`hesaplandi`) hem
+  ICS'te ("süre hesabını teyit edin") işaretli.
+- Takvim bir birleştirme: büronun taslağı olan belgenin tarihleri. Atılan
+  taslağın tarihleri çıkıyor; taslak büro × belge başına tek, çift satır yok.
+- ICS (RFC 5545): satır katlama UTF-8 baytıyla ve Türkçe harfi bölmeden,
+  kaçış, kararlı UID, tüm gün etkinliği — bayt bayt testli.
+- Abonelik adresi: 32 rastgele bayt, yalnızca SHA-256 özeti tutuluyor, bir kez
+  gösteriliyor, yenisi eskisini geçersiz kılıyor, bilinmeyen ya da bozuk adres
+  404 (çalışan API'de denendi), `Cache-Control: private`, `noindex`, hız sınırı
+  var; asistan adres oluşturamıyor.
+- Hatırlatma: kişi başına günde tek e-posta; aynı tarih için ikinci kez gitmez
+  (okuyucu satırları yeniden yazsa bile); bildirimi kapatan ve büroda olmayan
+  almaz.
+
+**Bulunup düzeltilen:**
+1. **Belgenin anlattığı tarih, koyduğu tarih sanılıyordu** (okuyucu `d2`).
+   Ölçüldü: takvimdeki 34 kaydın 9'u yanlıştı, 1 doğru tarih eksikti —
+   - Yargıtay HGK kararlarında oylama günleri (18.06, 01.07) ve karardan önce
+     yürürlüğe girmiş bir hüküm "Yürürlük" olarak takvimdeydi (2 karar × 3).
+   - SPK yaptırım tablosundaki "görevi 23.01.2026 tarihine kadar devam
+     ettirmesi" (bültenden 6 ay önce) "Son tarih" olmuştu.
+   - GİB sirkülerinde süresi **uzatılan** eski tarih (31/7), yeni tarihin
+     (31/8) yanında son tarih olarak duruyordu — sirkülerin söylediğinin tersi.
+   - SGK usul ve esaslarında kaldırılan eski metnin 2024 tarihi "Yürürlük"
+     olmuştu; asıl yürürlük ("yayımı tarihi itibari ile") okunmamıştı.
+
+   Kural artık dil bilgisinde: tarih, onu yürürlüğe koyan fiile bağlanmalı
+   ("tarihinde yürürlüğe girer" ya da "…tarihinde, diğer hükümleri …" listesi);
+   araya fiil giriyorsa ("tarihinde yapılan oylamada") başka bir olayın
+   tarihidir. Yayımdan önce geçmiş bir gün, geriye yürüme açıkça yazılmadıkça
+   ("tarihinden geçerli olmak üzere") anlatılan tarihtir. Uzatan cümlede
+   "…tarihine kadar … gereken" eski yükümlülüktür. Ayrıca bentli yürürlük
+   maddesi ("a) … 1/1/2027 tarihinde, b) diğer hükümleri yayımı tarihinde,
+   yürürlüğe girer") artık okunuyor — ertelenmiş tarih takvimin en değerli
+   satırı ve kaçıyordu (BDDK kaldıraç taslağının düzeninde görüldü). Gerçek
+   belgelerle karşılaştırıldı: 25 kayıt aynen kaldı, 9 yanlış çıktı, 1 eksik
+   eklendi (34 → 26).
+2. **Arşivlenmiş belge düzeltmeyi alamıyordu.** Gövdesi silinen belgenin takvim
+   satırı alıntısıyla kalıyor, ama okuyucu değişince okunacak metin yok. Artık
+   saklanan cümleler yeniden okunuyor; yeni okuyucunun bulmadığı satır
+   takvimden çıkıyor (`stillFound`). İlk çalıştırma: 4 arşivli belge, 3 yanlış
+   satır.
+3. **Bürodan çıkarılan avukat takvimi görmeye devam ediyordu.** Abonelik adresi
+   oturum istemeyen bir kimlik bilgisi ve onu oluşturan kişi bürodan çıksa da
+   çalışıyordu. Artık adres, oluşturan kişi büroda sahip ya da avukat olduğu
+   sürece cevap veriyor; çıkarılınca, asistana indirilince ya da silinince 404,
+   panel "abonelik yok" gösteriyor (`20260919210000`, okuma anında kontrol,
+   canlı testle sabit).
+4. **Takvim uyarıları gece yarısı çalıyordu.** Tüm gün etkinliğinde `-P1D`
+   önceki günün 00:00'ı demek; artık 09:00 (`-PT15H`, `-P6DT15H`).
+5. **Resmî Gazete PDF'lerinin 15'inden 13'ünün başlığı bozuktu** (kontrol
+   karakterleri: başlık fontunda Unicode eşlemesi yok; biri de
+   "Cumhurbaşkanlığından:"). Takvimde, panelde ve özet isteminde bu görünüyordu;
+   sayı numarası da boştu. Artık PDF'in başlığı ve sayı numarası Gazete'nin
+   kendi fihristinden alınıyor; okunamayan satır başlık sayılmıyor. Mevcut 14
+   kayıt fihristten onarıldı (nezaket katmanından geçen 4 istek).
+6. **Panel metni:** "her takvimde 7 ve 1 gün önce hatırlatma" Google için doğru
+   değildi (Google, abone olunan takvimin uyarılarını kullanmaz). Düzeltildi;
+   Google adımına "hatırlatmalar e-postayla gelir" eklendi.
+
+**Açık kalan:**
+- **"7 ve 1 gün önce hatırlatılır" bugün tutulmuyor:** e-posta hatırlatması
+  SMTP'ye bağlı, SMTP bilinçli kapalı → bildirim fazı. ICS uyarısı Outlook ve
+  Apple'da çalar, Google'da çalmaz.
+- Ticaret Bakanlığı duyurularında yayın tarihi yok (liste tarih vermiyor,
+  detay sayfası veriyor); yayımdan önceki tarih kuralı orada uygulanamıyor →
+  veri robotları fazı.
+- BDDK'da tarihsiz 6 belgenin 4'ü taslak (doğru: taslak yayımlanmamıştır), 2'si
+  ilk canlı geçişten kalma, başlığında "(15.02.2024 – 10849)" öneki duran eski
+  kararlar (sonraki kayıtlar temiz) → veri robotları fazı.
+- Takvim bugün kimsede görünmüyor: veritabanında taslak yok, panel ↔ API
+  bağlantısı bekleniyor.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve

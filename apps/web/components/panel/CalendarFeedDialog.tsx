@@ -27,7 +27,8 @@ const STEPS: { app: string; steps: string }[] = [
   },
   {
     app: 'Google Takvim',
-    steps: 'Diğer takvimler yanındaki + → URL ile → adresi yapıştırın. Google abonelikleri birkaç saatte bir yeniler.',
+    steps:
+      'Diğer takvimler yanındaki + → URL ile → adresi yapıştırın. Google abonelikleri birkaç saatte bir yeniler ve takvimin kendi hatırlatmalarını göstermez; hatırlatmalar e-postayla gelir.',
   },
   {
     app: 'Apple Takvim',
@@ -81,7 +82,7 @@ export function CalendarFeedDialog({
       size="lg"
       eyebrow="Uyum takvimi"
       title="Tarihleri kendi takviminize ekleyin"
-      description="Yürürlük ve son tarihler Outlook, Google ya da Apple takviminizde görünür; her birinde 7 gün ve 1 gün önce hatırlatma vardır. Yeni bir düzenleme geldiğinde takvim kendiliğinden güncellenir."
+      description="Yürürlük ve son tarihler Outlook, Google ya da Apple takviminizde görünür; 7 gün ve 1 gün önce hatırlatılırsınız. Yeni bir düzenleme geldiğinde takvim kendiliğinden güncellenir."
       footer={
         <>
           {subscribed && canManage && (
@@ -160,7 +161,8 @@ export function CalendarFeedDialog({
         <span aria-hidden className="text-brass-500">⚠</span>
         <span>
           Adresi bilen herkes takvimi görebilir. Takvimde müvekkil bilgisi yoktur — yalnızca düzenlemelerin adları,
-          tarihleri ve tarihi belirleyen cümleler. Adres paylaşıldıysa yenisini oluşturun.
+          tarihleri ve tarihi belirleyen cümleler. Adres paylaşıldıysa yenisini oluşturun; adresi oluşturan kişi bürodan
+          ayrılınca adres kendiliğinden çalışmayı bırakır.
         </span>
       </p>
     </Dialog>

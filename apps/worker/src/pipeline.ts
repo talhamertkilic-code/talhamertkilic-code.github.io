@@ -40,6 +40,7 @@ import {
   extractItem,
   extractPdf,
   fihristUrl,
+  readableText,
   isClassicIndexUrl,
   looksExtracted,
   looksLikeClassicIndex,
@@ -1238,7 +1239,7 @@ export async function runResmiGazete(
   // asked of the database, before any request. Items used to be sliced first
   // and checked after fetching, so a pass always took the first five items of
   // the day, fetched them again, found them known, and never reached the sixth.
-  const candidates: { item: FihristItem; indexUrl: string; issueDate: string }[] = [];
+  const candidates: { item: FihristItem; indexUrl: string; issueDate: string; issueNumber: number | null }[] = [];
   let itemsAlreadyRead = 0;
   let itemsListed = 0;
 
@@ -1255,7 +1256,7 @@ export async function runResmiGazete(
         itemsAlreadyRead += 1;
         continue;
       }
-      candidates.push({ item, indexUrl: url, issueDate: fihrist.date });
+      candidates.push({ item, indexUrl: url, issueDate: fihrist.date, issueNumber: fihrist.issueNumber });
     }
   }
 
@@ -1296,7 +1297,7 @@ export async function runResmiGazete(
   let documentsAlreadyKnown = 0;
 
   let budget = maxItems;
-  for (const { item, indexUrl, issueDate } of candidates) {
+  for (const { item, indexUrl, issueDate, issueNumber } of candidates) {
     // The cap. What is left waits for the next pass, which reads this index
     // again because it is still marked unread.
     if (budget <= 0) {
@@ -1373,9 +1374,16 @@ export async function runResmiGazete(
       pdfBytes?: Uint8Array;
     };
 
+    // The index names a PDF exactly; the PDF's own "title" is a guess - the
+    // first long line that is not the masthead. Measured 2026-09-19: of fifteen
+    // Gazette PDFs stored, thirteen had a title of control characters (a heading
+    // font with no Unicode map) and one was "Cumhurbaşkanlığından:". An HTML
+    // page's heading is still preferred, being the full title where the index
+    // may shorten it. The issue number likewise falls back to the index that
+    // listed the item when the PDF's running header could not be read.
     const extracted: { title: string | null; issueNumber: number | null; bodyText: string; docType: string | null } = {
-      title: raw.title,
-      issueNumber: raw.issueNumber,
+      title: item.isPdf && item.title ? item.title : readableText(raw.title),
+      issueNumber: raw.issueNumber ?? issueNumber,
       bodyText: raw.bodyText,
       docType: 'docType' in raw ? raw.docType : null,
     };

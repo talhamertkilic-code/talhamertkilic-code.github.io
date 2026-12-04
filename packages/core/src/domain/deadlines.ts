@@ -17,6 +17,18 @@
  * with more than one such day is ambiguous; both are left out rather than put on
  * a lawyer's calendar with a date the regulation never gave.
  *
+ * Nor does it take every date that stands near the words. Measured on the
+ * stored documents (2026-09-19), the first reader put a Court of Cassation
+ * ruling's two voting days on the calendar as days of entry into force - the
+ * sentence said "yürürlüğe girmiştir" about something else - along with an
+ * enforcement bulletin's account of a board seat held until January, and the
+ * old filing day of a circular whose whole point was to extend it. A document
+ * recounts dates as well as setting them, and the difference is in the grammar:
+ * the date has to lead into the words that give it effect, and a date that had
+ * already passed when the document was published is history it tells, not a
+ * day it sets - unless it says it applies retroactively, which Turkish drafting
+ * says as "tarihinden geçerli olmak üzere".
+ *
  * Pure: no database, no clock. The caller supplies the publication date.
  */
 
@@ -54,7 +66,7 @@ export interface ExtractedDeadline {
  * Stored with every row. Raising it re-reads every document with a text, so a
  * better reader reaches the documents already on firms' calendars.
  */
-export const DEADLINE_EXTRACTOR_VERSION = 'd1';
+export const DEADLINE_EXTRACTOR_VERSION = 'd2';
 
 /** A computed date is the sentence's arithmetic, not the sentence's words; the screen says so. */
 export function isComputedBasis(basis: DeadlineBasis): boolean {
@@ -220,15 +232,22 @@ function sentences(text: string): Sentence[] {
  * heading ("**MADDE 3-** Bu Karar...").
  */
 const LEADING_MARKERS = /^(?:\*\*)?(?:(?:GEÇİCİ\s+|EK\s+)?MADDE\s+\d+\s*[–—-]\s*)?(?:\*\*\s*)?(?:\(\d+\)\s*)?(?:[a-zçğıöşü]\)\s*)?/u;
+/** The same, less the clause letter: a list of clauses is quoted as the list it is. */
+const ARTICLE_MARKERS = /^(?:\*\*)?(?:(?:GEÇİCİ\s+|EK\s+)?MADDE\s+\d+\s*[–—-]\s*)?(?:\*\*\s*)?(?:\(\d+\)\s*)?/u;
 const MAX_QUOTE = 500;
 const MIN_QUOTE = 15;
 
 /** The quote for a sentence: markers dropped, long sentences cut around the part that set the date. */
-function quoteFor(sentence: Sentence, focusStart: number, focusEnd: number): { start: number; end: number } | null {
+function quoteFor(
+  sentence: Sentence,
+  focusStart: number,
+  focusEnd: number,
+  markers: RegExp = LEADING_MARKERS,
+): { start: number; end: number } | null {
   // An amending article quotes the text it inserts; the opening quotation mark
   // comes before the article's own marker, so it goes first.
   const opening = /^["“‘']*/u.exec(sentence.text)?.[0].length ?? 0;
-  const marker = LEADING_MARKERS.exec(sentence.text.slice(opening))?.[0].length ?? 0;
+  const marker = markers.exec(sentence.text.slice(opening))?.[0].length ?? 0;
   let start = sentence.start + opening + marker;
   let end = sentence.end;
 
@@ -283,8 +302,83 @@ const AFTER_PUBLICATION_IN_FORCE = new RegExp(
   `yayım(?:ı|ından|landığı|lanmasından)\\s+(?:tarihinden\\s+)?(?:itibaren\\s+)?${PERIOD}\\s+sonra`,
   'iu',
 );
-// `tarihinde(?!n)`: "yayımı tarihinden itibaren altı ay sonra" is a period, not the day of publication.
-const ON_PUBLICATION = /yayım(?:ı|landığı)\s+(?:tarihinde(?!n)|tarihte|günü)/iu;
+// `tarihinde(?!n)`: "yayımı tarihinden itibaren altı ay sonra" is a period, not
+// the day of publication - but "yayımı tarihinden itibaren yürürlüğe girer",
+// with nothing counted in between, is that day. So is "yayımı tarihi
+// itibarıyla", the form institutions use for their own procedures (measured:
+// SGK's reimbursement procedure, 2026-09-15).
+const ON_PUBLICATION =
+  /yayım(?:ı|landığı)\s+(?:tarihinde(?!n)|tarihte|günü|tarihi\s+itibar[ıi](?:yla|yle|\s+ile)|tarihinden\s+itibaren(?=\s+yürürlüğe))/iu;
+
+/**
+ * Does the date give effect, or is it a date of something else the sentence
+ * mentions? After "tarihinde" the words that put the instrument into force
+ * follow directly, or the list of such days continues ("5 inci maddesi
+ * 1/1/2027 tarihinde, diğer hükümleri yayımı tarihinde yürürlüğe girer"). A verb
+ * in between - "tarihinde yapılan ilk oylamada", "tarihinde internet sayfasında
+ * yayınlanan" - means the date belongs to that verb.
+ *
+ * "Retroactive" is the one form in which a day before publication is still a
+ * day the instrument sets: "1/1/2026 tarihinden geçerli olmak üzere".
+ */
+const VALID_FROM = /^\s*tarihinden\s+(?:itibaren\s+)?geçerli\s+olmak\s+üzere/iu;
+const APPLIES_FROM = /^\s*tarihinden\s+itibaren\s+uygulanmak\s+üzere/iu;
+const ON_THE_DAY = /^\s*tarih(?:inde(?!n)|inden\s+itibaren)(?=\s*(?:[,;]|ve\s|yürürlüğe\s+(?:gir|konul)))/iu;
+
+function givesEffect(after: string): 'forward' | 'retroactive' | null {
+  if (VALID_FROM.test(after)) return 'retroactive';
+  if (APPLIES_FROM.test(after) || ON_THE_DAY.test(after)) return 'forward';
+  return null;
+}
+
+/**
+ * An extension names two days: the one that no longer applies and the new one.
+ * "31/7/2026 tarihine kadar ibraz edilmesi gereken raporların ibraz süresi
+ * 31/8/2026 tarihine kadar uzatılmıştır" (GİB, measured) - the first is the
+ * obligation as it stood, described by what was "required by" it, and putting it
+ * on a calendar as a deadline says the opposite of the circular.
+ */
+const EXTENDS = /uzatıl/iu;
+const AS_IT_STOOD = /^\s*tarihine\s+(?:kadar|dek)\s+(?:\S+\s+){0,3}?(?:gereken|öngörülen|tanınan|verilen)(?![\p{L}])/iu;
+
+/** A clause of an enumerated article: "a) 5 inci maddesi 1/1/2027 tarihinde,". */
+const CLAUSE_ITEM = /^(?:(?:[a-zçğıöşü]|\d+)\)|\(\d+\))/u;
+const MAX_CLAUSES = 8;
+
+/**
+ * The sentence that enters an instrument into force, together with the clauses
+ * that lead into it.
+ *
+ * An article that brings its parts into force on different days is written as
+ * a list, one clause to a line, and only the last line carries the verb:
+ *
+ *   MADDE 14- (1) Bu Yönetmeliğin
+ *   a) 4 üncü maddesinin üçüncü fıkrası ... 1/1/2027 tarihinde,
+ *   b) Diğer hükümleri yayımı tarihinde,
+ *   yürürlüğe girer.
+ *
+ * (Measured in BDDK's leverage ratio draft.) Read a line at a time, clause (a)
+ * has a date and no verb and was never read as an entry into force - which is
+ * the deferred date, the most valuable one on the calendar. The list is walked
+ * back from the verb while each line before it is a clause ending in a comma,
+ * and never across a blank line.
+ */
+function forceBlock(all: readonly Sentence[], index: number, text: string): { block: Sentence; list: boolean } {
+  const sentence = all[index]!;
+  if (!CLAUSE_ITEM.test(sentence.text) && !/^yürürlüğe/iu.test(sentence.text)) return { block: sentence, list: false };
+
+  let first = index;
+  while (first > 0 && index - first < MAX_CLAUSES) {
+    const previous = all[first - 1]!;
+    const between = text.slice(previous.end, all[first]!.start);
+    if (/\n\s*\n/u.test(between) || !CLAUSE_ITEM.test(previous.text) || !/[,;]$/u.test(previous.text)) break;
+    first -= 1;
+  }
+  if (first === index) return { block: sentence, list: false };
+
+  const start = all[first]!.start;
+  return { block: { text: text.slice(start, sentence.end), start, end: sentence.end }, list: true };
+}
 const FOLLOWING_MONTH = /yayımını\s+izleyen\s+ayın\s+(?:başında|ilk\s+gününde|birinci\s+gününde)/iu;
 const FOLLOWING_YEAR = /yayımını\s+izleyen\s+(?:takvim\s+)?yılın\s+(?:başında|ilk\s+gününde|birinci\s+gününde)/iu;
 
@@ -299,9 +393,20 @@ const WITHIN_AFTER_PUBLICATION = new RegExp(
 
 export function extractDeadlines(text: string, publishedOn: string | null): ExtractedDeadline[] {
   const items: ExtractedDeadline[] = [];
-  const add = (kind: DeadlineKind, dueOn: string | null, basis: DeadlineBasis, sentence: Sentence, focus: { start: number; end: number }) => {
+  const add = (
+    kind: DeadlineKind,
+    dueOn: string | null,
+    basis: DeadlineBasis,
+    sentence: Sentence,
+    focus: { start: number; end: number },
+    options: { retroactive?: boolean; markers?: RegExp } = {},
+  ) => {
     if (!dueOn) return;
-    const q = quoteFor(sentence, focus.start, focus.end);
+    // A day that had passed when the document appeared is one it recounts. Left
+    // out here rather than afterwards, so a history day cannot become the
+    // "sole" day a transition period is counted from.
+    if (publishedOn && dueOn < publishedOn && !options.retroactive) return;
+    const q = quoteFor(sentence, focus.start, focus.end, options.markers);
     if (!q) return;
     items.push({ kind, dueOn, basis, quote: text.slice(q.start, q.end), startOffset: q.start, endOffset: q.end });
   };
@@ -309,15 +414,17 @@ export function extractDeadlines(text: string, publishedOn: string | null): Extr
   const all = sentences(text);
 
   // 1. Entry into force.
-  for (const s of all) {
-    if (!ENTERS_INTO_FORCE.test(s.text)) continue;
+  for (let index = 0; index < all.length; index += 1) {
+    if (!ENTERS_INTO_FORCE.test(all[index]!.text)) continue;
+    const { block: s, list } = forceBlock(all, index, text);
+    const markers = list ? ARTICLE_MARKERS : LEADING_MARKERS;
 
     for (const d of dateMentions(s.text)) {
-      // "31/12/2025 tarihli ve 33124 sayılı" names another instrument; only a
-      // date the sentence says something happens on is a date of this one.
-      if (/^\s*tarih(?:inde|inden\s+itibaren|inden\s+geçerli\s+olmak\s+üzere)/iu.test(d.after)) {
-        add('effective', d.isoDate, 'explicit_date', s, d);
-      }
+      // "31/12/2025 tarihli ve 33124 sayılı" names another instrument, and
+      // "18.06.2026 tarihinde yapılan oylamada" names an event; only a date the
+      // sentence puts into force is a date of this one.
+      const effect = givesEffect(s.text.slice(d.end));
+      if (effect) add('effective', d.isoDate, 'explicit_date', s, d, { retroactive: effect === 'retroactive', markers });
     }
 
     if (publishedOn) {
@@ -328,13 +435,13 @@ export function extractDeadlines(text: string, publishedOn: string | null): Extr
       if (relative && amount !== null) {
         add('effective', addPeriod(publishedOn, amount, relative[2] as 'gün' | 'ay' | 'yıl'), 'after_publication', s, {
           start: relative.index, end: relative.index + relative[0].length,
-        });
+        }, { markers });
       }
       const onPublication = ON_PUBLICATION.exec(s.text);
       if (onPublication) {
         add('effective', publishedOn, 'publication_date', s, {
           start: onPublication.index, end: onPublication.index + onPublication[0].length,
-        });
+        }, { markers });
       }
 
       const [py, pm] = parts(publishedOn);
@@ -342,11 +449,11 @@ export function extractDeadlines(text: string, publishedOn: string | null): Extr
       if (month) {
         add('effective', iso(pm === 12 ? py + 1 : py, pm === 12 ? 1 : pm + 1, 1), 'following_period', s, {
           start: month.index, end: month.index + month[0].length,
-        });
+        }, { markers });
       }
       const year = FOLLOWING_YEAR.exec(s.text);
       if (year) {
-        add('effective', iso(py + 1, 1, 1), 'following_period', s, { start: year.index, end: year.index + year[0].length });
+        add('effective', iso(py + 1, 1, 1), 'following_period', s, { start: year.index, end: year.index + year[0].length }, { markers });
       }
     }
   }
@@ -358,10 +465,11 @@ export function extractDeadlines(text: string, publishedOn: string | null): Extr
 
   // 2. Things to be done by a date.
   for (const s of all) {
+    const extending = EXTENDS.test(s.text);
     for (const d of dateMentions(s.text)) {
-      if (/^\s*tarihine\s+(?:kadar|dek)/iu.test(d.after)) {
-        add('deadline', d.isoDate, 'explicit_date', s, d);
-      }
+      if (!/^\s*tarihine\s+(?:kadar|dek)/iu.test(d.after)) continue;
+      if (extending && AS_IT_STOOD.test(s.text.slice(d.end))) continue;
+      add('deadline', d.isoDate, 'explicit_date', s, d);
     }
 
     const fromEffective = WITHIN_AFTER_EFFECTIVE.exec(s.text);
@@ -391,4 +499,26 @@ export function extractDeadlines(text: string, publishedOn: string | null): Extr
       return true;
     })
     .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.startOffset - b.startOffset);
+}
+
+/**
+ * Which of a document's stored dates a newer reader still finds, judged from
+ * the sentences kept for them after the document's own text was dropped.
+ *
+ * The retention sweep empties an archived document's body but keeps each
+ * calendar entry's sentence, so the entry keeps its evidence. That evidence is
+ * also all a newer reader has to go on once the text is gone: it reads the kept
+ * sentences, in their order, and a date it no longer finds there leaves the
+ * calendar. It cannot add one - a new date would need the text around it - so
+ * this only ever narrows. Without it, a corrected reader would fix every
+ * calendar except the entries of documents old enough to have been archived.
+ */
+export function stillFound(
+  kept: readonly { kind: DeadlineKind; dueOn: string; quote: string }[],
+  publishedOn: string | null,
+): boolean[] {
+  // A blank line between sentences: the reader never joins across one.
+  const text = [...new Set(kept.map((k) => k.quote))].join('\n\n');
+  const found = new Set(extractDeadlines(text, publishedOn).map((i) => `${i.kind}|${i.dueOn}`));
+  return kept.map((k) => found.has(`${k.kind}|${k.dueOn}`));
 }

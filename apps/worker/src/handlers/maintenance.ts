@@ -7,6 +7,7 @@ import {
   extractLawReferences,
   learnWindows,
   hoursCoveredOn,
+  stillFound,
   type PublicationWindow,
 } from '@mr/core';
 import {
@@ -14,12 +15,14 @@ import {
   documentsToScan,
   documentsToScanForLaws,
   firmsAwaitingBackfill,
+  keptDeadlinesToReread,
   listActiveSources,
   pendingDsrRequests,
   publicationObservations,
   raiseAlert,
   resolveAlert,
   saveLearnedWindow,
+  settleKeptDeadlines,
   silentSources,
   storeDeadlines,
   storeLawRefs,
@@ -262,8 +265,26 @@ export function createExtractDeadlinesHandler(deps: MaintenanceDeps, maxPerRun =
       }
     }
 
-    if (read > 0) {
-      deps.log({ event: 'deadlines_extracted', version: DEADLINE_EXTRACTOR_VERSION, read, dated, dates });
+    // Archived documents keep their entries' sentences and nothing else; the
+    // newer reader judges the entries from those.
+    let reread = 0;
+    let withdrawn = 0;
+    while (read + reread < maxPerRun) {
+      const batch = await keptDeadlinesToReread(deps.db, DEADLINE_EXTRACTOR_VERSION, Math.min(200, maxPerRun - read - reread));
+      if (batch.length === 0) break;
+
+      for (const doc of batch) {
+        const found = stillFound(doc.rows, doc.publishedOn);
+        const keep = doc.rows.filter((_, i) => found[i]).map((r) => r.id);
+        const drop = doc.rows.filter((_, i) => !found[i]).map((r) => r.id);
+        await settleKeptDeadlines(deps.db, doc.documentId, DEADLINE_EXTRACTOR_VERSION, { keep, drop });
+        reread += 1;
+        withdrawn += drop.length;
+      }
+    }
+
+    if (read > 0 || reread > 0) {
+      deps.log({ event: 'deadlines_extracted', version: DEADLINE_EXTRACTOR_VERSION, read, dated, dates, reread, withdrawn });
     }
     return { ok: true };
   };

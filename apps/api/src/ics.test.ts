@@ -46,7 +46,8 @@ describe('the calendar feed', () => {
     expect(lines).toContain('DTSTAMP:20260914T101530Z');
     expect(lines).toContain('SUMMARY:Yürürlük: Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu');
     expect(lines).toContain('URL:https://mevzudar.test/panel/mevzuat/draft-1');
-    expect(lines.filter((l) => l.startsWith('TRIGGER:'))).toEqual(['TRIGGER:-P7D', 'TRIGGER:-P1D']);
+    // At nine in the morning, seven days and one day before - not at midnight.
+    expect(lines.filter((l) => l.startsWith('TRIGGER:'))).toEqual(['TRIGGER:-P6DT15H', 'TRIGGER:-PT15H']);
     expect(lines.at(-1)).toBe('END:VCALENDAR');
   });
 

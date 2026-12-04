@@ -246,7 +246,9 @@ function readHeader(text: string): {
   const upper = text.toUpperCase();
   const docType = docTypes.find((t) => upper.includes(t)) ?? null;
 
-  // The first line long enough to be a title and not part of the masthead.
+  // The first line long enough to be a title and not part of the masthead -
+  // and made of letters: a heading set in a font with no Unicode map comes back
+  // as control characters, and is not a title because it is long.
   const title =
     text
       .split('\n')
@@ -254,6 +256,7 @@ function readHeader(text: string): {
       .find(
         (l) =>
           l.length > 20 &&
+          readableText(l) !== null &&
           !/Resm[îi]\s*Gazete/i.test(l) &&
           !/Say[ıi]\s*:/.test(l) &&
           !docTypes.includes(l.toUpperCase()),
@@ -264,6 +267,24 @@ function readHeader(text: string): {
     issueNumber: issue?.[1] ? Number(issue[1]) : null,
     docType,
   };
+}
+
+/**
+ * Text a person can read, or null.
+ *
+ * Measured 2026-09-19: the Gazette sets some headings in a font whose glyphs
+ * carry no Unicode mapping, and pdf.js hands those back as control characters
+ * ("\u0004\u0017 \u0015\u0014..."). The title heuristic took them for the
+ * first long line of the page: thirteen of the fifteen Gazette PDFs stored had
+ * such a title, and it went wherever a title goes - the panel, the calendar,
+ * the summariser's prompt.
+ */
+export function readableText(line: string | null | undefined): string | null {
+  if (!line) return null;
+  // Control characters (a tab or a line break aside), private-use glyphs and the replacement character.
+  if (/[\p{Cc}\p{Co}\uFFFD]/u.test(line.replace(/[\t\n\r]/g, ' '))) return null;
+  const letters = line.match(/\p{L}/gu)?.length ?? 0;
+  return letters >= 3 ? line : null;
 }
 
 /**

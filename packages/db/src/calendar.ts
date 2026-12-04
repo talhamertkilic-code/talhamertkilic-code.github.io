@@ -71,6 +71,76 @@ export async function storeDeadlines(
   });
 }
 
+export interface KeptDeadlines {
+  documentId: string;
+  publishedOn: string | null;
+  rows: { id: string; kind: DeadlineKind; dueOn: string; quote: string }[];
+}
+
+/**
+ * Archived documents - text dropped, sentences kept - whose calendar entries an
+ * older reader wrote. `documentsToScan` cannot reach them, since it reads the
+ * text; these are re-read from the sentences instead (`stillFound` in @mr/core).
+ */
+export async function keptDeadlinesToReread(db: Database, version: string, limit = 200): Promise<KeptDeadlines[]> {
+  const rows = await db.execute<{
+    document_id: string;
+    published_on: string | null;
+    id: string;
+    kind: string;
+    due_on: string;
+    quote: string;
+  }>(sql`
+    with stale as (
+      select d.id, (d.published_at at time zone 'Europe/Istanbul')::date::text as published_on
+        from documents d
+       where d.body_text is null
+         and d.deadlines_scanned_version is distinct from ${version}
+         and exists (select 1 from document_deadlines dd where dd.document_id = d.id)
+       order by d.id
+       limit ${limit}
+    )
+    select s.id as document_id, s.published_on, dd.id, dd.kind, dd.due_on::text as due_on, dd.quote
+      from stale s
+      join document_deadlines dd on dd.document_id = s.id
+     order by s.id, dd.start_offset, dd.due_on
+  `);
+
+  const byDocument = new Map<string, KeptDeadlines>();
+  for (const r of rows) {
+    const entry = byDocument.get(r.document_id) ?? { documentId: r.document_id, publishedOn: r.published_on, rows: [] };
+    entry.rows.push({ id: r.id, kind: r.kind as DeadlineKind, dueOn: r.due_on, quote: r.quote });
+    byDocument.set(r.document_id, entry);
+  }
+  return [...byDocument.values()];
+}
+
+/** The entries the newer reader still finds stay, marked as its own; the rest leave the calendar. */
+export async function settleKeptDeadlines(
+  db: Database,
+  documentId: string,
+  version: string,
+  verdict: { keep: readonly string[]; drop: readonly string[] },
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (verdict.drop.length > 0) {
+      await tx.execute(sql`
+        delete from document_deadlines
+         where document_id = ${documentId}::uuid and id = any(${sql.param([...verdict.drop])}::uuid[])
+      `);
+    }
+    if (verdict.keep.length > 0) {
+      await tx.execute(sql`
+        update document_deadlines set extractor_version = ${version}
+         where document_id = ${documentId}::uuid and id = any(${sql.param([...verdict.keep])}::uuid[])
+      `);
+    }
+    await tx.execute(sql`
+      update documents set deadlines_scanned_version = ${version} where id = ${documentId}::uuid
+    `);
+  });
+}
+
 /* -------------------------------------------------------------------------- */
 /* A firm's calendar                                                          */
 /* -------------------------------------------------------------------------- */
@@ -182,10 +252,22 @@ export async function removeCalendarFeed(db: Database, orgId: string): Promise<{
   });
 }
 
+/**
+ * Whether the firm has an address that works. One whose maker has left the
+ * firm, or may no longer make one, does not (20260919210000): the panel then
+ * offers a new one rather than showing a subscription that answers 404.
+ */
 export async function hasCalendarFeed(db: Database, orgId: string): Promise<{ since: Date } | null> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ created_at: string }>(sql`
-      select created_at from calendar_feeds where org_id = ${orgId}::uuid
+      select f.created_at
+        from calendar_feeds f
+       where f.org_id = ${orgId}::uuid
+         and exists (
+           select 1 from memberships m
+            where m.org_id = f.org_id and m.user_id = f.created_by_user_id
+              and m.role in ('owner', 'lawyer')
+         )
     `);
     const row = rows[0];
     return row ? { since: new Date(row.created_at) } : null;

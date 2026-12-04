@@ -129,15 +129,20 @@ export function renderIcs(items: readonly IcsItem[], options: IcsOptions): strin
       `URL:${url}`,
       // An all-day marker on the calendar, not a busy block in the day.
       'TRANSP:TRANSPARENT',
+      // An all-day event starts at midnight, so "-P1D" rings at midnight the
+      // night before. Nine in the morning is when a lawyer can act on it: seven
+      // days before is six days and fifteen hours before that midnight, one
+      // day before is fifteen hours. (Google ignores a subscribed calendar's
+      // alarms and applies its own; the email reminder does not depend on it.)
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
       `DESCRIPTION:${escapeText(summary)}`,
-      'TRIGGER:-P7D',
+      'TRIGGER:-P6DT15H',
       'END:VALARM',
       'BEGIN:VALARM',
       'ACTION:DISPLAY',
       `DESCRIPTION:${escapeText(summary)}`,
-      'TRIGGER:-P1D',
+      'TRIGGER:-PT15H',
       'END:VALARM',
       'END:VEVENT',
     );

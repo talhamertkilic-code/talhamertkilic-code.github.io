@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { extractPdf, looksExtractedPdf, normalisePdfText } from './extract-pdf.js';
+import { extractPdf, looksExtractedPdf, normalisePdfText, readableText } from './extract-pdf.js';
 
 /**
  * Against a recorded copy of a real Gazette PDF, never the live site
@@ -162,5 +162,24 @@ describe('normalisePdfText', () => {
 
   it('trims each line, so indentation does not become part of a quote', () => {
     expect(normalisePdfText('   bir   \n   iki   ')).toBe('bir\niki');
+  });
+});
+
+/**
+ * Measured 2026-09-19: thirteen of fifteen stored Gazette PDFs had a "title" of
+ * control characters - a heading font with no Unicode map - which went to the
+ * panel, the calendar and the summariser as if it were the regulation's name.
+ */
+describe('a line that is not text', () => {
+  it('is not taken for a title', () => {
+    expect(readableText('\u0004\u0008\u0017 \u0015\u0014\u0011\u0014\u0017\u0013 \u000f \u0017\u0017')).toBeNull();
+    expect(readableText('\uFFFD\uFFFD \uFFFD')).toBeNull();
+    expect(readableText('12/345 — 67')).toBeNull();
+    expect(readableText(null)).toBeNull();
+  });
+
+  it('lets a Turkish title through as it is', () => {
+    const title = 'Özelleştirme Kapsamındaki Taşınmazların Satışı Hakkında Karar (Karar Sayısı: 10812)';
+    expect(readableText(title)).toBe(title);
   });
 });

@@ -24,6 +24,8 @@ vi.mock('@mr/db', async (importOriginal) => {
     resolveAlert: vi.fn(),
     documentsToScan: vi.fn(),
     storeDeadlines: vi.fn(),
+    keptDeadlinesToReread: vi.fn(async () => []),
+    settleKeptDeadlines: vi.fn(),
   };
 });
 
@@ -203,6 +205,8 @@ describe('extract-deadlines', () => {
     return (await import('@mr/db')) as unknown as {
       documentsToScan: ReturnType<typeof vi.fn>;
       storeDeadlines: ReturnType<typeof vi.fn>;
+      keptDeadlinesToReread: ReturnType<typeof vi.fn>;
+      settleKeptDeadlines: ReturnType<typeof vi.fn>;
     };
   }
 
@@ -239,5 +243,44 @@ describe('extract-deadlines', () => {
     await createExtractDeadlinesHandler({ db, log }, 5)(message);
 
     expect(s.storeDeadlines).toHaveBeenCalledTimes(5);
+  });
+
+  /**
+   * The retention sweep empties an archived document's text and keeps its
+   * entries' sentences. A corrected reader has only those to go on, and an entry
+   * it no longer finds there leaves the calendar.
+   */
+  it('re-reads an archived document from the sentences it kept', async () => {
+    const s = await stubs();
+    s.documentsToScan.mockReset();
+    s.documentsToScan.mockResolvedValue([]);
+    s.settleKeptDeadlines.mockReset();
+    const court =
+      'Anılan madde hükmü, 18.06.2026 tarihinde yapılan ilk oylamada nisap sağlanamaması üzerine 01.07.2026 ' +
+      'tarihinde yapılan ikinci görüşme öncesi 20.06.2026 tarihinde yürürlüğe girmiştir.';
+    s.keptDeadlinesToReread
+      .mockResolvedValueOnce([
+        {
+          documentId: 'ruling',
+          publishedOn: '2026-07-01',
+          rows: [
+            { id: 'r1', kind: 'effective', dueOn: '2026-06-18', quote: court },
+            { id: 'r2', kind: 'effective', dueOn: '2026-06-20', quote: court },
+          ],
+        },
+        {
+          documentId: 'decision',
+          publishedOn: '2026-09-18',
+          rows: [{ id: 'k1', kind: 'effective', dueOn: '2026-09-18', quote: 'Bu Karar yayımı tarihinde yürürlüğe girer.' }],
+        },
+      ])
+      .mockResolvedValueOnce([]);
+
+    await createExtractDeadlinesHandler({ db, log })(message);
+
+    expect(s.settleKeptDeadlines.mock.calls.map((c) => [c[1], c[3]])).toEqual([
+      ['ruling', { keep: [], drop: ['r1', 'r2'] }],
+      ['decision', { keep: ['k1'], drop: [] }],
+    ]);
   });
 });

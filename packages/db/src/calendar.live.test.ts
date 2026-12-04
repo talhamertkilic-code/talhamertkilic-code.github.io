@@ -4,15 +4,18 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { DEADLINE_EXTRACTOR_VERSION, extractDeadlines } from '@mr/core';
+import { DEADLINE_EXTRACTOR_VERSION, extractDeadlines, stillFound } from '@mr/core';
 import {
   calendarFeedItems,
   documentsToScan,
   dueDeadlineReminders,
+  hasCalendarFeed,
+  keptDeadlinesToReread,
   listCalendar,
   recordDeadlineReminders,
   removeCalendarFeed,
   setCalendarFeed,
+  settleKeptDeadlines,
   storeDeadlines,
 } from './calendar.js';
 import { createDatabase, type Database } from './client.js';
@@ -156,6 +159,72 @@ describe.skipIf(!handles)('the compliance calendar', () => {
 
       await removeCalendarFeed(tx, orgId);
       expect(await calendarFeedItems(tx, second, range)).toBeNull();
+    });
+  });
+
+  /**
+   * The address is a credential that works without signing in, shown once to
+   * whoever made it. It stops when that person could no longer make one.
+   */
+  it('stops answering when the lawyer who made the address leaves the firm, or becomes an assistant', async () => {
+    await inRolledBackTx(async (tx) => {
+      const { orgId, userId, documentId } = await firmWithDraft(tx, 'probe-cal-leaver');
+      await storeDeadlines(tx, documentId, DEADLINE_EXTRACTOR_VERSION, extractDeadlines(TEXT, '2026-09-10'));
+      const range = { from: '2026-01-01', to: '2027-12-31' };
+      const token = createHash('sha256').update('leaver-token').digest('hex');
+
+      await setCalendarFeed(tx, orgId, { tokenHash: token, userId });
+      expect(await calendarFeedItems(tx, token, range)).toHaveLength(2);
+      expect(await hasCalendarFeed(tx, orgId)).not.toBeNull();
+
+      await tx.execute(sql`update memberships set role = 'assistant' where org_id = ${orgId}::uuid and user_id = ${userId}::uuid`);
+      expect(await calendarFeedItems(tx, token, range)).toBeNull();
+      expect(await hasCalendarFeed(tx, orgId)).toBeNull();
+
+      await tx.execute(sql`update memberships set role = 'lawyer' where org_id = ${orgId}::uuid and user_id = ${userId}::uuid`);
+      expect(await calendarFeedItems(tx, token, range)).toHaveLength(2);
+
+      await tx.execute(sql`delete from memberships where org_id = ${orgId}::uuid and user_id = ${userId}::uuid`);
+      expect(await calendarFeedItems(tx, token, range)).toBeNull();
+      expect(await hasCalendarFeed(tx, orgId)).toBeNull();
+    });
+  });
+
+  it('re-reads an archived document’s entries from the sentences they kept', async () => {
+    await inRolledBackTx(async (tx) => {
+      const { documentId } = await firmWithDraft(tx, 'probe-cal-archived');
+      const court =
+        'Anılan madde hükmü, 18.06.2026 tarihinde yapılan ilk oylamada nisap sağlanamaması üzerine 01.07.2026 ' +
+        'tarihinde yapılan ikinci görüşme öncesi 20.06.2026 tarihinde yürürlüğe girmiştir.';
+      const kept = 'Bu Karar yayımı tarihinde yürürlüğe girer.';
+      await tx.execute(sql`
+        update documents
+           set body_text = null, body_purged_at = now(), lifecycle = 'archived',
+               published_at = '2026-07-01T00:00:00+03:00', deadlines_scanned_version = 'd1'
+         where id = ${documentId}::uuid
+      `);
+      await tx.execute(sql`
+        insert into document_deadlines (document_id, kind, due_on, basis, quote, start_offset, end_offset, extractor_version)
+        values (${documentId}::uuid, 'effective', '2026-06-18', 'explicit_date', ${court}, 0, ${court.length}, 'd1'),
+               (${documentId}::uuid, 'effective', '2026-07-01', 'publication_date', ${kept}, 500, ${500 + kept.length}, 'd1')
+      `);
+
+      const stale = (await keptDeadlinesToReread(tx, DEADLINE_EXTRACTOR_VERSION, 1000)).find((d) => d.documentId === documentId);
+      expect(stale?.publishedOn).toBe('2026-07-01');
+      expect(stale?.rows.map((r) => r.dueOn)).toEqual(['2026-06-18', '2026-07-01']);
+
+      const found = stillFound(stale?.rows ?? [], stale?.publishedOn ?? null);
+      const rows = stale?.rows ?? [];
+      await settleKeptDeadlines(tx, documentId, DEADLINE_EXTRACTOR_VERSION, {
+        keep: rows.filter((_, i) => found[i]).map((r) => r.id),
+        drop: rows.filter((_, i) => !found[i]).map((r) => r.id),
+      });
+
+      const after = await tx.execute<{ due_on: string; extractor_version: string }>(sql`
+        select due_on::text as due_on, extractor_version from document_deadlines where document_id = ${documentId}::uuid
+      `);
+      expect([...after]).toEqual([{ due_on: '2026-07-01', extractor_version: DEADLINE_EXTRACTOR_VERSION }]);
+      expect((await keptDeadlinesToReread(tx, DEADLINE_EXTRACTOR_VERSION, 1000)).some((d) => d.documentId === documentId)).toBe(false);
     });
   });
 
