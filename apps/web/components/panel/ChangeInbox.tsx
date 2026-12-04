@@ -3,13 +3,14 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
-  AUDIENCE_LABEL,
   CHANGES,
+  DOCUMENT_AUDIENCE_LABEL,
   STATUS_LABEL,
   formatDateTr,
   type DraftStatus,
   type PublishedChange,
 } from '@/lib/panel-data';
+import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
 
 /**
  * What was published, and what still needs a look.
@@ -44,7 +45,7 @@ export function ChangeInbox() {
         change.title.toLocaleLowerCase('tr').includes(needle) ||
         change.officialRef.toLocaleLowerCase('tr').includes(needle) ||
         change.flash.subjectTr.toLocaleLowerCase('tr').includes(needle) ||
-        change.topics.some((t) => t.toLocaleLowerCase('tr').includes(needle))
+        change.topics.some((t) => TOPIC_LABELS_TR[t].toLocaleLowerCase('tr').includes(needle))
       );
     });
   }, [filter, query]);
@@ -162,15 +163,30 @@ function ChangeRow({ change }: { change: PublishedChange }) {
         <p className="cite mt-2.5 line-clamp-1 text-text-on-paper-muted/70">{change.title}</p>
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[12px] text-text-on-paper">
-            önerilen: {AUDIENCE_LABEL[change.suggestedAudience]}
-          </span>
+          {change.suggestedAudience === 'none' ? (
+            <span className="rounded-full bg-ink-900 px-2.5 py-1 text-[12px] text-text-on-ink">
+              Avukat notu · müvekkile gitmez
+            </span>
+          ) : (
+            <span className="rounded-full bg-black/[0.05] px-2.5 py-1 text-[12px] text-text-on-paper">
+              önerilen: {DOCUMENT_AUDIENCE_LABEL[change.suggestedAudience]}
+            </span>
+          )}
+          {change.licenses.map((license) => (
+            <span
+              key={license}
+              title={`Düzenleme ${LICENSE_LABELS_TR[license].toLocaleLowerCase('tr')} statüsündekilere hitap ediyor`}
+              className="rounded-full border border-seal-500/30 bg-seal-500/[0.06] px-2.5 py-1 text-[12px] text-text-on-paper"
+            >
+              {LICENSE_SHORT_TR[license]}
+            </span>
+          ))}
           {change.topics.map((topic) => (
             <span
               key={topic}
               className="rounded-full border border-black/8 px-2.5 py-1 text-[12px] text-text-on-paper-muted"
             >
-              {topic}
+              {TOPIC_LABELS_TR[topic]}
             </span>
           ))}
           <span

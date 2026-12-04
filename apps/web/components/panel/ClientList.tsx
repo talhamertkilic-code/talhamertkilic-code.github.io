@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { Dialog, DialogButton } from '@/components/ui/Dialog';
 import {
   AUDIENCE_LABEL,
   CLIENTS,
@@ -11,18 +12,31 @@ import {
   type ConsentSourceKey,
 } from '@/lib/panel-data';
 import { limitReached } from '@/lib/plan';
+import {
+  LICENSES,
+  LICENSE_SHORT_TR,
+  SECTORS,
+  SECTOR_SHORT_TR,
+  type License,
+  type Sector,
+} from '@/lib/taxonomy';
+import { EMPTY_PROFILE, ProfileChips, ProfileFields, type ProfileValue } from './ProfileFields';
 import { usePanel } from './PanelContext';
 
 /**
  * The client list.
  *
- * Two columns of substance, because two fields is all a client record holds:
- * the address, and which segments they are in. Not a simplification for the
- * screen - `recipients` has nowhere to put a name, deliberately, so a field
- * nobody agreed to collect cannot appear later.
+ * A client record is an address, the segments it belongs to, and a profile made
+ * of fixed labels - which licence the company holds, which sector it works in,
+ * which topics it follows, which language it reads. No name: `recipients` has
+ * nowhere to put one, deliberately, so a field nobody agreed to collect cannot
+ * appear later.
  *
- * Segments are the working part: they decide which regulation a client is
- * suggested for, so they are edited here rather than behind a detail page.
+ * The profile is what turns "every investor client" into "the two clients this
+ * circular actually binds", so it is one click from every row rather than
+ * behind a detail page - and the list says how many profiles are still empty,
+ * because an empty profile is the one thing standing between a firm and
+ * precise suggestions.
  *
  * Adding a client asks two things the address alone does not answer: where the
  * permission to write to them came from, and the lawyer's word that it exists.
@@ -31,43 +45,68 @@ import { usePanel } from './PanelContext';
  * it can refuse to let the record be skipped, and keep it as evidence.
  */
 
-const SEGMENT_FILTERS: { key: Audience | 'all'; label: string }[] = [
+type SegmentKey = Exclude<Audience, 'both'>;
+type ProfileFilter = 'all' | 'empty' | `l:${License}` | `s:${Sector}`;
+
+const SEGMENT_FILTERS: { key: SegmentKey | 'all'; label: string }[] = [
   { key: 'all', label: 'Tümü' },
   { key: 'investor', label: 'Yatırımcı' },
   { key: 'entrepreneur', label: 'Girişimci' },
 ];
 
+function profileOf(client: ClientRecord): ProfileValue {
+  return { sektorler: client.sektorler, lisanslar: client.lisanslar, konular: client.konular, dil: client.dil };
+}
+
+function hasProfile(client: ClientRecord): boolean {
+  return client.sektorler.length > 0 || client.lisanslar.length > 0;
+}
+
 export function ClientList() {
   const [clients, setClients] = useState<ClientRecord[]>(CLIENTS);
-  const [segment, setSegment] = useState<Audience | 'all'>('all');
+  const [segment, setSegment] = useState<SegmentKey | 'all'>('all');
+  const [profileFilter, setProfileFilter] = useState<ProfileFilter>('all');
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(false);
   const [draftEmail, setDraftEmail] = useState('');
-  const [draftSegments, setDraftSegments] = useState<Set<'investor' | 'entrepreneur'>>(
-    () => new Set(['entrepreneur']),
-  );
+  const [draftSegments, setDraftSegments] = useState<Set<SegmentKey>>(() => new Set(['entrepreneur']));
+  const [draftProfile, setDraftProfile] = useState<ProfileValue>(EMPTY_PROFILE);
   const [consentSource, setConsentSource] = useState<ConsentSourceKey | null>(null);
   const [consentNote, setConsentNote] = useState('');
   const [attested, setAttested] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<ClientRecord | null>(null);
   const panel = usePanel();
   const limit = panel.plan.clientLimit;
 
   // Opted-out records stay on the list as evidence and still hold their place:
   // the limit counts rows, the way `recipients.max` does.
-  const active = clients.filter((c) => !c.optedOut).length;
+  const active = clients.filter((c) => !c.optedOut);
   const atLimit = limitReached(panel.plan, 'client_limit', clients.length);
+  const withoutProfile = active.filter((c) => !hasProfile(c)).length;
+
+  // Only the labels this firm's clients actually hold are offered as filters:
+  // twenty licences nobody holds is a menu, not a filter.
+  const heldLicenses = useMemo(
+    () => LICENSES.filter((l) => clients.some((c) => c.lisanslar.includes(l))),
+    [clients],
+  );
+  const heldSectors = useMemo(
+    () => SECTORS.filter((s) => clients.some((c) => c.sektorler.includes(s))),
+    [clients],
+  );
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr');
     return clients.filter((client) => {
-      if (segment !== 'all' && !client.segmentler.includes(segment as 'investor' | 'entrepreneur')) {
-        return false;
-      }
+      if (segment !== 'all' && !client.segmentler.includes(segment)) return false;
+      if (profileFilter === 'empty' && hasProfile(client)) return false;
+      if (profileFilter.startsWith('l:') && !client.lisanslar.includes(profileFilter.slice(2) as License)) return false;
+      if (profileFilter.startsWith('s:') && !client.sektorler.includes(profileFilter.slice(2) as Sector)) return false;
       if (!needle) return true;
       return client.email.toLocaleLowerCase('tr').includes(needle);
     });
-  }, [clients, segment, query]);
+  }, [clients, segment, profileFilter, query]);
 
   function add() {
     const email = draftEmail.trim().toLowerCase();
@@ -102,12 +141,14 @@ export function ClientList() {
         id: `c-${Date.now()}`,
         email,
         segmentler: [...draftSegments],
+        ...draftProfile,
         consentTr: source?.labelTr ?? 'Mevcut müvekkil',
         addedAt: new Date().toISOString().slice(0, 10),
       },
       ...prev,
     ]);
     setDraftEmail('');
+    setDraftProfile(EMPTY_PROFILE);
     setConsentSource(null);
     setConsentNote('');
     setAttested(false);
@@ -137,26 +178,24 @@ export function ClientList() {
     setClients((prev) => prev.filter((c) => c.id !== id));
   }
 
-  function toggleSegment(id: string, seg: 'investor' | 'entrepreneur') {
-    setClients((prev) =>
-      prev.map((c) => {
-        if (c.id !== id) return c;
-        const next = c.segmentler.includes(seg)
-          ? c.segmentler.filter((s) => s !== seg)
-          : [...c.segmentler, seg];
-        return { ...c, segmentler: next };
-      }),
-    );
+  function save(updated: ClientRecord) {
+    setClients((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setEditing(null);
   }
 
   return (
     <div className="mx-auto max-w-[1080px]">
       {/* The number that matters is how many would receive the next send. */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Gönderime açık" value={`${active}`} sub={limit === null ? 'sınırsız' : `${limit} sınır`} />
-        <Stat label="Yatırımcı" value={`${clients.filter((c) => c.segmentler.includes('investor')).length}`} />
-        <Stat label="Girişimci" value={`${clients.filter((c) => c.segmentler.includes('entrepreneur')).length}`} />
-        <Stat label="Ayrılmış" value={`${clients.filter((c) => c.optedOut).length}`} sub="gönderim dışı" />
+        <Stat label="Gönderime açık" value={`${active.length}`} sub={limit === null ? 'sınırsız' : `${limit} sınır`} />
+        <Stat label="Yatırımcı" value={`${active.filter((c) => c.segmentler.includes('investor')).length}`} />
+        <Stat label="Girişimci" value={`${active.filter((c) => c.segmentler.includes('entrepreneur')).length}`} />
+        <Stat
+          label="Profili boş"
+          value={`${withoutProfile}`}
+          sub={withoutProfile === 0 ? 'hepsi dolu' : 'öneriler daha geniş'}
+          onClick={withoutProfile > 0 ? () => setProfileFilter('empty') : undefined}
+        />
       </div>
 
       {/* The agreement, said where the list is, while it is missing. */}
@@ -202,28 +241,62 @@ export function ClientList() {
         )}
       </div>
 
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex gap-1 rounded-xl border border-black/8 bg-paper-50 p-1">
-          {SEGMENT_FILTERS.map((item) => {
-            const on = segment === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setSegment(item.key)}
-                aria-pressed={on}
-                className={`rounded-lg px-3.5 py-2 text-[13.5px] transition-colors duration-200 ${
-                  on ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:bg-black/[0.04] hover:text-text-on-paper'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1 rounded-xl border border-black/8 bg-paper-50 p-1">
+            {SEGMENT_FILTERS.map((item) => {
+              const on = segment === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setSegment(item.key)}
+                  aria-pressed={on}
+                  className={`rounded-lg px-3.5 py-2 text-[13.5px] transition-colors duration-200 ${
+                    on ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:bg-black/[0.04] hover:text-text-on-paper'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="relative">
+            <span className="sr-only">Profile göre süz</span>
+            <select
+              value={profileFilter}
+              onChange={(e) => setProfileFilter(e.target.value as ProfileFilter)}
+              className="appearance-none rounded-xl border border-black/8 bg-paper-50 py-2.5 pl-3.5 pr-9 text-[13.5px] text-text-on-paper focus:border-seal-500/40 focus:outline-none"
+            >
+              <option value="all">Her profil</option>
+              <option value="empty">Profili boş olanlar</option>
+              {heldLicenses.length > 0 && (
+                <optgroup label="Lisans ve statü">
+                  {heldLicenses.map((l) => (
+                    <option key={l} value={`l:${l}`}>{LICENSE_SHORT_TR[l]}</option>
+                  ))}
+                </optgroup>
+              )}
+              {heldSectors.length > 0 && (
+                <optgroup label="Sektör">
+                  {heldSectors.map((s) => (
+                    <option key={s} value={`s:${s}`}>{SECTOR_SHORT_TR[s]}</option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+            <svg
+              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-text-on-paper-muted"
+              width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden
+            >
+              <path d="M3 4.5 6 7.5l3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </label>
         </div>
 
         <div className="flex gap-2">
-          <label className="relative flex-1 sm:w-[240px] sm:flex-none">
+          <label className="relative flex-1 lg:w-[240px] lg:flex-none">
             <span className="sr-only">Müvekkillerde ara</span>
             <input
               value={query}
@@ -288,15 +361,29 @@ export function ClientList() {
                 })}
               </div>
             </div>
-
-            <button
-              type="button"
-              onClick={add}
-              className="rounded-xl bg-ink-900 px-5 py-2.5 text-[13.5px] font-semibold text-text-on-ink transition-transform duration-200 hover:-translate-y-0.5"
-            >
-              Ekle
-            </button>
           </div>
+
+          <details open className="group mt-5 rounded-xl border border-black/8 bg-paper-50/60">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+              <span>
+                <span className="block text-[13px] font-medium text-text-on-paper">
+                  Profil <span className="font-normal text-text-on-paper-muted">(isteğe bağlı, önerilir)</span>
+                </span>
+                <span className="mt-0.5 block text-[12px] text-text-on-paper-muted">
+                  Lisans ve sektör girilirse öneriler isabetli olur: ödeme kuruluşlarına yönelik bir düzenleme
+                  yalnızca ödeme kuruluşu müvekkillerinize önerilir.
+                </span>
+              </span>
+              <span aria-hidden className="shrink-0 text-text-on-paper-muted transition-transform duration-300 group-open:rotate-180">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M3.5 5.5 7 9l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </span>
+            </summary>
+            <div className="border-t border-black/8 px-4 py-4">
+              <ProfileFields value={draftProfile} onChange={setDraftProfile} compact />
+            </div>
+          </details>
 
           <fieldset className="mt-5">
             <legend className="text-[13px] font-medium text-text-on-paper">
@@ -368,10 +455,19 @@ export function ClientList() {
             </p>
           )}
 
-          <p className="mt-3 text-[12px] leading-[1.6] text-text-on-paper-muted">
-            Yalnızca e-posta, segment ve onay kaydı saklanır. Segment, hangi mevzuatın bu müvekkil için
-            önerileceğini belirler — ama son kararı her zaman siz verirsiniz.
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-[60ch] text-[12px] leading-[1.6] text-text-on-paper-muted">
+              Yalnızca e-posta, segment, profil etiketleri ve onay kaydı saklanır. Öneri yalnızca öneridir;
+              son kararı her zaman siz verirsiniz.
+            </p>
+            <button
+              type="button"
+              onClick={add}
+              className="rounded-xl bg-ink-900 px-5 py-2.5 text-[13.5px] font-semibold text-text-on-ink transition-transform duration-200 hover:-translate-y-0.5"
+            >
+              Müvekkili ekle
+            </button>
+          </div>
         </div>
       )}
 
@@ -387,11 +483,26 @@ export function ClientList() {
                 <span className={`block truncate text-[14px] text-text-on-paper ${client.optedOut ? 'opacity-50' : ''}`}>
                   {client.email}
                 </span>
-                {client.optedOut && (
-                  <span className="cite text-text-on-paper-muted">
-                    abonelikten ayrıldı · gönderim dışı
-                  </span>
-                )}
+                <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {client.optedOut ? (
+                    <span className="cite text-text-on-paper-muted">abonelikten ayrıldı · gönderim dışı</span>
+                  ) : hasProfile(client) || client.dil === 'en' ? (
+                    <ProfileChips sektorler={client.sektorler} lisanslar={client.lisanslar} dil={client.dil} />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(client)}
+                      className="cite rounded-full border border-dashed border-black/20 px-2 py-0.5 text-text-on-paper-muted transition-colors hover:border-seal-500/50 hover:text-seal-600"
+                    >
+                      profil yok · ekle
+                    </button>
+                  )}
+                  {client.konular.length > 0 && !client.optedOut && (
+                    <span className="cite text-text-on-paper-muted" title="Yalnızca seçilen konular için önerilir">
+                      {client.konular.length} konu
+                    </span>
+                  )}
+                </span>
               </span>
 
               {/* Segments toggle in place: the field that decides suggestions is
@@ -404,7 +515,12 @@ export function ClientList() {
                       key={seg}
                       type="button"
                       disabled={client.optedOut}
-                      onClick={() => toggleSegment(client.id, seg)}
+                      onClick={() =>
+                        save({
+                          ...client,
+                          segmentler: on ? client.segmentler.filter((s) => s !== seg) : [...client.segmentler, seg],
+                        })
+                      }
                       aria-pressed={on}
                       className={`rounded-full px-2.5 py-1 text-[12px] transition-colors duration-200 disabled:cursor-not-allowed ${
                         on
@@ -422,42 +538,112 @@ export function ClientList() {
                 {client.consentTr}
               </span>
 
-              <button
-                type="button"
-                onClick={() => remove(client.id)}
-                aria-label={`${client.email} adresini listeden çıkar`}
-                className="shrink-0 rounded-lg px-2 py-1.5 text-text-on-paper-muted opacity-35 transition-all duration-200 hover:bg-seal-500/10 hover:text-seal-600 focus-visible:opacity-100 group-hover:opacity-100"
-              >
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
-                  <path d="M3 3.5h8M5.5 3.5V2.5h3v1M4.5 3.5l.5 8h4l.5-8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+              <span className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  disabled={client.optedOut}
+                  onClick={() => setEditing(client)}
+                  aria-label={`${client.email} profilini düzenle`}
+                  className="rounded-lg px-2 py-1.5 text-[12.5px] text-text-on-paper-muted transition-colors duration-200 hover:bg-black/[0.05] hover:text-text-on-paper disabled:opacity-30"
+                >
+                  Profil
+                </button>
+                <button
+                  type="button"
+                  onClick={() => remove(client.id)}
+                  aria-label={`${client.email} adresini listeden çıkar`}
+                  className="rounded-lg px-2 py-1.5 text-text-on-paper-muted opacity-35 transition-all duration-200 hover:bg-seal-500/10 hover:text-seal-600 focus-visible:opacity-100 group-hover:opacity-100"
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
+                    <path d="M3 3.5h8M5.5 3.5V2.5h3v1M4.5 3.5l.5 8h4l.5-8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </span>
             </li>
           ))}
         </ul>
 
         {visible.length === 0 && (
           <p className="px-5 py-14 text-center text-[14px] text-text-on-paper-muted">
-            Aramanıza uyan müvekkil yok.
+            {profileFilter === 'empty' ? 'Profili boş müvekkil kalmadı.' : 'Aramanıza uyan müvekkil yok.'}
           </p>
         )}
       </div>
 
       <p className="mt-4 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
-        Müvekkilden yalnızca e-posta ve segment saklanır — ad tutulmaz. Abonelikten çıkan bir
-        müvekkil listede kalır ama gönderim dışıdır: kaydı silmek, rızanın kanıtını da silmek
-        olurdu.
+        Müvekkilden yalnızca e-posta, segment ve sabit listelerden seçilen profil etiketleri saklanır — ad,
+        not ya da serbest metin tutulmaz. Abonelikten çıkan bir müvekkil listede kalır ama gönderim dışıdır:
+        kaydı silmek, rızanın kanıtını da silmek olurdu.
       </p>
+
+      {editing && <EditProfileDialog client={editing} onClose={() => setEditing(null)} onSave={save} />}
     </div>
   );
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function EditProfileDialog({
+  client,
+  onClose,
+  onSave,
+}: {
+  client: ClientRecord;
+  onClose: () => void;
+  onSave: (next: ClientRecord) => void;
+}) {
+  const [profile, setProfile] = useState<ProfileValue>(profileOf(client));
+
   return (
-    <div className="rounded-card border border-black/8 bg-paper-50 px-4 py-3.5">
+    <Dialog
+      open
+      onClose={onClose}
+      size="lg"
+      eyebrow="Müvekkil profili"
+      title={client.email}
+      description="Profil, hangi yayının bu müvekkile önerileceğini belirler. Boş bırakılan alan hiçbir yayını elemez."
+      footer={
+        <>
+          <DialogButton variant="quiet" onClick={onClose}>
+            Vazgeç
+          </DialogButton>
+          <DialogButton variant="primary" onClick={() => onSave({ ...client, ...profile })}>
+            Kaydet
+          </DialogButton>
+        </>
+      }
+    >
+      <ProfileFields value={profile} onChange={setProfile} />
+    </Dialog>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  sub,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  onClick?: () => void;
+}) {
+  const body = (
+    <>
       <p className="eyebrow text-text-on-paper-muted">{label}</p>
       <p className="display mt-1.5 text-[26px] leading-none text-text-on-paper">{value}</p>
       {sub && <p className="cite mt-1 text-text-on-paper-muted">{sub}</p>}
-    </div>
+    </>
   );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="rounded-card border border-brass-400/35 bg-brass-400/[0.06] px-4 py-3.5 text-left transition-colors duration-200 hover:border-brass-400/60"
+      >
+        {body}
+      </button>
+    );
+  }
+  return <div className="rounded-card border border-black/8 bg-paper-50 px-4 py-3.5">{body}</div>;
 }

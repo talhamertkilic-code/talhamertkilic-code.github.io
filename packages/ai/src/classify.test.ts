@@ -7,6 +7,7 @@ import {
   estimateClassifyCostUsd,
   needsHumanTriage,
   shouldDrop,
+  summaryLensesFor,
   type Classification,
 } from './classify.js';
 
@@ -14,6 +15,9 @@ function c(over: Partial<Classification> = {}): Classification {
   return {
     audience: 'none',
     topics: [],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: false,
     urgency: 'info',
     effectiveFrom: null,
     confidence: 95,
@@ -37,9 +41,33 @@ describe('shouldDrop', () => {
     expect(shouldDrop(c({ audience: 'none', confidence: 40 }))).toBe(false);
   });
 
+  /**
+   * The gap this closes: a change to civil procedure concerns no founder and no
+   * fund, came back `none`, and was dropped - so a litigator never heard about
+   * the rules of their own cases.
+   */
+  it('keeps a document that concerns no business client but matters to legal practice', () => {
+    expect(shouldDrop(c({ audience: 'none', practiceRelevant: true, confidence: 99 }))).toBe(false);
+  });
+
   it('never drops a document judged relevant, however unsure', () => {
     expect(shouldDrop(c({ audience: 'both', confidence: 10 }))).toBe(false);
     expect(shouldDrop(c({ audience: 'investor', confidence: 99 }))).toBe(false);
+  });
+});
+
+describe('summaryLensesFor', () => {
+  it('writes a practice-only document up once, for the lawyer', () => {
+    expect(summaryLensesFor({ audience: 'none', practiceRelevant: true })).toEqual(['practice']);
+  });
+
+  it('keeps the client lenses for documents that concern clients', () => {
+    expect(summaryLensesFor({ audience: 'both', practiceRelevant: true })).toEqual(['entrepreneur', 'investor']);
+    expect(summaryLensesFor({ audience: 'investor', practiceRelevant: false })).toEqual(['investor']);
+  });
+
+  it('has nothing to write for a document that concerns nobody', () => {
+    expect(summaryLensesFor({ audience: 'none', practiceRelevant: false })).toEqual([]);
   });
 });
 
@@ -86,6 +114,15 @@ describe('classificationSchema', () => {
 
   it('rejects an audience outside the four we handle', () => {
     expect(classificationSchema.safeParse({ ...c(), audience: 'lawyer' }).success).toBe(false);
+  });
+
+  it('rejects a sector or licence that is not on the closed list', () => {
+    expect(classificationSchema.safeParse({ ...c(), sectors: ['bakkal'] }).success).toBe(false);
+    expect(classificationSchema.safeParse({ ...c(), licenses: ['avukat'] }).success).toBe(false);
+  });
+
+  it('tells the model an empty sector list is the safe answer', () => {
+    expect(CLASSIFIER_SYSTEM_PROMPT_TR).toContain('boş liste kimseyi elemez');
   });
 });
 

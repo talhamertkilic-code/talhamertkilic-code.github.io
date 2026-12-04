@@ -1,4 +1,14 @@
 import { z } from 'zod';
+import {
+  LICENSES,
+  LICENSE_LABELS_TR,
+  SECTORS,
+  SECTOR_LABELS_TR,
+  TOPIC_LABELS_TR,
+  licenseSchema,
+  sectorSchema,
+  topicSchema,
+} from '@mr/core';
 
 /**
  * Classification: does this document concern anyone we serve, and how urgently?
@@ -19,13 +29,25 @@ export const classificationSchema = z.object({
    * here and never reaches the summariser.
    */
   audience: z.enum(['entrepreneur', 'investor', 'both', 'none']),
-  topics: z.array(
-    z.enum([
-      'tax', 'capital_markets', 'banking', 'data_protection', 'competition',
-      'labour', 'intellectual_property', 'incentives_and_grants', 'foreign_trade',
-      'energy', 'insurance', 'public_procurement', 'aml_and_fx', 'corporate',
-    ]),
-  ),
+  topics: z.array(topicSchema),
+  /**
+   * The sectors the instrument is addressed to - empty when it is general. Only
+   * a document that names its addressees narrows who is suggested, so an empty
+   * list is the safe answer and the common one.
+   */
+  sectors: z.array(sectorSchema),
+  /** The regulated statuses it is addressed to ("ödeme kuruluşları"). Empty when general. */
+  licenses: z.array(licenseSchema),
+  /**
+   * Does a practising lawyer need to know this, whoever the clients are?
+   *
+   * The audience split is about business clients, and a change to civil
+   * procedure, court fees or family law concerns neither founders nor funds -
+   * so it came back `none` and was dropped, and a litigator never heard about
+   * the rules of their own cases. This keeps those documents, for the lawyer's
+   * inbox only: `none` still reaches no client.
+   */
+  practiceRelevant: z.boolean(),
   urgency: z.enum(['critical', 'high', 'normal', 'info']),
   /** ISO date when the obligation starts to bind, if the text states one. */
   effectiveFrom: z.string().nullable(),
@@ -49,7 +71,28 @@ export type Classification = z.infer<typeof classificationSchema>;
 export const MIN_CONFIDENCE_TO_DROP = 70;
 
 export function shouldDrop(classification: Classification): boolean {
-  return classification.audience === 'none' && classification.confidence >= MIN_CONFIDENCE_TO_DROP;
+  return (
+    classification.audience === 'none' &&
+    !classification.practiceRelevant &&
+    classification.confidence >= MIN_CONFIDENCE_TO_DROP
+  );
+}
+
+/**
+ * The lenses a document is summarised through.
+ *
+ * Business clients read through the entrepreneur and investor lenses; a document
+ * that concerns neither but matters to legal practice is written up once, for the
+ * lawyer. Empty only for a document that is being dropped anyway.
+ */
+export function summaryLensesFor(
+  classification: Pick<Classification, 'audience' | 'practiceRelevant'>,
+): ('entrepreneur' | 'investor' | 'practice')[] {
+  if (classification.audience === 'both') return ['entrepreneur', 'investor'];
+  if (classification.audience === 'entrepreneur' || classification.audience === 'investor') {
+    return [classification.audience];
+  }
+  return classification.practiceRelevant ? ['practice'] : [];
 }
 
 /** Low-confidence documents are kept and flagged rather than silently discarded. */
@@ -88,6 +131,26 @@ export const CLASSIFIER_SYSTEM_PROMPT_TR = [
   '- high: yakın zamanda yükümlülük doğuruyor',
   '- normal: rutin düzenleme',
   '- info: dolaylı ilgili, bilgi amaçlı',
+  '',
+  'practiceRelevant: bu belgeyi müvekkilleri kim olursa olsun bir AVUKATIN kendi',
+  'mesleki takibi için bilmesi gerekiyor mu? true örnekleri: yargılama usulü, icra ve',
+  'iflas, harç ve avukatlık ücret tarifeleri, arabuluculuk, ceza ve ceza muhakemesi,',
+  'aile ve miras hukuku, kira ve tapu, tüketici hukuku, idari yargı, yüksek mahkeme',
+  'kararları. Atama, ihale ilanı, tek bir kişiye/taşınmaza ilişkin karar: false.',
+  'audience none olsa bile practiceRelevant true olabilir; o belge yalnızca avukata',
+  'gösterilir, hiçbir müvekkile gitmez.',
+  '',
+  'sectors: belge BELİRLİ sektörlere yöneliyorsa onları seç; herkesi ilgilendiren genel',
+  'bir düzenlemeyse (ör. tüm şirketler için vergi) BOŞ bırak. Emin değilsen boş bırak:',
+  'boş liste kimseyi elemez, yanlış etiket ilgili müvekkili dışarıda bırakır.',
+  ...SECTORS.map((key) => `- ${key}: ${SECTOR_LABELS_TR[key]}`),
+  '',
+  'licenses: belge yalnızca belirli bir lisans/statü sahiplerine hitap ediyorsa seç',
+  '(ör. "elektronik para kuruluşları", "halka açık ortaklıklar"). Genel düzenlemede BOŞ.',
+  ...LICENSES.map((key) => `- ${key}: ${LICENSE_LABELS_TR[key]}`),
+  '',
+  'topics: belgenin konuları (birden fazla olabilir).',
+  ...topicSchema.options.map((key) => `- ${key}: ${TOPIC_LABELS_TR[key]}`),
   '',
   'confidence: ne kadar eminsin (0-100).',
   'ÖNEMLİ: emin değilsen düşük confidence ver. Yanlışlıkla "none" demek,',

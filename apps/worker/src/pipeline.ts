@@ -45,6 +45,7 @@ import {
 import {
   createOpenAiClassifier,
   shouldDrop,
+  summaryLensesFor,
   needsHumanTriage,
   summarise,
   createAnthropic,
@@ -1354,7 +1355,7 @@ export async function runResmiGazete(
       if (known) {
         const cached = await findCachedSummaries(
           deps.db, known.id, PROMPT_VERSION, styles,
-          ['entrepreneur', 'investor'],
+          ['entrepreneur', 'investor', 'practice'],
         );
 
         if (cached.length > 0) {
@@ -1436,6 +1437,9 @@ export async function runResmiGazete(
         documentId: doc.id,
         audience: classification.audience,
         topics: classification.topics,
+        sectors: classification.sectors,
+        licenses: classification.licenses,
+        practiceRelevant: classification.practiceRelevant,
         urgency: classification.urgency,
         effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
         confidence: classification.confidence,
@@ -1463,11 +1467,10 @@ export async function runResmiGazete(
       continue;
     }
 
-    // Which audiences this document actually speaks to.
-    const audiences =
-      classification.audience === 'both'
-        ? (['entrepreneur', 'investor'] as const)
-        : ([classification.audience] as ('entrepreneur' | 'investor')[]);
+    // Which lenses this document is written up through: the client audiences it
+    // speaks to, or - for a document that concerns no client but matters to legal
+    // practice - once, for the lawyer.
+    const audiences = summaryLensesFor(classification);
 
     const summaries: ProcessedItem['summaries'] = [];
     const citations: string[] = [];

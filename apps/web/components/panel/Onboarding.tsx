@@ -65,7 +65,7 @@ export function Onboarding() {
     {
       key: 'clients',
       title: 'Müvekkillerini ekle',
-      body: 'E-posta, segment ve her kişi için onayın kaynağı. ETK’da ispat yükü gönderene aittir; kayıt bunu sizin için tutar.',
+      body: 'E-posta, segment, isterseniz sektör ve lisans; her kişi için onayın kaynağı. ETK’da ispat yükü gönderene aittir; kayıt bunu sizin için tutar.',
       done: delivers && panel.dpaAcceptedAt !== null && CLIENTS.length > 0,
       locked: !delivers,
       action: delivers

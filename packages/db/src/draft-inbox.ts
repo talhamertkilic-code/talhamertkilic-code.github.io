@@ -153,6 +153,10 @@ export interface DraftRecipient {
   recipientId: string;
   email: string;
   segments: string[];
+  /** The client's profile, so the screen can show it beside the match reason. */
+  sectors: string[];
+  licenses: string[];
+  language: string;
   selection: 'suggested' | 'added_by_lawyer' | 'removed_by_lawyer';
   /** Why the engine proposed them - what the screen shows next to each name. */
   matchReason: Record<string, unknown>;
@@ -173,7 +177,7 @@ export async function draftRecipients(
 ): Promise<DraftRecipient[]> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<Record<string, unknown>>(sql`
-      select dr.recipient_id, r.email, r.segments,
+      select dr.recipient_id, r.email, r.segments, r.sectors, r.licenses, r.language,
              dr.selection::text as selection, dr.match_reason, dr.decided_at
       from draft_recipients dr
       join recipients r on r.id = dr.recipient_id
@@ -185,6 +189,9 @@ export async function draftRecipients(
       recipientId: String(r.recipient_id),
       email: String(r.email),
       segments: (r.segments as string[]) ?? [],
+      sectors: (r.sectors as string[]) ?? [],
+      licenses: (r.licenses as string[]) ?? [],
+      language: String(r.language ?? 'tr'),
       selection: String(r.selection) as DraftRecipient['selection'],
       matchReason: (r.match_reason ?? {}) as Record<string, unknown>,
       decidedAt: r.decided_at ? new Date(String(r.decided_at)) : null,
@@ -212,9 +219,10 @@ export async function changeDraftRecipient(
   input: { draftId: string; recipientId: string; change: RecipientChange; userId: string },
 ): Promise<{ changed: boolean }> {
   return withTenant(db, orgId, async (tx) => {
-    const draftRows = await tx.execute<{ status: string }>(sql`
-      select status::text as status from drafts
-      where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
+    const draftRows = await tx.execute<{ status: string; lens: string }>(sql`
+      select d.status::text as status, s.audience as lens
+        from drafts d join summaries s on s.id = d.summary_id
+       where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
     `);
     const status = draftRows[0]?.status;
     if (!status) throw new ApprovalRefusedError('Taslak bulunamadı.');
@@ -223,14 +231,36 @@ export async function changeDraftRecipient(
         `"${status}" durumundaki bir taslağın alıcı listesi değiştirilemez.`,
       );
     }
+    // The practice lens is written for the lawyer - pending files, filing
+    // deadlines, fees - and says so in its own words. It is not a segment, and a
+    // client added to it would receive a note addressed to their own lawyer.
+    if (input.change === 'add' && draftRows[0]?.lens === 'practice') {
+      throw new ApprovalRefusedError(
+        'Bu özet avukatın kendi takibi için yazıldı; müvekkile gönderilmez.',
+      );
+    }
 
     // The recipient has to be this firm's, and still active. Without this check a
     // lawyer could name any uuid and attach a stranger to their own draft.
-    const owned = await tx.execute<{ n: number }>(sql`
-      select count(*)::int as n from recipients
-      where id = ${input.recipientId}::uuid and org_id = ${orgId}::uuid and deleted_at is null
+    const owned = await tx.execute<{ opted_out: boolean; suppressed: boolean }>(sql`
+      select (r.opted_out_at is not null) as opted_out,
+             exists (
+               select 1 from suppression_list s where s.org_id = r.org_id and s.email = r.email
+             ) as suppressed
+        from recipients r
+       where r.id = ${input.recipientId}::uuid and r.org_id = ${orgId}::uuid and r.deleted_at is null
     `);
-    if (owned[0]?.n !== 1) throw new ApprovalRefusedError('Müvekkil bulunamadı.');
+    const client = owned[0];
+    if (!client) throw new ApprovalRefusedError('Müvekkil bulunamadı.');
+    // A lawyer may overrule the engine's judgement of relevance, never a person's
+    // own "stop". Adding them would put an address on an approved list that the
+    // send-time gate then silently drops - the lawyer's name on an email that
+    // never leaves, to somebody who asked not to get it.
+    if (input.change === 'add' && (client.opted_out || client.suppressed)) {
+      throw new ApprovalRefusedError(
+        'Bu müvekkil abonelikten ayrılmış ya da adresi gönderim dışı; listeye eklenemez.',
+      );
+    }
 
     const selection = input.change === 'add' ? 'added_by_lawyer' : 'removed_by_lawyer';
 

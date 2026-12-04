@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
 import {
-  AUDIENCE_LABEL,
   CLIENTS,
   formatDateTr,
   formatDateTimeTr,
@@ -12,10 +11,20 @@ import {
   type PublishedChange,
 } from '@/lib/panel-data';
 import { summaryFor } from '@/lib/summaries';
+import type { TargetDocument } from '@/lib/targeting';
+import { LICENSE_LABELS_TR, SECTOR_LABELS_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
 import { SourceText } from './SourceText';
 import { StylePicker } from './StylePicker';
-import { RecipientPicker, type AudienceFilter } from './RecipientPicker';
+import { RecipientPicker, chosenRecipients, type RecipientSelection } from './RecipientPicker';
 import { usePanel } from './PanelContext';
+
+type Lens = GeneratedSummary['audience'];
+
+const LENS_LABEL: Record<Lens, string> = {
+  entrepreneur: 'Girişimci bakışı',
+  investor: 'Yatırımcı bakışı',
+  practice: 'Avukat notu',
+};
 
 /**
  * Reviewing one published change.
@@ -52,25 +61,44 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const [litQuote, setLitQuote] = useState<string | null>(null);
   const [showText, setShowText] = useState(true);
 
-  const suggested = change.suggestedAudience;
-  const [filter, setFilter] = useState<AudienceFilter>(
-    suggested === 'both' ? 'all' : suggested,
+  // What targeting reads about this document: the same four fields the API's
+  // fan-out reads from `document_tags`.
+  const document = useMemo<TargetDocument>(
+    () => ({
+      audience: change.suggestedAudience,
+      topics: change.topics,
+      sectors: change.sectors,
+      licenses: change.licenses,
+    }),
+    [change],
   );
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const practiceOnly = change.suggestedAudience === 'none';
+  const [selection, setSelection] = useState<RecipientSelection>({ removed: new Set(), added: new Set() });
   const [confirming, setConfirming] = useState(false);
   const [approved, setApproved] = useState<null | { at: Date; count: number; queued: boolean }>(null);
   const panel = usePanel();
-  const delivers = panel.allows('delivery');
+  const delivers = panel.allows('delivery') && !practiceOnly;
 
-  const audience: 'investor' | 'entrepreneur' =
-    filter === 'entrepreneur' ? 'entrepreneur' : 'investor';
+  // The lens the summary is written through. A document for both audiences is
+  // summarised twice, once each way; the lawyer picks which to read and send.
+  const [lens, setLens] = useState<Lens>(
+    practiceOnly ? 'practice' : change.suggestedAudience === 'entrepreneur' ? 'entrepreneur' : 'investor',
+  );
+  const audience = lens;
 
-  const chosen = useMemo(() => {
-    const sendable = CLIENTS.filter((c) => !c.optedOut);
-    const inFilter =
-      filter === 'all' ? sendable : sendable.filter((c) => c.segmentler.includes(filter));
-    return inFilter.filter((c) => !excluded.has(c.id));
-  }, [filter, excluded]);
+  const chosen = useMemo(() => chosenRecipients(document, CLIENTS, selection), [document, selection]);
+  const englishReaders = chosen.filter((c) => c.dil === 'en').length;
+
+  /** The same style, read through the other audience's lens. */
+  function switchLens(next: Lens) {
+    if (next === lens) return;
+    setLens(next);
+    const rewritten = summaryFor(change, summary.style, next);
+    setSummary(rewritten);
+    setSubject(rewritten.subjectTr);
+    setBody(rewritten.bodyTr);
+    setEditing(false);
+  }
 
   async function pickStyle(style: string) {
     if (style === summary.style) return;
@@ -146,11 +174,41 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                       key={topic}
                       className="rounded-full border border-black/8 px-2.5 py-0.5 text-[12px] text-text-on-paper-muted"
                     >
-                      {topic}
+                      {TOPIC_LABELS_TR[topic]}
                     </span>
                   ))}
                 </span>
               </div>
+
+              {/* Who the instrument itself says it is for. The line that makes the
+                  recipient list checkable: a lawyer who reads "Ödeme kuruluşu"
+                  here knows why the bank client is not on the list. */}
+              {(change.licenses.length > 0 || change.sectors.length > 0 || practiceOnly) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-paper-100 px-3.5 py-2.5">
+                  <span className="eyebrow text-text-on-paper-muted">Kime hitap ediyor</span>
+                  {practiceOnly ? (
+                    <span className="text-[13px] text-text-on-paper">
+                      Müvekkillerinize değil, size: yargılama ve meslek pratiği.
+                    </span>
+                  ) : (
+                    <>
+                      {change.licenses.map((license) => (
+                        <span
+                          key={license}
+                          className="rounded-full border border-seal-500/30 bg-seal-500/[0.06] px-2.5 py-0.5 text-[12px] text-text-on-paper"
+                        >
+                          {LICENSE_LABELS_TR[license]}
+                        </span>
+                      ))}
+                      {change.sectors.map((sector) => (
+                        <span key={sector} className="rounded-full bg-brass-400/15 px-2.5 py-0.5 text-[12px] text-text-on-paper">
+                          {SECTOR_LABELS_TR[sector]}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </section>
 
@@ -163,8 +221,28 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                   {summary.style === 'flash'
                     ? 'belge geldiğinde üretildi'
                     : `${formatDateTimeTr(summary.generatedAt)} · ${summary.model}`}
+                  {' · '}
+                  {LENS_LABEL[lens]}
                 </p>
               </div>
+              {change.suggestedAudience === 'both' && (
+                <div className="flex gap-1 rounded-lg border border-black/8 bg-white p-1" role="radiogroup" aria-label="Özetin bakışı">
+                  {(['entrepreneur', 'investor'] as const).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="radio"
+                      aria-checked={lens === key}
+                      onClick={() => switchLens(key)}
+                      className={`rounded-md px-2.5 py-1 text-[12px] transition-colors duration-200 ${
+                        lens === key ? 'bg-ink-900 text-text-on-ink' : 'text-text-on-paper-muted hover:text-text-on-paper'
+                      }`}
+                    >
+                      {key === 'entrepreneur' ? 'Girişimci' : 'Yatırımcı'}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setEditing((v) => !v)}
@@ -336,21 +414,23 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
         {/* ------------------------------ right rail ------------------------- */}
         <aside className="space-y-5 lg:sticky lg:top-[88px]">
-          {delivers ? (
+          {practiceOnly ? (
+            <section className="rounded-card border border-black/8 bg-paper-50 p-5">
+              <p className="eyebrow text-text-on-paper-muted">Avukat notu · müvekkile gitmez</p>
+              <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
+                Bu yayın hiçbir müvekkil segmentini değil, sizin pratiğinizi ilgilendiriyor: özet size
+                göre yazıldı ve kimseye gönderilmez.
+              </p>
+              <p className="mt-2 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
+                Onay, notu arşivinize alır. Yürürlük tarihi ve süreler uyum takviminize düşer.
+              </p>
+            </section>
+          ) : delivers ? (
             <RecipientPicker
+              document={document}
               clients={CLIENTS}
-              suggested={suggested}
-              filter={filter}
-              onFilter={setFilter}
-              excluded={excluded}
-              onToggle={(id) =>
-                setExcluded((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                })
-              }
+              selection={selection}
+              onChange={setSelection}
               limit={panel.plan.clientLimit}
             />
           ) : (
@@ -448,7 +528,8 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               </button>
 
               <p className="cite mt-2.5 text-center text-text-on-paper-muted">
-                {summary.styleNameTr} · {AUDIENCE_LABEL[audience]} bakışı
+                {summary.styleNameTr} · {LENS_LABEL[lens]}
+                {delivers && englishReaders > 0 ? ` · ${englishReaders} alıcıya İngilizce` : ''}
               </p>
 
               <div className="mt-3 flex gap-2">

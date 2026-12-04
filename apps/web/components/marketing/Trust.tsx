@@ -45,7 +45,7 @@ const RULES = [
   {
     n: '06',
     title: 'Yalnızca gerekeni tutarız',
-    body: 'Müvekkilden e-posta adresi ve segment; adını bile tutmayız. Sizden de büro adı, adres ya da fatura bilgisi istemeyiz. Tutulmayan veri çalınamaz.',
+    body: 'Müvekkilden e-posta adresi, segment ve sabit listelerden seçilen profil etiketleri; adını bile tutmayız. Sizden de büro adı, adres ya da fatura bilgisi istemeyiz. Tutulmayan veri çalınamaz.',
     tag: 'KVKK · ETK',
   },
 ];

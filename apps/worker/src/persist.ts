@@ -81,6 +81,11 @@ export interface PersistTagsInput {
   documentId: string;
   audience: string;
   topics: string[];
+  /** The sectors and licences the instrument is addressed to; empty when general. */
+  sectors: string[];
+  licenses: string[];
+  /** Matters to a practising lawyer whoever the clients are. See `classificationSchema`. */
+  practiceRelevant: boolean;
   urgency: string;
   effectiveFrom: Date | null;
   confidence: number;
@@ -90,18 +95,24 @@ export interface PersistTagsInput {
 export async function upsertTags(db: Database, input: PersistTagsInput): Promise<void> {
   await db.execute(sql`
     insert into document_tags
-      (document_id, audience, topics, urgency, effective_from, confidence, classifier_version)
+      (document_id, audience, topics, sectors, licenses, practice_relevant,
+       urgency, effective_from, confidence, classifier_version)
     values (
       -- sql.param keeps the array as ONE bind parameter. Interpolating it
       -- directly makes drizzle spread the elements into ($3, $4), which Postgres
       -- reads as a record and refuses to cast to text[].
       ${input.documentId}::uuid, ${input.audience}, ${sql.param(input.topics)}::text[],
+      ${sql.param(input.sectors)}::text[], ${sql.param(input.licenses)}::text[],
+      ${input.practiceRelevant},
       ${input.urgency}, ${input.effectiveFrom?.toISOString() ?? null}::timestamptz,
       ${input.confidence}, ${input.classifierVersion}
     )
     on conflict (document_id) do update set
       audience = excluded.audience,
       topics = excluded.topics,
+      sectors = excluded.sectors,
+      licenses = excluded.licenses,
+      practice_relevant = excluded.practice_relevant,
       urgency = excluded.urgency,
       effective_from = excluded.effective_from,
       confidence = excluded.confidence,

@@ -1,3 +1,6 @@
+import type { Language, License, Sector, Topic } from './taxonomy';
+import type { DocumentAudience } from './targeting';
+
 /**
  * Stand-in data for the working panel, shaped exactly like the API's replies.
  *
@@ -43,7 +46,8 @@ export interface Citation {
 export interface GeneratedSummary {
   style: string;
   styleNameTr: string;
-  audience: Exclude<Audience, 'both'>;
+  /** The lens it was written through; `practice` is for the lawyer and reaches no client. */
+  audience: Exclude<Audience, 'both'> | 'practice';
   subjectTr: string;
   bodyTr: string;
   citations: Citation[];
@@ -54,9 +58,20 @@ export interface GeneratedSummary {
 
 export interface ClientRecord {
   id: string;
-  /** The only thing held about a client, besides their segments. */
+  /** The only contact detail held about a client. No name, anywhere. */
   email: string;
   segmentler: Exclude<Audience, 'both'>[];
+  /**
+   * The profile: closed lists, every one optional, none free text (CLAUDE.md red
+   * line #6). Empty narrows nothing - the client is suggested for everything
+   * their segment covers - so a firm that never fills it in loses nothing.
+   */
+  sektorler: Sector[];
+  lisanslar: License[];
+  /** Topic narrowing. Empty means every topic in the segment. */
+  konular: Topic[];
+  /** The language their alerts are written in. */
+  dil: Language;
   consentTr: string;
   addedAt: string;
   optedOut?: boolean;
@@ -75,10 +90,21 @@ export interface PublishedChange {
   /** When we fetched it. Different from publication, and worth showing. */
   observedAt: string;
   /** The classifier's read. A suggestion the lawyer may ignore. */
-  suggestedAudience: Audience;
+  suggestedAudience: DocumentAudience;
   audienceConfidence: number;
   urgency: Urgency;
-  topics: string[];
+  topics: Topic[];
+  /**
+   * Who the instrument names as its addressees - "ödeme kuruluşları", "halka
+   * açık ortaklıklar". Empty when it is general, which is most of the time.
+   */
+  sectors: Sector[];
+  licenses: License[];
+  /**
+   * Concerns no business client but matters to a practising lawyer: procedure,
+   * fees, family law. Written up once, for the lawyer, and sent to nobody.
+   */
+  practiceRelevant: boolean;
   /** Produced with the document. The notification's own content. */
   flash: GeneratedSummary;
   /** Styles already generated for this document, flash included. */
@@ -122,6 +148,14 @@ b) İstisna kapsamında olup da sonradan bu kriterleri aşan veri sorumluları, 
 
 c) Bu Karar yayımı tarihinde yürürlüğe girer.`;
 
+const ARB_TEXT = `MADDE 1 — 31/12/2025 tarihli ve 33124 sayılı Resmî Gazete'de yayımlanan Arabuluculuk Asgari Ücret Tarifesinin ikinci kısmının birinci bölümünde yer alan tablo, dava şartı olarak arabulucuya başvurulan uyuşmazlıklarda ilk iki saatlik ücret ve taraf sayısına göre belirlenen saat ücretleri bakımından yeniden düzenlenmiştir.
+
+MADDE 2 — Bu Tebliğ ile belirlenen ücretler, bu tarihten sonra başlayan arabuluculuk süreçlerine uygulanır. Bu Tebliğin yürürlüğe girdiği tarihte devam eden arabuluculuk süreçleri, başladıkları tarihte yürürlükte bulunan tarifeye göre tamamlanır.
+
+MADDE 3 — Bu Tebliğ 1/1/2027 tarihinde yürürlüğe girer.
+
+MADDE 4 — Bu Tebliğ hükümlerini Adalet Bakanı yürütür.`;
+
 const TBK_TEXT = `MADDE 1 — Bu Tebliğin amacı, 11/1/2011 tarihli ve 6098 sayılı Türk Borçlar Kanununun 344 üncü maddesi uyarınca konut ve çatılı işyeri kiralarında kira bedelinin belirlenmesine ilişkin usul ve esasları düzenlemektir.
 
 MADDE 2 — Kira bedelinin belirlenmesinde esas alınacak değişim oranı, Türkiye İstatistik Kurumu tarafından açıklanan tüketici fiyat endeksinin on iki aylık ortalamalara göre değişim oranıdır.
@@ -131,7 +165,7 @@ MADDE 3 — İkinci maddede belirtilen oran, kira döneminin başladığı aydan
 function flash(
   subjectTr: string,
   bodyTr: string,
-  audience: Exclude<Audience, 'both'>,
+  audience: GeneratedSummary['audience'],
   citations: Citation[],
   generatedAt: string,
 ): GeneratedSummary {
@@ -162,7 +196,10 @@ export const CHANGES: PublishedChange[] = [
     suggestedAudience: 'investor',
     audienceConfidence: 91,
     urgency: 'critical',
-    topics: ['ödeme sistemleri', 'uyum'],
+    topics: ['banking', 'aml_and_fx'],
+    sectors: ['fintech_payments'],
+    licenses: ['payment_institution', 'e_money_institution'],
+    practiceRelevant: false,
     fullText: RG_33364_TEXT,
     bodySource: 'published',
     flash: flash(
@@ -219,7 +256,10 @@ export const CHANGES: PublishedChange[] = [
     suggestedAudience: 'both',
     audienceConfidence: 78,
     urgency: 'normal',
-    topics: ['kvkk', 'uyum'],
+    topics: ['data_protection'],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: false,
     fullText: KVKK_TEXT,
     bodySource: 'ocr',
     flash: flash(
@@ -264,7 +304,10 @@ export const CHANGES: PublishedChange[] = [
     suggestedAudience: 'entrepreneur',
     audienceConfidence: 84,
     urgency: 'normal',
-    topics: ['kira', 'borçlar hukuku'],
+    topics: ['real_estate'],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: true,
     fullText: TBK_TEXT,
     bodySource: 'published',
     flash: flash(
@@ -296,18 +339,71 @@ export const CHANGES: PublishedChange[] = [
     ),
     generated: [],
   },
+  {
+    id: 'd-4',
+    status: 'pending_review',
+    title: 'Arabuluculuk Asgari Ücret Tarifesinde Değişiklik Yapılmasına Dair Tebliğ',
+    sourceNameTr: 'Resmî Gazete',
+    sourceDomain: 'resmigazete.gov.tr',
+    sourceUrl: 'https://www.resmigazete.gov.tr/eskiler/2026/09/20260911-7.htm',
+    officialRef: 'RG 33371',
+    publishedAt: '2026-09-11',
+    observedAt: '2026-09-11T06:40:00+03:00',
+    // Concerns no founder and no fund; concerns every litigator.
+    suggestedAudience: 'none',
+    audienceConfidence: 93,
+    urgency: 'normal',
+    topics: ['procedure_and_enforcement'],
+    sectors: [],
+    licenses: [],
+    practiceRelevant: true,
+    fullText: ARB_TEXT,
+    bodySource: 'published',
+    flash: flash(
+      'Arabuluculuk ücretleri 1 Ocak 2027’den itibaren artıyor',
+      'Dava şartı arabuluculukta ilk iki saatlik ücret ile taraf başına saat ücretleri yükseltildi. Yeni tutarlar 01.01.2027’den sonra başlayan arabuluculuk süreçlerine uygulanır; o tarihte devam eden süreçler eski tarifeyle tamamlanır. Müvekkile yapılacak masraf bilgilendirmelerinde 2027 tutarları esas alınmalı.',
+      'practice',
+      [
+        {
+          quote: 'bu tarihten sonra başlayan arabuluculuk süreçlerine uygulanır',
+          verified: true,
+          reasonTr:
+            'Geçiş kuralı. Derdest dosyalarda eski tarifenin mi yenisinin mi uygulanacağını belirleyen cümle; masraf avansı hesabı buna göre yapılır.',
+          startOffset: ARB_TEXT.indexOf('bu tarihten sonra başlayan'),
+          endOffset:
+            ARB_TEXT.indexOf('bu tarihten sonra başlayan') +
+            'bu tarihten sonra başlayan arabuluculuk süreçlerine uygulanır'.length,
+        },
+        {
+          quote: 'Bu Tebliğ 1/1/2027 tarihinde yürürlüğe girer',
+          verified: true,
+          reasonTr: 'Yürürlük tarihi. Takviminize düşen tarih bu.',
+          startOffset: ARB_TEXT.indexOf('Bu Tebliğ 1/1/2027'),
+          endOffset:
+            ARB_TEXT.indexOf('Bu Tebliğ 1/1/2027') + 'Bu Tebliğ 1/1/2027 tarihinde yürürlüğe girer'.length,
+        },
+      ],
+      '2026-09-11T06:43:00+03:00',
+    ),
+    generated: [],
+  },
 ];
 
+/**
+ * Nine clients, profiled the way a firm with a fintech practice would profile
+ * them - and one left blank, because most firms will not fill every profile in
+ * on the first day and the product has to work for that client too.
+ */
 export const CLIENTS: ClientRecord[] = [
-  { id: 'c-1', email: 'aylin@ornekfintek.com', segmentler: ['investor'], consentTr: 'Mevcut müvekkil', addedAt: '2026-06-14' },
-  { id: 'c-2', email: 'kerem@ornekodeme.com', segmentler: ['investor'], consentTr: 'Yazılı onay', addedAt: '2026-06-14' },
-  { id: 'c-3', email: 'selin@ornekpay.com', segmentler: ['investor', 'entrepreneur'], consentTr: 'Mevcut müvekkil', addedAt: '2026-07-02' },
-  { id: 'c-4', email: 'mert@ornekbank.com', segmentler: ['investor'], consentTr: 'İYS', addedAt: '2026-07-19' },
-  { id: 'c-5', email: 'ece@ornekyazilim.com', segmentler: ['entrepreneur'], consentTr: 'Web formu', addedAt: '2026-08-03' },
-  { id: 'c-6', email: 'baris@ornekticaret.com', segmentler: ['entrepreneur'], consentTr: 'Mevcut müvekkil', addedAt: '2026-08-11' },
-  { id: 'c-7', email: 'nihan@ornekgayrimenkul.com', segmentler: ['entrepreneur'], consentTr: 'Yazılı onay', addedAt: '2026-08-22' },
-  { id: 'c-8', email: 'info@ornekinsaat.com', segmentler: ['entrepreneur'], consentTr: 'Web formu', addedAt: '2026-09-01' },
-  { id: 'c-9', email: 'deniz@ornekmagaza.com', segmentler: ['entrepreneur'], consentTr: 'Mevcut müvekkil', addedAt: '2026-05-30', optedOut: true },
+  { id: 'c-1', email: 'aylin@ornekfintek.com', segmentler: ['investor'], sektorler: ['fintech_payments'], lisanslar: ['payment_institution'], konular: [], dil: 'tr', consentTr: 'Mevcut müvekkil', addedAt: '2026-06-14' },
+  { id: 'c-2', email: 'kerem@ornekodeme.com', segmentler: ['investor'], sektorler: ['fintech_payments'], lisanslar: ['e_money_institution'], konular: [], dil: 'en', consentTr: 'Yazılı onay', addedAt: '2026-06-14' },
+  { id: 'c-3', email: 'selin@ornekpay.com', segmentler: ['investor', 'entrepreneur'], sektorler: ['fintech_payments'], lisanslar: [], konular: [], dil: 'tr', consentTr: 'Mevcut müvekkil', addedAt: '2026-07-02' },
+  { id: 'c-4', email: 'mert@ornekbank.com', segmentler: ['investor'], sektorler: ['banking_finance'], lisanslar: ['bank'], konular: [], dil: 'tr', consentTr: 'İYS', addedAt: '2026-07-19' },
+  { id: 'c-5', email: 'ece@ornekyazilim.com', segmentler: ['entrepreneur'], sektorler: ['telecom_it'], lisanslar: ['technopark_rnd'], konular: [], dil: 'tr', consentTr: 'Web formu', addedAt: '2026-08-03' },
+  { id: 'c-6', email: 'baris@ornekticaret.com', segmentler: ['entrepreneur'], sektorler: ['ecommerce_retail'], lisanslar: ['ecommerce_intermediary'], konular: ['consumer', 'it_and_telecom', 'data_protection'], dil: 'tr', consentTr: 'Mevcut müvekkil', addedAt: '2026-08-11' },
+  { id: 'c-7', email: 'nihan@ornekgayrimenkul.com', segmentler: ['entrepreneur'], sektorler: [], lisanslar: [], konular: [], dil: 'tr', consentTr: 'Yazılı onay', addedAt: '2026-08-22' },
+  { id: 'c-8', email: 'info@ornekinsaat.com', segmentler: ['entrepreneur'], sektorler: ['construction_real_estate'], lisanslar: ['public_contractor'], konular: ['public_procurement', 'real_estate', 'labour'], dil: 'tr', consentTr: 'Web formu', addedAt: '2026-09-01' },
+  { id: 'c-9', email: 'deniz@ornekmagaza.com', segmentler: ['entrepreneur'], sektorler: ['ecommerce_retail'], lisanslar: [], konular: [], dil: 'tr', consentTr: 'Mevcut müvekkil', addedAt: '2026-05-30', optedOut: true },
 ];
 
 /**
@@ -383,6 +479,12 @@ export const AUDIENCE_LABEL: Record<Audience, string> = {
   entrepreneur: 'Girişimci',
   investor: 'Yatırımcı',
   both: 'Her ikisi',
+};
+
+/** The classifier's read of a document, including the one that reaches no client. */
+export const DOCUMENT_AUDIENCE_LABEL: Record<DocumentAudience, string> = {
+  ...AUDIENCE_LABEL,
+  none: 'Avukat için',
 };
 
 export const URGENCY_LABEL: Record<Urgency, string> = {

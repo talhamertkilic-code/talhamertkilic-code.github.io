@@ -47,8 +47,9 @@ export default function SecurityPage() {
                 okuma ve taslak izinleri istenmez.
               </li>
               <li>
-                <strong>Müvekkilden yalnızca gerekeni tutarız.</strong> E-posta, segment, ilgi konuları ve onay
-                kaydı; başka alan şemada yok.
+                <strong>Müvekkilden yalnızca gerekeni tutarız.</strong> E-posta, segment, sabit listelerden
+                seçilen profil etiketleri (konu, sektör, lisans, dil) ve onay kaydı; serbest metin alanı da, başka
+                bir alan da şemada yok.
               </li>
             </ul>
           ),

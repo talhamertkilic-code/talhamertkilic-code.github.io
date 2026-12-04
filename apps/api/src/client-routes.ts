@@ -1,5 +1,16 @@
 import { z } from 'zod';
-import { APPROVER_ROLES, ValidationError, requireRole, type AuthProvider } from '@mr/core';
+import {
+  APPROVER_ROLES,
+  LANGUAGES,
+  LICENSES,
+  SECTORS,
+  ValidationError,
+  requireRole,
+  type AuthProvider,
+  type Language,
+  type License,
+  type Sector,
+} from '@mr/core';
 import {
   addClient,
   listClients,
@@ -12,12 +23,19 @@ import { authenticate } from './oauth-routes.js';
 import type { HttpResponse } from './unsubscribe.js';
 import { badRequest, intParam, parseBody } from './validation.js';
 
-const topics = z
-  .array(
-    z.string({ error: 'Konular metin olmalı.' }).trim().min(1).max(80, 'Konu en fazla 80 karakter olabilir.'),
-    { error: '`konular` bir liste olmalı.' },
-  )
-  .max(50, 'En fazla 50 konu seçilebilir.');
+/**
+ * The profile lists arrive as strings and are checked against the closed lists in
+ * `addClient` / `updateClient`, which name every unknown value. The shape is
+ * checked here; the vocabulary there, so the message lists exactly what to fix.
+ */
+const profileList = (field: string) =>
+  z
+    .array(z.string({ error: `${field} metin olmalı.` }).trim().min(1).max(80, `${field} en fazla 80 karakter olabilir.`), {
+      error: `\`${field}\` bir liste olmalı.`,
+    })
+    .max(50, `En fazla 50 ${field} seçilebilir.`);
+
+const topics = profileList('konular');
 
 const addClientSchema = z.object({
   eposta: z.string({ error: '`eposta` gerekli.' }).trim().max(320, 'E-posta adresi çok uzun.'),
@@ -34,11 +52,17 @@ const addClientSchema = z.object({
   }),
   onayNotu: z.string().max(2_000, 'Onay notu en fazla 2.000 karakter olabilir.').optional(),
   konular: topics.optional(),
+  sektorler: profileList('sektorler').optional(),
+  lisanslar: profileList('lisanslar').optional(),
+  dil: z.string().max(5).optional(),
 });
 
 const patchClientSchema = z.object({
   segmentler: z.array(z.string({ error: 'Segment metin olmalı.' })).max(10).optional(),
   konular: topics.optional(),
+  sektorler: profileList('sektorler').optional(),
+  lisanslar: profileList('lisanslar').optional(),
+  dil: z.string().max(5).optional(),
 });
 
 /**
@@ -93,9 +117,19 @@ export async function getClients(
   const search = query.get('ara');
   if (search && search.length > 200) return badRequest('`ara` en fazla 200 karakter olabilir.');
 
+  const sector = query.get('sektor');
+  if (sector && !(SECTORS as readonly string[]).includes(sector)) return badRequest('`sektor` tanınmayan bir değer.');
+  const license = query.get('lisans');
+  if (license && !(LICENSES as readonly string[]).includes(license)) return badRequest('`lisans` tanınmayan bir değer.');
+  const language = query.get('dil');
+  if (language && !(LANGUAGES as readonly string[]).includes(language)) return badRequest('`dil` tr veya en olmalı.');
+
   const { clients, total } = await listClients(deps.db, user.orgId, {
     search: search ?? undefined,
     segment: (segment as Segment | null) ?? undefined,
+    sector: (sector as Sector | null) ?? undefined,
+    license: (license as License | null) ?? undefined,
+    language: (language as Language | null) ?? undefined,
     includeOptedOut: query.get('cikanlarDahil') === 'true',
     limit: limit.value,
     offset: offset.value,
@@ -136,6 +170,9 @@ export async function postClient(
       email: input.eposta,
       segments: input.segmentler as Segment[],
       topicInterests: input.konular,
+      sectors: input.sektorler,
+      licenses: input.lisanslar,
+      language: input.dil,
       consentSource: input.onayKaynagi as 'existing_client' | 'written' | 'iys' | 'web_form',
       consentEvidence: input.onayNotu,
       userId: user.userId,
@@ -152,7 +189,7 @@ export async function postClient(
   }
 }
 
-/** PATCH /muvekkiller/:id - interests and name; never the address. */
+/** PATCH /muvekkiller/:id - segments, topics and profile; never the address. */
 export async function patchClient(
   deps: ClientDeps,
   authorization: string | undefined,
@@ -181,6 +218,9 @@ export async function patchClient(
       clientId,
       segments: parsed.data.segmentler as Segment[] | undefined,
       topicInterests: parsed.data.konular,
+      sectors: parsed.data.sektorler,
+      licenses: parsed.data.lisanslar,
+      language: parsed.data.dil,
       userId: user.userId,
     });
 

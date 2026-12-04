@@ -71,7 +71,9 @@ export default function ClientNoticeTemplatePage() {
               </p>
               <p>
                 <strong>İşlenen veriler:</strong> yalnızca e-posta adresiniz; hangi mevzuat değişikliklerinin
-                sizi ilgilendirdiğini belirlemek için segmentiniz (ör. yatırımcı, girişimci) ve ilgi konularınız;
+                sizi ilgilendirdiğini belirlemek için segmentiniz (ör. yatırımcı, girişimci), ilgi konularınız,
+                şirketinizin faaliyet sektörü ve sahip olduğu lisans veya statü (ör. ödeme kuruluşu) ile
+                bilgilendirmeleri hangi dilde almak istediğiniz;
                 bilgilendirme almayı kabul ettiğinize ilişkin onay kaydı; size gönderilen iletilerin gönderim
                 kayıtları. Adınız, telefonunuz ya da adresiniz bu amaçla tutulmaz.
               </p>

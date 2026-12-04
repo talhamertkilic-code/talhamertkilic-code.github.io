@@ -59,6 +59,11 @@ export interface DraftView {
   classification: {
     audience: string;
     topics: string[];
+    /** Who the instrument is addressed to, when it names them. Empty when general. */
+    sectors: string[];
+    licenses: string[];
+    /** Kept for the lawyer's own practice rather than for a client. */
+    practiceRelevant: boolean;
     urgency: string;
     effectiveFrom: Date | null;
     confidence: number;
@@ -108,6 +113,9 @@ interface DraftRow extends Record<string, unknown> {
   body_text: string | null;
   tag_audience: string | null;
   topics: string[] | null;
+  tag_sectors: string[] | null;
+  tag_licenses: string[] | null;
+  practice_relevant: boolean | null;
   urgency: string | null;
   effective_from: string | null;
   confidence: number | null;
@@ -144,6 +152,7 @@ export async function getDraftView(
         doc.source_url, doc.official_ref, doc.published_at, doc.observed_at,
         doc.retrieved_via, doc.title as document_title, doc.body_text,
         t.audience as tag_audience, t.topics, t.urgency::text as urgency,
+        t.sectors as tag_sectors, t.licenses as tag_licenses, t.practice_relevant,
         t.effective_from, t.confidence
       from drafts d
       join summaries s   on s.id = d.summary_id
@@ -208,6 +217,9 @@ export async function getDraftView(
         ? {
             audience: r.tag_audience,
             topics: r.topics ?? [],
+            sectors: r.tag_sectors ?? [],
+            licenses: r.tag_licenses ?? [],
+            practiceRelevant: r.practice_relevant === true,
             urgency: r.urgency ?? 'normal',
             effectiveFrom: toDate(r.effective_from),
             confidence: r.confidence ?? 0,

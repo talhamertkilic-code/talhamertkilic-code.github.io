@@ -25,7 +25,7 @@ const POINTS: { title: string; body: string }[] = [
   },
   {
     title: 'Hangi veri',
-    body: 'Yalnızca müvekkilin e-posta adresi, segmenti ve onay kaydı. Ad, telefon ya da adres tutulmaz.',
+    body: 'Yalnızca müvekkilin e-posta adresi, segmenti, sabit listelerden seçilen profil etiketleri ve onay kaydı. Ad, telefon, adres ya da not tutulmaz.',
   },
   {
     title: 'Yapay zekâya gitmez',

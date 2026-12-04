@@ -13,6 +13,7 @@ import {
   discardDraft,
   draftRecipients,
   editDraft,
+  explainNotSuggested,
   getDraftView,
   listDrafts,
   type Database,
@@ -145,6 +146,7 @@ export async function getDraft(
   if (!view) return json(404, { error: 'Taslak bulunamadı.' });
 
   const recipients = await draftRecipients(deps.db, user.orgId, draftId);
+  const others = await explainNotSuggested(deps.db, user.orgId, draftId);
 
   return json(200, {
     ...view,
@@ -153,6 +155,11 @@ export async function getDraft(
       // excluded, so this is the list they are agreeing to.
       onaylanacak: recipients.filter((r) => r.selection !== 'removed_by_lawyer'),
       cikarilanlar: recipients.filter((r) => r.selection === 'removed_by_lawyer'),
+      // The rest of the firm's clients, each with the gate that left them off, so
+      // "why isn't my client here" has an answer on the screen that asked it.
+      onerilmeyenler: others.clients,
+      // Opted out or undeliverable: counted, never offered.
+      ulasilamayan: others.unreachable,
     },
   });
 }

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
-import { CURRENT_USER } from '@/lib/panel-data';
+import { CHANGES, CURRENT_USER } from '@/lib/panel-data';
 import { PLANS } from '@/lib/product';
 import type { GatedFeature, PlanKey } from '@/lib/plan';
 import { usePanel } from './PanelContext';
@@ -38,7 +38,14 @@ type NavItem = {
 };
 
 const NAV: NavItem[] = [
-  { href: '/panel', label: 'Yayımlananlar', badge: 2, icon: DraftIcon, exact: true },
+  {
+    href: '/panel',
+    label: 'Yayımlananlar',
+    // What is waiting on a decision - the number the inbox header says too.
+    badge: CHANGES.filter((c) => c.status === 'pending_review').length,
+    icon: DraftIcon,
+    exact: true,
+  },
   { href: '/panel/muvekkiller', label: 'Müvekkiller', icon: ClientIcon, feature: 'clients' },
   { href: '/panel/kaynaklar', label: 'Kaynaklar', icon: SourceIcon },
   { href: '/panel/uyeler', label: 'Ekip', icon: TeamIcon },

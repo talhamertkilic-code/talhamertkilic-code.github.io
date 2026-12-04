@@ -30,7 +30,15 @@ export function audienceMatches(
   return segments.includes(documentAudience);
 }
 
-/** Subject-matter tags, used to narrow delivery beyond the audience gate. */
+/**
+ * Subject-matter tags, used to narrow delivery beyond the audience gate.
+ *
+ * The first fourteen are the ones a business client's alerts are sorted by. The
+ * rest were added for the lawyer's own reading (2026-09-13): a litigator does
+ * not advise investors, and what they track - civil procedure and fees, rent,
+ * consumer, criminal, family law - had no tag to be found by. Labels live in
+ * `profile.ts`.
+ */
 export const topicSchema = z.enum([
   'tax',
   'capital_markets',
@@ -46,6 +54,15 @@ export const topicSchema = z.enum([
   'public_procurement',
   'aml_and_fx',
   'corporate',
+  'procedure_and_enforcement',
+  'real_estate',
+  'consumer',
+  'health',
+  'criminal',
+  'family_and_inheritance',
+  'administrative',
+  'it_and_telecom',
+  'environment',
 ]);
 export type Topic = z.infer<typeof topicSchema>;
 

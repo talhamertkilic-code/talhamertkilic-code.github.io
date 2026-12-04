@@ -83,3 +83,19 @@ describe('shouldSummariseFor', () => {
     expect(shouldSummariseFor('none', 'investor')).toBe(false);
   });
 });
+
+describe('the practice lens', () => {
+  it('asks the lawyer about deadlines, courts and pending files', () => {
+    const q = LENSES.practice.mustAnswerTr.join(' ');
+    expect(q).toContain('Süreler');
+    expect(q).toContain('derdest');
+    expect(q).toContain('arabuluculuk');
+  });
+
+  /** A practice summary is only for documents no client lens covers. */
+  it('is used for documents that concern no business client, and only those', () => {
+    expect(shouldSummariseFor('none', 'practice')).toBe(true);
+    expect(shouldSummariseFor('both', 'practice')).toBe(false);
+    expect(shouldSummariseFor('entrepreneur', 'practice')).toBe(false);
+  });
+});

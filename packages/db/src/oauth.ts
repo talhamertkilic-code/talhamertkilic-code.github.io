@@ -138,7 +138,7 @@ export async function connectMailbox(
     const previous = await tx.execute<{ id: string }>(sql`
       update email_accounts
          set revoked_at = now(), last_error = 'Yeni bir posta kutusu bağlandı.'
-       where revoked_at is null
+       where org_id = ${orgId}::uuid and revoked_at is null
       returning id
     `);
 
@@ -191,7 +191,7 @@ export async function revokeMailbox(
     const rows = await tx.execute<{ id: string }>(sql`
       update email_accounts
          set revoked_at = now(), last_error = 'Büro tarafından bağlantı kesildi.'
-       where revoked_at is null
+       where org_id = ${orgId}::uuid and revoked_at is null
       returning id
     `);
 

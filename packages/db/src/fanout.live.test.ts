@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { sql } from 'drizzle-orm';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase, type Database } from './client.js';
-import { runFanout } from './targeting.js';
+import { changeDraftRecipient } from './draft-inbox.js';
+import { explainNotSuggested, runFanout } from './targeting.js';
 
 /**
  * The targeting regression the test rules name outright, run through the code
@@ -83,12 +84,13 @@ async function firm(tx: Database, slug: string): Promise<string> {
   return orgId;
 }
 
-/** A draft of a document tagged for one audience. */
+/** A draft of a document tagged for one audience, and optionally addressed to sectors or licences. */
 async function draftFor(
   tx: Database,
   orgId: string,
   audience: 'investor' | 'entrepreneur' | 'both',
   status: 'pending_review' | 'approved',
+  addressedTo: { sectors?: string[]; licenses?: string[] } = {},
 ): Promise<string> {
   const source = await tx.execute<{ id: string }>(sql`select id from sources limit 1`);
   const doc = await tx.execute<{ id: string }>(sql`
@@ -100,9 +102,11 @@ async function draftFor(
   const documentId = String(doc[0]?.id);
 
   await tx.execute(sql`
-    insert into document_tags (document_id, audience, topics, urgency, confidence,
-                              classifier_version)
-    values (${documentId}::uuid, ${audience}, array['vergi'], 'normal', 95, 'v1')
+    insert into document_tags (document_id, audience, topics, sectors, licenses, urgency,
+                              confidence, classifier_version)
+    values (${documentId}::uuid, ${audience}, array['tax'],
+            ${sql.param(addressedTo.sectors ?? [])}::text[],
+            ${sql.param(addressedTo.licenses ?? [])}::text[], 'normal', 95, 'v1')
   `);
 
   const summary = await tx.execute<{ id: string }>(sql`
@@ -139,13 +143,24 @@ async function client(
   orgId: string,
   email: string,
   segments: readonly string[],
+  profile: { sectors?: string[]; licenses?: string[] } = {},
 ): Promise<string> {
   const row = await tx.execute<{ id: string }>(sql`
-    insert into recipients (org_id, email, segments, consent_source, unsubscribe_token)
-    values (${orgId}::uuid, ${email}, ${sql.param([...segments])}::text[], 'web_form', ${`tok-${email}`})
+    insert into recipients (org_id, email, segments, sectors, licenses, consent_source, unsubscribe_token)
+    values (${orgId}::uuid, ${email}, ${sql.param([...segments])}::text[],
+            ${sql.param(profile.sectors ?? [])}::text[], ${sql.param(profile.licenses ?? [])}::text[],
+            'web_form', ${`tok-${email}`})
     returning id
   `);
   return String(row[0]?.id);
+}
+
+async function reasonFor(tx: Database, draftId: string, recipientId: string): Promise<Record<string, unknown>> {
+  const rows = await tx.execute<{ match_reason: Record<string, unknown> }>(sql`
+    select match_reason from draft_recipients
+    where draft_id = ${draftId}::uuid and recipient_id = ${recipientId}::uuid
+  `);
+  return rows[0]?.match_reason ?? {};
 }
 
 async function listed(tx: Database, draftId: string): Promise<string[]> {
@@ -231,6 +246,147 @@ describe.skipIf(!handles)('targeting, through the code that writes the list', ()
 
       expect(result.outcome).toBe('draft_not_open');
       expect(await listed(tx, draft)).toHaveLength(0);
+    });
+  });
+
+  /**
+   * The same connection, the other direction: a matching pair, and another firm
+   * with clients of its own. Found 2026-09-13 - the client query had no org_id
+   * condition, `withTenant` only sets a setting the owner role ignores, and so
+   * every firm's investors were suggested for every firm's investor document.
+   * Nothing had leaked only because no firm had clients yet.
+   */
+  it('suggests this firm’s clients and never another firm’s', async () => {
+    await inRolledBackTx(async (tx) => {
+      const mine = await firm(tx, 'probe-fanout-g');
+      const theirs = await firm(tx, 'probe-fanout-h');
+      const draft = await draftFor(tx, mine, 'investor', 'pending_review');
+      const myClient = await client(tx, mine, 'benim@probe.test', ['investor']);
+      const theirClient = await client(tx, theirs, 'onlarin@probe.test', ['investor']);
+
+      const result = await runFanout(tx, mine, draft);
+      const list = await listed(tx, draft);
+
+      expect(list).toContain(myClient);
+      expect(list).not.toContain(theirClient);
+      expect(result.considered).toBe(1);
+    });
+  });
+});
+
+describe.skipIf(!handles)('the client profile, through the code that writes the list', () => {
+  /**
+   * The reason the profile exists: a regulation for payment institutions should
+   * reach the licensed payment institution and not the construction company,
+   * though both are "investor" clients of the same firm.
+   */
+  it('suggests the client whose licence the instrument names, and says so', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-profile-a');
+      const draft = await draftFor(tx, org, 'investor', 'pending_review', {
+        licenses: ['payment_institution'],
+      });
+      const licensed = await client(tx, org, 'odeme@probe.test', ['investor'], {
+        licenses: ['payment_institution'],
+      });
+      const bank = await client(tx, org, 'banka@probe.test', ['investor'], { licenses: ['bank'] });
+      // Nothing recorded about this one: unknown, and unknown is let through.
+      const unprofiled = await client(tx, org, 'bilinmiyor@probe.test', ['investor']);
+
+      const result = await runFanout(tx, org, draft);
+      const list = await listed(tx, draft);
+
+      expect(list).toContain(licensed);
+      expect(list).toContain(unprofiled);
+      expect(list).not.toContain(bank);
+      expect(result.skipped).toEqual({ profile_mismatch: 1 });
+      expect((await reasonFor(tx, draft, licensed))['licenses']).toEqual(['payment_institution']);
+      expect((await reasonFor(tx, draft, unprofiled))['licenses']).toEqual([]);
+    });
+  });
+
+  /** "Why isn't my client here?" answered by the gate that decided, not by silence. */
+  it('explains who was left off and why, and counts who cannot be written to', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-profile-b');
+      const draft = await draftFor(tx, org, 'investor', 'pending_review', {
+        licenses: ['payment_institution'],
+      });
+      await client(tx, org, 'odeme@probe.test', ['investor'], { licenses: ['payment_institution'] });
+      const bank = await client(tx, org, 'banka@probe.test', ['investor'], { licenses: ['bank'] });
+      const founder = await client(tx, org, 'girisimci@probe.test', ['entrepreneur']);
+      const gone = await client(tx, org, 'ayrildi@probe.test', ['investor']);
+      await tx.execute(sql`update recipients set opted_out_at = now() where id = ${gone}::uuid`);
+
+      await runFanout(tx, org, draft);
+      const others = await explainNotSuggested(tx, org, draft);
+
+      expect(others.clients.map((c) => [c.recipientId, c.reason])).toEqual([
+        [bank, 'profile_mismatch'],
+        [founder, 'audience_mismatch'],
+      ]);
+      expect(others.unreachable).toBe(1);
+    });
+  });
+
+  /**
+   * A lawyer may overrule the engine's view of relevance, never a person's own
+   * "stop". Found 2026-09-13: the add path checked only that the client was the
+   * firm's, so an opted-out client could be put on a list and approved.
+   */
+  it('lets a lawyer add a client the engine left off, but never one who opted out', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-profile-c');
+      const draft = await draftFor(tx, org, 'investor', 'pending_review');
+      const founder = await client(tx, org, 'girisimci@probe.test', ['entrepreneur']);
+      const gone = await client(tx, org, 'ayrildi@probe.test', ['investor']);
+      await tx.execute(sql`update recipients set opted_out_at = now() where id = ${gone}::uuid`);
+      const user = await tx.execute<{ id: string }>(sql`
+        insert into users (id, auth_subject, email)
+        values (gen_random_uuid(), 'probe-profile-c', 'avukat@probe.test') returning id
+      `);
+      const userId = String(user[0]?.id);
+
+      await changeDraftRecipient(tx, org, { draftId: draft, recipientId: founder, change: 'add', userId });
+      await expect(
+        changeDraftRecipient(tx, org, { draftId: draft, recipientId: gone, change: 'add', userId }),
+      ).rejects.toThrow(/abonelikten ayrılmış/);
+
+      expect(await listed(tx, draft)).toEqual([founder]);
+    });
+  });
+
+  /**
+   * A document that concerns no client but matters to the lawyer is written up
+   * through the practice lens - for the lawyer, in the lawyer's terms. Nobody is
+   * suggested for it, and nobody can be added to it.
+   */
+  it('keeps a practice note off every client list', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-profile-d');
+      const draft = await draftFor(tx, org, 'investor', 'pending_review');
+      await tx.execute(sql`
+        update document_tags set audience = 'none', practice_relevant = true
+         where document_id = (select document_id from drafts where id = ${draft}::uuid)
+      `);
+      await tx.execute(sql`
+        update summaries set audience = 'practice'
+         where id = (select summary_id from drafts where id = ${draft}::uuid)
+      `);
+      const investor = await client(tx, org, 'yatirimci@probe.test', ['investor']);
+      const user = await tx.execute<{ id: string }>(sql`
+        insert into users (id, auth_subject, email)
+        values (gen_random_uuid(), 'probe-profile-d', 'avukat@probe.test') returning id
+      `);
+
+      await runFanout(tx, org, draft);
+      await expect(
+        changeDraftRecipient(tx, org, {
+          draftId: draft, recipientId: investor, change: 'add', userId: String(user[0]?.id),
+        }),
+      ).rejects.toThrow(/avukatın kendi takibi/);
+
+      expect(await listed(tx, draft)).toEqual([]);
     });
   });
 });

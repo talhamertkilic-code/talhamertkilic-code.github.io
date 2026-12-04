@@ -119,7 +119,7 @@ export async function approveDraft(
         approved_at = now(),
         approved_recipient_digest = ${currentDigest},
         approved_recipient_count = ${current.length}
-      where id = ${input.draftId}::uuid
+      where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
     `);
 
     const entitled = await tx.execute<{ allowed: boolean }>(sql`

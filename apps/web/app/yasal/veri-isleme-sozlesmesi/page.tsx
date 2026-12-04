@@ -75,7 +75,10 @@ export default function DpaPage() {
               </p>
               <ul>
                 <li>İletişim: e-posta adresi</li>
-                <li>Hedefleme: segment (yatırımcı / girişimci) ve ilgi konuları</li>
+                <li>
+                  Hedefleme: segment (yatırımcı / girişimci), ilgi konuları, sektör, lisans veya statü ve bildirim
+                  dili — yalnızca Mevzudar’ın sabit listelerinden seçilen etiketler; serbest metin alanı yoktur
+                </li>
                 <li>Onay kaydı: onayın kaynağı, tarihi ve Büro’nun yazdığı kanıt notu</li>
                 <li>Gönderim kaydı: hangi iletinin ne zaman gönderildiği, gönderim durumu</li>
                 <li>Ret kaydı: abonelikten çıkma ve gönderim dışı bırakma kayıtları</li>

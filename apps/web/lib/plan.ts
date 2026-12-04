@@ -40,7 +40,7 @@ export const FEATURE_COPY: Record<GatedFeature, FeatureCopy> = {
   clients: {
     titleTr: 'Müvekkil listesi',
     whatTr:
-      'Müvekkillerinizi e-posta adresi ve segmentiyle kaydedersiniz; her yeni yayında sistem kimin ilgilendiğini önerir, siz karar verirsiniz.',
+      'Müvekkillerinizi e-posta adresi, segmenti ve isterseniz sektör ve lisansıyla kaydedersiniz; her yeni yayında sistem kimi ilgilendirdiğini gerekçesiyle önerir, siz karar verirsiniz.',
   },
   delivery: {
     titleTr: 'Müvekkile gönderim',

@@ -13,6 +13,7 @@ import {
   estimateClassifyCostUsd,
   estimateCostUsd,
   summarise,
+  summaryLensesFor,
   transcribePdf,
 } from '@mr/ai';
 import type { SummaryStyle } from '@mr/core';
@@ -877,7 +878,7 @@ async function processUnit(
         deps.db, existing.id,
         notice ? NOTICE_PROMPT_VERSION : PROMPT_VERSION,
         notice ? ['flash'] : styles,
-        ['entrepreneur', 'investor'],
+        ['entrepreneur', 'investor', 'practice'],
       );
       if (cached.length > 0) {
         for (const c of cached) await bumpUseCount(deps.db, c.id);
@@ -952,7 +953,11 @@ async function processUnit(
   // read them.
   const classifyCost = classifyUsage ? estimateClassifyCostUsd(deps.classifyModel, classifyUsage) : 0;
 
-  if (classification.audience === 'none' || classification.topics.length === 0) {
+  // Kept for a client lens or, since 2026-09-13, for the lawyer's own practice. A
+  // document that concerns a client but names no topic is still dropped, as
+  // before; a practice document is kept even without one.
+  const lenses = summaryLensesFor(classification);
+  if (lenses.length === 0 || (classification.topics.length === 0 && !classification.practiceRelevant)) {
     // Stored, even though nobody is told about it.
     //
     // Not storing it was a loop. Everything upstream recognises an already-seen
@@ -985,6 +990,9 @@ async function processUnit(
         documentId: doc.id,
         audience: classification.audience,
         topics: classification.topics,
+        sectors: classification.sectors,
+        licenses: classification.licenses,
+        practiceRelevant: classification.practiceRelevant,
         urgency: classification.urgency,
         effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
         confidence: classification.confidence,
@@ -1004,10 +1012,7 @@ async function processUnit(
 
   /* ----------------------------- summarise ----------------------------- */
 
-  const audiences =
-    classification.audience === 'both'
-      ? (['entrepreneur', 'investor'] as const)
-      : ([classification.audience] as ('entrepreneur' | 'investor')[]);
+  const audiences = lenses;
 
   const produced: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[] = [];
   const verified: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
@@ -1092,6 +1097,9 @@ async function processUnit(
       documentId: doc.id,
       audience: classification.audience,
       topics: classification.topics,
+      sectors: classification.sectors,
+      licenses: classification.licenses,
+      practiceRelevant: classification.practiceRelevant,
       urgency: classification.urgency,
       effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
       confidence: classification.confidence,

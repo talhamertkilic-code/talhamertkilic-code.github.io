@@ -95,6 +95,7 @@ export async function cancelItemsForDepartedRecipients(
              cancelled_reason = 'Alıcı abonelikten çıktı veya bastırma listesinde.'
         from recipients r
        where r.id = di.recipient_id
+         and di.org_id = ${orgId}::uuid
          and di.status = 'pending'
          and (
            r.opted_out_at is not null
@@ -268,6 +269,7 @@ export async function loadDeliveryEntries(
       join sources src   on src.id = doc.source_id
       join recipients r  on r.id = di.recipient_id
       where di.delivery_id = ${deliveryId}::uuid
+        and di.org_id = ${orgId}::uuid
       order by di.is_critical desc, di.created_at
     `);
     return [...rows];

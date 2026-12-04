@@ -28,7 +28,7 @@ const PROVIDERS: {
     name: 'Supabase Inc.',
     role: 'Veritabanı ve kimlik doğrulama',
     region: 'Avrupa Birliği (Frankfurt, Almanya)',
-    data: 'Kullanıcı e-posta adresleri ve oturum kayıtları; Büro paketinde müvekkil e-posta adresleri, segmentleri, onay ve gönderim kayıtları. Gmail erişim anahtarları burada alan düzeyinde şifreli tutulur.',
+    data: 'Kullanıcı e-posta adresleri ve oturum kayıtları; Büro paketinde müvekkil e-posta adresleri, segmentleri, profil etiketleri (konu, sektör, lisans, dil), onay ve gönderim kayıtları. Gmail erişim anahtarları burada alan düzeyinde şifreli tutulur.',
   },
   {
     name: 'Google LLC',

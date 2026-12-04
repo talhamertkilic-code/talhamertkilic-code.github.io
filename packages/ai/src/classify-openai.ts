@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { z } from 'zod';
+import { licenseSchema, sectorSchema, topicSchema } from '@mr/core';
 import {
   CLASSIFIER_SYSTEM_PROMPT_TR,
   buildClassifierUserPrompt,
@@ -35,20 +36,18 @@ const RESPONSE_FORMAT = {
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['audience', 'topics', 'urgency', 'effectiveFrom', 'confidence', 'reasonTr'],
+      required: [
+        'audience', 'topics', 'sectors', 'licenses', 'practiceRelevant',
+        'urgency', 'effectiveFrom', 'confidence', 'reasonTr',
+      ],
       properties: {
         audience: { type: 'string', enum: ['entrepreneur', 'investor', 'both', 'none'] },
-        topics: {
-          type: 'array',
-          items: {
-            type: 'string',
-            enum: [
-              'tax', 'capital_markets', 'banking', 'data_protection', 'competition',
-              'labour', 'intellectual_property', 'incentives_and_grants', 'foreign_trade',
-              'energy', 'insurance', 'public_procurement', 'aml_and_fx', 'corporate',
-            ],
-          },
-        },
+        // From the same enums the zod schema validates against, so the two cannot
+        // drift: a value the provider is allowed to return is a value we accept.
+        topics: { type: 'array', items: { type: 'string', enum: [...topicSchema.options] } },
+        sectors: { type: 'array', items: { type: 'string', enum: [...sectorSchema.options] } },
+        licenses: { type: 'array', items: { type: 'string', enum: [...licenseSchema.options] } },
+        practiceRelevant: { type: 'boolean' },
         urgency: { type: 'string', enum: ['critical', 'high', 'normal', 'info'] },
         effectiveFrom: { type: ['string', 'null'] },
         confidence: { type: 'integer', minimum: 0, maximum: 100 },

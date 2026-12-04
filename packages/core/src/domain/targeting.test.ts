@@ -162,6 +162,9 @@ describe('selectRecipients: the explanation', () => {
       matched: true,
       matchedSegments: ['entrepreneur'],
       matchedTopics: ['labour'],
+      // A general instrument and a client without a profile: no profile reason is claimed.
+      matchedSectors: [],
+      matchedLicenses: [],
     });
   });
 
@@ -227,5 +230,101 @@ describe('recipientListDigest', () => {
 
   it('has a stable value for the empty list, so "nobody" is still approvable', () => {
     expect(recipientListDigest([])).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe('selectRecipients: the profile gate', () => {
+  /** A regulation addressed to electronic money institutions, sector fintech. */
+  const eMoneyRule: TargetableDocument = {
+    audience: 'entrepreneur',
+    topics: ['banking'],
+    sectors: ['fintech_payments'],
+    licenses: ['e_money_institution'],
+  };
+
+  it('suggests the client holding the licence, and says that is why', () => {
+    const emoney = recipient({ id: 'emoney', licenses: ['e_money_institution'], sectors: ['fintech_payments'] });
+
+    expect(selectRecipients(eMoneyRule, [emoney])[0]).toMatchObject({
+      matched: true,
+      matchedLicenses: ['e_money_institution'],
+      matchedSectors: ['fintech_payments'],
+    });
+  });
+
+  it('skips a client whose recorded profile holds none of what the instrument is addressed to', () => {
+    const builder = recipient({ id: 'builder', sectors: ['construction_real_estate'] });
+
+    expect(selectRecipients(eMoneyRule, [builder])[0]).toMatchObject({
+      matched: false,
+      skippedBecause: 'profile_mismatch',
+    });
+  });
+
+  /**
+   * The failure this gate must never cause: a client missing a rule because the
+   * firm has not filled in a profile. Unknown is not a mismatch.
+   */
+  it('lets a client with no profile through, as a general match', () => {
+    const unknown = recipient({ id: 'unknown' });
+
+    expect(selectRecipients(eMoneyRule, [unknown])[0]).toMatchObject({
+      matched: true,
+      matchedSectors: [],
+      matchedLicenses: [],
+    });
+  });
+
+  it('lets everyone through when the instrument is general', () => {
+    const general: TargetableDocument = { audience: 'entrepreneur', topics: ['tax'] };
+    const builder = recipient({ id: 'builder', sectors: ['construction_real_estate'] });
+
+    expect(selectRecipients(general, [builder])[0]).toMatchObject({ matched: true });
+  });
+
+  it('matches on either dimension: a licence is enough without the sector', () => {
+    const emoneyFiledElsewhere = recipient({
+      id: 'x',
+      sectors: ['ecommerce_retail'],
+      licenses: ['e_money_institution'],
+    });
+
+    expect(selectRecipients(eMoneyRule, [emoneyFiledElsewhere])[0]).toMatchObject({
+      matched: true,
+      matchedLicenses: ['e_money_institution'],
+      matchedSectors: [],
+    });
+  });
+
+  it('only rules out on a dimension both sides filled in', () => {
+    // The instrument names a licence only; the firm recorded a sector only. The
+    // client may well hold the licence - nothing says otherwise.
+    const licenceOnlyRule: TargetableDocument = {
+      audience: 'entrepreneur',
+      topics: ['banking'],
+      licenses: ['e_money_institution'],
+    };
+    const sectorOnlyClient = recipient({ id: 'y', sectors: ['construction_real_estate'] });
+
+    expect(selectRecipients(licenceOnlyRule, [sectorOnlyClient])[0]).toMatchObject({ matched: true });
+  });
+
+  /** The profile narrows; it never widens. Red line #3 still holds with a perfect profile fit. */
+  it('never lets a profile carry an investor document to an entrepreneur-only client', () => {
+    const investorRule: TargetableDocument = {
+      audience: 'investor',
+      topics: ['capital_markets'],
+      licenses: ['portfolio_manager'],
+    };
+    const founderWithLicence = recipient({
+      id: 'z',
+      segments: ['entrepreneur'],
+      licenses: ['portfolio_manager'],
+    });
+
+    expect(selectRecipients(investorRule, [founderWithLicence])[0]).toMatchObject({
+      matched: false,
+      skippedBecause: 'audience_mismatch',
+    });
   });
 });

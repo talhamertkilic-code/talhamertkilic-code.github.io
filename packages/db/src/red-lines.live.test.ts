@@ -251,6 +251,45 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     });
   });
 
+  /**
+   * On the owner connection, where the policies above do not apply, the one
+   * thing left between a query that forgets org_id and a cross-firm write is the
+   * table refusing the row. Fan-out forgot exactly that (fixed 2026-09-13), and
+   * draft_recipients - unlike the delivery tables - had nothing to refuse it with.
+   */
+  it('refuses a list, a queued item or a delivery that names another firm’s client', async () => {
+    await inRolledBackTx(async (tx) => {
+      const a = await firm(tx, 'probe-a', 'buro');
+      const b = await firm(tx, 'probe-b', 'buro');
+      const draftOfA = await draft(tx, a, 'pending_review');
+      const clientOfB = await recipient(tx, b, 'b@probe.test');
+
+      const refusals = [
+        await rejects(tx, (sp) => sp`
+          insert into draft_recipients (org_id, draft_id, recipient_id, selection, match_reason)
+          values (${a}::uuid, ${draftOfA}::uuid, ${clientOfB}::uuid, 'suggested', '{}'::jsonb)
+        `),
+        await rejects(tx, (sp) => sp`
+          insert into delivery_items (org_id, draft_id, recipient_id)
+          values (${a}::uuid, ${draftOfA}::uuid, ${clientOfB}::uuid)
+        `),
+        await rejects(tx, (sp) => sp`
+          insert into deliveries (org_id, recipient_id, subject_tr, digest_date)
+          values (${a}::uuid, ${clientOfB}::uuid, 'Deneme', current_date)
+        `),
+      ];
+
+      expect(refusals).toEqual([
+        // The table that had no guard at all until 20260913170000.
+        expect.stringContaining('draft_recipients_recipient_same_firm_fk'),
+        // These two were already refused on insert by their triggers, which fire
+        // before any key is checked; the keys add the update path.
+        'Delivery item and its recipient belong to different firms.',
+        'Delivery and its recipient belong to different firms.',
+      ]);
+    });
+  });
+
   /** An unset tenant is not "every tenant"; it is none of them. */
   it('shows nothing at all when no tenant context is set', async () => {
     await inRolledBackTx(async (tx) => {
@@ -637,8 +676,13 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'deleted_at',
       'email',
       'id',
+      // The profile (20260913160000): closed lists, checked by constraints -
+      // a company's regulatory position, never a name or a note.
+      'language',
+      'licenses',
       'opted_out_at',
       'org_id',
+      'sectors',
       'segments',
       'topic_interests',
       'unsubscribe_token',
@@ -773,6 +817,35 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   });
 
   /**
+   * The profile is made of closed lists so that it cannot hold a name, a note or
+   * anything else about a person. The application validates against the lists;
+   * this is the database refusing on its own, for the path that skips the API.
+   */
+  it('refuses a profile value that is not on the closed list', async () => {
+    if (!sql) return;
+    for (const [column, value] of [
+      ['sectors', 'Ahmet Bey'],
+      ['licenses', 'avukat'],
+      ['topic_interests', 'vergi'],
+    ] as const) {
+      await expect(
+        inRolledBackTx(async (tx) => {
+          const org = await firm(tx, 'probe-a', 'buro');
+          const id = await recipient(tx, org, 'profil@probe.test');
+          await tx`update recipients set ${tx(column)} = array[${value}] where id = ${id}::uuid`;
+        }),
+      ).rejects.toThrow(/_valid/);
+    }
+    await expect(
+      inRolledBackTx(async (tx) => {
+        const org = await firm(tx, 'probe-a', 'buro');
+        const id = await recipient(tx, org, 'profil@probe.test');
+        await tx`update recipients set language = 'de' where id = ${id}::uuid`;
+      }),
+    ).rejects.toThrow(/recipients_language_valid/);
+  });
+
+  /**
    * KVKK erasure. The address has to stop being an address, and the targeting
    * that made this person a target is personal data too - but the consent facts
    * stay, because ETK requires the firm to be able to evidence them.
@@ -781,18 +854,27 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-a', 'buro');
       const id = await recipient(tx, org, 'silinecek@probe.test');
-      await tx`update recipients set topic_interests = array['vergi'] where id = ${id}::uuid`;
+      await tx`
+        update recipients
+           set topic_interests = array['tax'], sectors = array['fintech_payments'],
+               licenses = array['payment_institution'], language = 'en'
+         where id = ${id}::uuid
+      `;
 
       await tx`select app.erase_recipient(${id}::uuid)`;
       const [row] = await tx`
-        select email, topic_interests, consent_source::text, consent_at,
-               unsubscribe_token, deleted_at
+        select email, topic_interests, sectors, licenses, language,
+               consent_source::text, consent_at, unsubscribe_token, deleted_at
           from recipients where id = ${id}::uuid
       `;
 
       expect(String(row?.['email'])).not.toContain('silinecek');
       expect(String(row?.['email'])).toContain('@erased.invalid');
       expect(row?.['topic_interests']).toEqual([]);
+      // The profile narrowed further than topics did; it goes the same way.
+      expect(row?.['sectors']).toEqual([]);
+      expect(row?.['licenses']).toEqual([]);
+      expect(row?.['language']).toBe('tr');
       expect(row?.['deleted_at']).not.toBeNull();
       // An unsubscribe link printed in an email already sent must not find them again.
       expect(String(row?.['unsubscribe_token'])).not.toBe('tok-silinecek@probe.test');

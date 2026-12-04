@@ -61,6 +61,13 @@ const ACCEPTED = new Map<string, string>([
   ['unindexed-fk:operator_alerts.operator_alerts_source_id_sources_id_fk', 'Small table, triaged by status and severity.'],
   ['unindexed-fk:org_sources.org_sources_source_id_sources_id_fk', 'Covered by the index on (org_id, is_enabled); at most 23 rows per firm.'],
   ['unindexed-fk:subscriptions.subscriptions_plan_id_plans_id_fk', 'One row per firm, three plans.'],
+  // The same-firm keys (20260913170000). They exist to refuse a row, not to be
+  // looked up by: recipients are soft-deleted and neither side's key ever changes,
+  // so the referenced row is never deleted or updated in a way that would scan.
+  ['unindexed-fk:draft_recipients.draft_recipients_recipient_same_firm_fk', 'Integrity, not a lookup path: recipients are soft-deleted and (org_id, id) never changes.'],
+  ['unindexed-fk:delivery_items.delivery_items_recipient_same_firm_fk', 'Same.'],
+  ['unindexed-fk:deliveries.deliveries_recipient_same_firm_fk', 'Same.'],
+  ['unindexed-fk:delivery_items.delivery_items_draft_same_firm_fk', 'The cascade from a deleted draft finds its rows through the unique (draft_id, recipient_id) index; org_id is checked on the rows it finds.'],
 ]);
 
 async function run(databaseUrl: string): Promise<number> {

@@ -13,7 +13,13 @@
  * is left out rather than guessed at.
  */
 
-export type Audience = 'entrepreneur' | 'investor';
+/**
+ * `practice` is the lawyer reading for their own practice rather than for a
+ * client: a change to civil procedure or court fees concerns no founder and no
+ * fund, and is still something a litigator must not miss. Its summaries go to
+ * the lawyer's inbox and never to a client - `practice` is not a segment.
+ */
+export type Audience = 'entrepreneur' | 'investor' | 'practice';
 
 export interface Lens {
   audienceTr: string;
@@ -65,6 +71,25 @@ export const LENSES: Record<Audience, Lens> = {
       'Bir yükümlülüğün portföy şirketinde mi yoksa yatırımcıda mı doğduğu açıkça belirtilmeli.',
     ],
   },
+
+  practice: {
+    audienceTr: 'Avukat (kendi mesleki takibi için)',
+    mustAnswerTr: [
+      'Hangi kanun, yönetmelik veya maddeler değişti? Madde numaralarıyla.',
+      'Süreler değişti mi? Dava açma, itiraz, başvuru, zamanaşımı ve hak düşürücü süreler.',
+      'Görevli/yetkili mahkeme, zorunlu arabuluculuk, dava şartı veya harç değişti mi?',
+      'Görülmekte olan (derdest) dosyalara etkisi ne? Geçiş hükümleri neler?',
+      'Ne zaman yürürlüğe giriyor? Geriye etkisi var mı?',
+      'Hangi dava ve iş türlerini etkiliyor?',
+    ],
+    leadWithTr:
+      'Değişen hüküm ve süre/yürürlük. Avukatın ilk sorusu "dosyalarımda neyi değiştirmem gerekiyor ve ne zamandan itibaren".',
+    cautionsTr: [
+      'Süreler, tarihler ve madde numaraları aynen aktarılmalı; bir günlük fark hak kaybı demektir.',
+      'Geçiş hükümleri ve derdest dosyalara uygulanıp uygulanmayacağı ayrıca yazılmalı.',
+      'Kaynakta olmayan uygulama önerisi veya içtihat yorumu yazılmamalı.',
+    ],
+  },
 };
 
 /**
@@ -108,6 +133,7 @@ export function shouldSummariseFor(
   documentAudience: 'entrepreneur' | 'investor' | 'both' | 'none',
   audience: Audience,
 ): boolean {
+  if (audience === 'practice') return documentAudience === 'none';
   if (documentAudience === 'none') return false;
   if (documentAudience === 'both') return true;
   return documentAudience === audience;

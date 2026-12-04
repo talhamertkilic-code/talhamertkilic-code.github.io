@@ -132,7 +132,7 @@ async function firmWithADraftWaiting(tx: Database, slug: string): Promise<Firm> 
   await tx.execute(sql`
     insert into document_tags (document_id, audience, topics, urgency, confidence,
                               classifier_version)
-    values (${documentId}::uuid, 'investor', array['vergi'], 'normal', 95, 'v1')
+    values (${documentId}::uuid, 'investor', array['tax'], 'normal', 95, 'v1')
   `);
   const summary = await tx.execute<{ id: string }>(sql`
     insert into summaries (document_id, style, audience, prompt_version, model,

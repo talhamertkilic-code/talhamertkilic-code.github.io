@@ -152,8 +152,9 @@ export default function KvkkNoticePage() {
               <p>
                 <strong>Tutmadıklarımız:</strong> adınız, büronuzun adı, adresiniz, telefonunuz, kimlik numaranız,
                 vergi, fatura ve kart bilgileriniz. Size pazarlama e-postası da göndermeyiz. Ücretli abonelikte ödeme ve fatura işlemleri ödeme kuruluşunun kendi sayfasında yürür;
-                bu bilgiler Mevzudar sistemlerine kaydedilmez. Müvekkillerinizin de yalnızca e-posta adresini ve
-                segmentini tutarız, adlarını tutmayız. Özel nitelikli kişisel veri (sağlık, ceza mahkûmiyeti, din,
+                bu bilgiler Mevzudar sistemlerine kaydedilmez. Müvekkillerinizin de yalnızca e-posta adresini,
+                segmentini ve sabit listelerden seçilen profil etiketlerini (konu, sektör, lisans, dil) tutarız,
+                adlarını tutmayız. Özel nitelikli kişisel veri (sağlık, ceza mahkûmiyeti, din,
                 sendika üyeliği vb.) işlemeyiz.
               </p>
               <p>

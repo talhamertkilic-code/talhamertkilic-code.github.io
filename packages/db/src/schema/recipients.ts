@@ -12,9 +12,10 @@ export const consentSource = pgEnum('consent_source', [
 /**
  * A law firm's client, as an email destination and nothing more.
  *
- * Data minimisation is a red line (CLAUDE.md #6): email, name, segments. No phone,
- * no national id, no address, no date of birth - and deliberately no column for
- * them, so they cannot be added later without a reviewed migration.
+ * Data minimisation is a red line (CLAUDE.md #6): the address, segments, topics,
+ * a profile built from closed lists, and the consent record. No name, no phone, no
+ * national id, no address - and deliberately no column for them, so they cannot be
+ * added later without a reviewed migration.
  */
 export const recipients = pgTable(
   'recipients',
@@ -31,6 +32,15 @@ export const recipients = pgTable(
     segments: text('segments').array().notNull(),
     /** Optional narrowing within a segment; empty means every topic. */
     topicInterests: text('topic_interests').array().notNull().default([]),
+    /**
+     * The client's profile - closed lists only (packages/core profile.ts), checked
+     * by constraints. Describes a company's regulatory position; holds nothing
+     * that could be a name or a note.
+     */
+    sectors: text('sectors').array().notNull().default([]),
+    licenses: text('licenses').array().notNull().default([]),
+    /** `tr` or `en`: which language this client's alerts are written in. */
+    language: text('language').notNull().default('tr'),
 
     /**
      * ETK proof burden sits with the firm; the product produces the evidence.

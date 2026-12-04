@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Audience, DeliverableAudience, Topic } from './audience.js';
 import { audienceMatches } from './audience.js';
+import type { License, Sector } from './profile.js';
 
 /**
  * Which of a firm's clients a document concerns (design §7.2).
@@ -20,6 +21,13 @@ export interface TargetableDocument {
   /** entrepreneur | investor | both | none, from `document_tags`. */
   audience: Audience;
   topics: readonly Topic[];
+  /**
+   * The sectors the instrument is addressed to. Empty means it is general - a
+   * tax rule for every company - and then nobody is narrowed out by sector.
+   */
+  sectors?: readonly Sector[];
+  /** The regulated statuses it is addressed to: "elektronik para kuruluşları". Empty means general. */
+  licenses?: readonly License[];
 }
 
 /** A recipient reduced to the fields targeting is allowed to look at. */
@@ -28,6 +36,10 @@ export interface TargetableRecipient {
   segments: readonly DeliverableAudience[];
   /** Optional narrowing. Empty means every topic - see `recipients.topic_interests`. */
   topicInterests: readonly Topic[];
+  /** The client's sectors. Empty means the firm has not said, which narrows nothing. */
+  sectors?: readonly Sector[];
+  /** The client's regulated statuses. Empty means none recorded. */
+  licenses?: readonly License[];
   /** `recipients.opted_out_at` is set. */
   optedOut: boolean;
   /** The address is on `suppression_list`: hard bounce, complaint or opt-out. */
@@ -45,7 +57,9 @@ export type SkipReason =
   | 'suppressed'
   | 'opted_out'
   | 'audience_mismatch'
-  | 'topic_mismatch';
+  | 'topic_mismatch'
+  /** The instrument is addressed to sectors or licences this client's profile does not hold. */
+  | 'profile_mismatch';
 
 export type TargetDecision =
   | {
@@ -55,6 +69,10 @@ export type TargetDecision =
       matchedSegments: DeliverableAudience[];
       /** The document topics this recipient asked about; all of them if they filter on none. */
       matchedTopics: Topic[];
+      /** The client's sectors the instrument is addressed to. Empty when either side is general. */
+      matchedSectors: Sector[];
+      /** The client's licences the instrument is addressed to - the strongest reason there is. */
+      matchedLicenses: License[];
     }
   | {
       recipientId: string;
@@ -73,6 +91,14 @@ const DELIVERABLE: readonly DeliverableAudience[] = ['entrepreneur', 'investor']
  *   2. opt-out      - the person asked us to stop
  *   3. audience     - the entrepreneur/investor rule
  *   4. topic        - optional narrowing within an audience
+ *   5. profile      - an instrument addressed to particular sectors or licences
+ *                     skips a client whose profile holds none of them
+ *
+ * The profile gate only ever narrows when both sides have said something. A
+ * general instrument (no sector, no licence) reaches everyone the first four
+ * gates let through, and a client whose firm has not filled in a profile is
+ * treated as unknown rather than as a mismatch - a missing profile must not be
+ * the reason a client never hears about a rule that binds them.
  *
  * Suppression and opt-out come first so that the reported reason is the one that
  * matters. Telling a lawyer their client was "off-topic" when the address has
@@ -110,11 +136,60 @@ function decide(
     return { recipientId: recipient.id, matched: false, skippedBecause: 'topic_mismatch' };
   }
 
+  const profile = matchProfile(document, recipient);
+  if (!profile.matches) {
+    return { recipientId: recipient.id, matched: false, skippedBecause: 'profile_mismatch' };
+  }
+
   return {
     recipientId: recipient.id,
     matched: true,
     matchedSegments: matchingSegments(document.audience, recipient.segments),
     matchedTopics,
+    matchedSectors: profile.sectors,
+    matchedLicenses: profile.licenses,
+  };
+}
+
+/**
+ * The profile gate, and the reasons it gives.
+ *
+ * An instrument that names sectors or licences is addressed to those; a client
+ * whose profile holds at least one of them matches, and a client whose profile
+ * holds none is skipped. Either side being empty means there is nothing to
+ * compare, and the gate lets the client through - with no profile reason, so the
+ * screen shows the match as general rather than claiming a fit it never checked.
+ *
+ * Sector and licence are alternatives, not both required: a regulation for
+ * payment institutions concerns a client holding that licence whether or not
+ * the firm filed it under "fintech", and a sector-wide rule concerns every
+ * company in the sector whatever it is licensed as.
+ *
+ * And only a dimension both sides filled in can rule a client out. An
+ * instrument tagged only with a licence says nothing about a client whose firm
+ * recorded only a sector - that client might hold the licence and nobody wrote
+ * it down - so the comparison is "unknown", and unknown lets them through.
+ */
+function matchProfile(
+  document: TargetableDocument,
+  recipient: TargetableRecipient,
+): { matches: boolean; sectors: Sector[]; licenses: License[] } {
+  const docSectors = document.sectors ?? [];
+  const docLicenses = document.licenses ?? [];
+  const clientSectors = recipient.sectors ?? [];
+  const clientLicenses = recipient.licenses ?? [];
+
+  const sectors = docSectors.filter((s) => clientSectors.includes(s));
+  const licenses = docLicenses.filter((l) => clientLicenses.includes(l));
+
+  const sectorsComparable = docSectors.length > 0 && clientSectors.length > 0;
+  const licensesComparable = docLicenses.length > 0 && clientLicenses.length > 0;
+  if (!sectorsComparable && !licensesComparable) return { matches: true, sectors, licenses };
+
+  return {
+    matches: (sectorsComparable && sectors.length > 0) || (licensesComparable && licenses.length > 0),
+    sectors,
+    licenses,
   };
 }
 

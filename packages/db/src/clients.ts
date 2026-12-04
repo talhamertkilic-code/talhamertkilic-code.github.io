@@ -1,16 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { ValidationError, pseudonymiseEmail } from '@mr/core';
+import {
+  LANGUAGES,
+  LICENSES,
+  SECTORS,
+  ValidationError,
+  parseProfileValues,
+  pseudonymiseEmail,
+  topicSchema,
+  type Language,
+  type License,
+  type Sector,
+} from '@mr/core';
 import type { Database } from './client.js';
 import { withTenant } from './client.js';
 
 /**
  * A law firm's client list.
  *
- * Three fields and no more: address, name, segment (CLAUDE.md red line #6). The
- * schema has no column for a phone number or an identity number precisely so
- * that nobody can fill one in later - what cannot be stored cannot leak, cannot
- * be subpoenaed, and cannot appear in an access request.
+ * The address, the segments, and a profile made of closed lists - topics,
+ * sectors, licences, a language (CLAUDE.md red line #6). No name. The schema has
+ * no column for a name, a phone number or an identity number precisely so that
+ * nobody can fill one in later - what cannot be stored cannot leak, cannot be
+ * subpoenaed, and cannot appear in an access request.
  *
  * Every write is gated twice over: the restrictive policy on `recipients`
  * requires the Büro package, and the queries below name the org explicitly. A
@@ -29,6 +41,9 @@ export interface ClientRow {
   email: string;
   segments: Segment[];
   topicInterests: string[];
+  sectors: Sector[];
+  licenses: License[];
+  language: Language;
   consentSource: ConsentSource;
   consentAt: Date;
   optedOutAt: Date | null;
@@ -40,6 +55,9 @@ export interface AddClientInput {
   email: string;
   segments: readonly Segment[];
   topicInterests?: readonly string[] | undefined;
+  sectors?: readonly string[] | undefined;
+  licenses?: readonly string[] | undefined;
+  language?: string | undefined;
   /** ETK puts the burden of proving consent on the firm; this is that record. */
   consentSource: ConsentSource;
   /** A short note - "2024 vekaletnamesi", "web formu 12.03" - never a document. */
@@ -71,6 +89,32 @@ function validate(input: AddClientInput): void {
   if (!CONSENT_SOURCES.includes(input.consentSource)) {
     throw new ValidationError(`Onay kaynağı ${CONSENT_SOURCES.join(' | ')} değerlerinden biri olmalı.`);
   }
+  validateProfile(input);
+}
+
+/**
+ * The profile, checked against the closed lists.
+ *
+ * Every unknown value is named in the message, so a firm importing a spreadsheet
+ * learns which cell to fix rather than that "something" was wrong.
+ */
+export function validateProfile(input: {
+  topicInterests?: readonly string[] | undefined;
+  sectors?: readonly string[] | undefined;
+  licenses?: readonly string[] | undefined;
+  language?: string | undefined;
+}): void {
+  const problems: string[] = [];
+  const topics = parseProfileValues(input.topicInterests ?? [], topicSchema.options);
+  if (topics.invalid.length > 0) problems.push(`tanınmayan konu: ${topics.invalid.join(', ')}`);
+  const sectors = parseProfileValues(input.sectors ?? [], SECTORS);
+  if (sectors.invalid.length > 0) problems.push(`tanınmayan sektör: ${sectors.invalid.join(', ')}`);
+  const licenses = parseProfileValues(input.licenses ?? [], LICENSES);
+  if (licenses.invalid.length > 0) problems.push(`tanınmayan lisans: ${licenses.invalid.join(', ')}`);
+  if (input.language !== undefined && !(LANGUAGES as readonly string[]).includes(input.language)) {
+    problems.push(`dil ${LANGUAGES.join(' veya ')} olmalı`);
+  }
+  if (problems.length > 0) throw new ValidationError(`Müvekkil profili geçersiz: ${problems.join('; ')}.`);
 }
 
 /**
@@ -107,12 +151,15 @@ export async function addClient(
 
     const rows = await tx.execute<Record<string, unknown>>(sql`
       insert into recipients
-        (org_id, email, segments, topic_interests,
+        (org_id, email, segments, topic_interests, sectors, licenses, language,
          consent_source, consent_evidence, unsubscribe_token)
       values (
         ${orgId}::uuid, ${email},
         ${sql.param([...input.segments])}::text[],
-        ${sql.param([...(input.topicInterests ?? [])])}::text[],
+        ${sql.param(unique(input.topicInterests))}::text[],
+        ${sql.param(unique(input.sectors))}::text[],
+        ${sql.param(unique(input.licenses))}::text[],
+        ${input.language ?? 'tr'},
         ${input.consentSource}::consent_source,
         ${input.consentEvidence?.slice(0, 500) ?? null},
         ${randomUUID()}
@@ -122,9 +169,12 @@ export async function addClient(
       on conflict (org_id, email) do update
         set segments = excluded.segments,
             topic_interests = excluded.topic_interests,
+            sectors = excluded.sectors,
+            licenses = excluded.licenses,
+            language = excluded.language,
             deleted_at = null
         where recipients.opted_out_at is null
-      returning id, email, segments, topic_interests,
+      returning id, email, segments, topic_interests, sectors, licenses, language,
                 consent_source::text as consent_source, consent_at, opted_out_at, created_at
     `);
 
@@ -147,6 +197,12 @@ export async function addClient(
           subject: pseudonymiseEmail(email),
           consentSource: input.consentSource,
           segments: input.segments,
+          // The profile's shape, not its values: which lists were filled in.
+          profile: {
+            sectors: (input.sectors ?? []).length,
+            licenses: (input.licenses ?? []).length,
+            language: input.language ?? 'tr',
+          },
         })}::jsonb
       )
     `);
@@ -156,9 +212,12 @@ export async function addClient(
 }
 
 export interface ListClientsOptions {
-  /** Substring of address or name. */
+  /** Substring of the address. */
   search?: string | undefined;
   segment?: Segment | undefined;
+  sector?: Sector | undefined;
+  license?: License | undefined;
+  language?: Language | undefined;
   /** Include people who have opted out. Off by default: they are history. */
   includeOptedOut?: boolean | undefined;
   limit?: number;
@@ -186,10 +245,15 @@ export async function listClients(
       and (${search}::text is null or r.email ilike ${search})
       and (${options.segment ?? null}::text is null
            or ${options.segment ?? null}::text = any(r.segments))
+      and (${options.sector ?? null}::text is null
+           or ${options.sector ?? null}::text = any(r.sectors))
+      and (${options.license ?? null}::text is null
+           or ${options.license ?? null}::text = any(r.licenses))
+      and (${options.language ?? null}::text is null or r.language = ${options.language ?? null}::text)
     `;
 
     const rows = await tx.execute<Record<string, unknown>>(sql`
-      select r.id, r.email, r.segments, r.topic_interests,
+      select r.id, r.email, r.segments, r.topic_interests, r.sectors, r.licenses, r.language,
              r.consent_source::text as consent_source, r.consent_at, r.opted_out_at, r.created_at,
              exists (
                select 1 from suppression_list s
@@ -216,6 +280,9 @@ export interface UpdateClientInput {
   clientId: string;
   segments?: readonly Segment[] | undefined;
   topicInterests?: readonly string[] | undefined;
+  sectors?: readonly string[] | undefined;
+  licenses?: readonly string[] | undefined;
+  language?: string | undefined;
   userId: string;
 }
 
@@ -235,17 +302,21 @@ export async function updateClient(
   if (input.segments && (input.segments.length === 0 || input.segments.some((s) => !SEGMENTS.includes(s)))) {
     throw new ValidationError(`Segment yalnızca ${SEGMENTS.join(' veya ')} olabilir ve boş bırakılamaz.`);
   }
+  validateProfile(input);
 
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<Record<string, unknown>>(sql`
       update recipients set
         segments = coalesce(${input.segments ? sql.param([...input.segments]) : null}::text[], segments),
         topic_interests = coalesce(
-          ${input.topicInterests ? sql.param([...input.topicInterests]) : null}::text[],
+          ${input.topicInterests ? sql.param(unique(input.topicInterests)) : null}::text[],
           topic_interests
-        )
+        ),
+        sectors = coalesce(${input.sectors ? sql.param(unique(input.sectors)) : null}::text[], sectors),
+        licenses = coalesce(${input.licenses ? sql.param(unique(input.licenses)) : null}::text[], licenses),
+        language = coalesce(${input.language ?? null}::text, language)
       where id = ${input.clientId}::uuid and org_id = ${orgId}::uuid and deleted_at is null
-      returning id, email, segments, topic_interests,
+      returning id, email, segments, topic_interests, sectors, licenses, language,
                 consent_source::text as consent_source, consent_at, opted_out_at, created_at
     `);
 
@@ -261,6 +332,9 @@ export async function updateClient(
           fields: [
             input.segments ? 'segments' : null,
             input.topicInterests ? 'topicInterests' : null,
+            input.sectors ? 'sectors' : null,
+            input.licenses ? 'licenses' : null,
+            input.language ? 'language' : null,
           ].filter(Boolean),
         })}::jsonb
       )
@@ -316,12 +390,20 @@ export async function removeClient(
   });
 }
 
+/** Trimmed and de-duplicated, so `['bank', 'bank ']` is stored as one value. */
+function unique(values: readonly string[] | undefined): string[] {
+  return [...new Set((values ?? []).map((v) => v.trim()).filter((v) => v.length > 0))];
+}
+
 function toClientRow(row: Record<string, unknown>, suppressed: boolean): ClientRow {
   return {
     id: String(row.id),
     email: String(row.email),
     segments: ((row.segments as string[]) ?? []) as Segment[],
     topicInterests: (row.topic_interests as string[]) ?? [],
+    sectors: ((row.sectors as string[]) ?? []) as Sector[],
+    licenses: ((row.licenses as string[]) ?? []) as License[],
+    language: (row.language === 'en' ? 'en' : 'tr') as Language,
     consentSource: String(row.consent_source) as ConsentSource,
     consentAt: new Date(String(row.consent_at)),
     optedOutAt: row.opted_out_at ? new Date(String(row.opted_out_at)) : null,

@@ -1,4 +1,4 @@
-import type { Audience, GeneratedSummary, PublishedChange } from './panel-data';
+import type { GeneratedSummary, PublishedChange } from './panel-data';
 
 /**
  * Stands in for the model call the worker will make.
@@ -135,7 +135,7 @@ const WRITTEN: Record<string, Record<string, Body>> = {
 export function summaryFor(
   change: PublishedChange,
   style: string,
-  audience: Exclude<Audience, 'both'>,
+  audience: GeneratedSummary['audience'],
 ): GeneratedSummary {
   if (style === 'flash') return { ...change.flash, audience };
 
@@ -150,7 +150,7 @@ export function summaryFor(
     bodyTr:
       written?.bodyTr ??
       `${change.flash.bodyTr}\n\n(${styleName} biçimi, ${
-        audience === 'investor' ? 'yatırımcı' : 'girişimci'
+        audience === 'investor' ? 'yatırımcı' : audience === 'practice' ? 'avukat' : 'girişimci'
       } perspektifiyle.)`,
     // Provenance follows the document, not the style: the passages that decide
     // what a change means are the same ones whichever way it is written up.

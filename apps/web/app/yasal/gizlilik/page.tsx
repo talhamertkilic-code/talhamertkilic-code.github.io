@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           content: (
             <ul>
               <li>Hesabınız için yalnızca e-posta adresinizi kaydederiz. Adınızı, büronuzun adını, adres ya da fatura bilgisi istemeyiz; şifre de tutmayız.</li>
-              <li>Müvekkillerinizin yalnızca e-posta adresini ve segmentini tutarız; adlarını tutmayız.</li>
+              <li>Müvekkillerinizin yalnızca e-posta adresini, segmentini ve sabit listelerden seçtiğiniz profil etiketlerini (konu, sektör, lisans, dil) tutarız; adlarını tutmayız.</li>
               <li>Yapay zekâya kişisel veri göndermeyiz. Modele giden tek şey kamuya açık mevzuat metnidir.</li>
               <li>Gmail’inizi bağlarsanız yalnızca gönderme izni isteriz. Posta kutunuzu okuyamayız.</li>
               <li>Veri satmayız, reklam için paylaşmayız, sizi başka sitelerde izlemeyiz.</li>
@@ -83,8 +83,9 @@ export default function PrivacyPage() {
           content: (
             <p>
               Büro paketinde müvekkillerinizi kaydederseniz, onların verisi üzerinde veri sorumlusu siz olursunuz;
-              biz yalnızca sizin talimatınızla işleriz. Müvekkilden e-posta, segment, ilgi konuları ve onay kaydı
-              dışında bir alan tutulmaz; ad tutulmaz. Bu ilişkiyi{' '}
+              biz yalnızca sizin talimatınızla işleriz. Müvekkilden e-posta, segment, profil etiketleri (konu, sektör,
+              lisans, dil — hepsi sabit listelerden) ve onay kaydı dışında bir alan tutulmaz; ad ya da serbest metin
+              tutulmaz. Bu ilişkiyi{' '}
               <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link> düzenler.
             </p>
           ),

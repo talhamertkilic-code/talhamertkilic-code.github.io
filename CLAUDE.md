@@ -31,7 +31,9 @@ değişiklik yanlıştır — kural değil.
 5. **Proxy/IP rotasyonu yapılmaz.** Sabit, ters-DNS'li tek çıkış IP'si kullanılır.
    Rotasyon kaçınmadır; kurumlarla dürüst ilişki kurma tercihimize aykırıdır.
 6. **Gerekenden fazla veri tutulmaz.** Alıcıdan (müvekkil) yalnızca e-posta,
-   segment ve onay kaydı; kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
+   segment, onay kaydı ve **kapalı listelerden** oluşan profil (konu, sektör,
+   lisans, dil — `packages/core/src/domain/profile.ts`, veritabanında CHECK ile
+   de sınırlı; serbest metin profil alanı açılmaz); kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
    müvekkilin, ne kullanıcının, ne büronun (2026-09-13, `20260913140000_no_names`).
    Telefon (`20260913150000`), adres, vergi numarası, fatura bilgisi de
    tutulmaz; ödeme ve fatura ödeme kuruluşunda kalır. Pazarlama e-postası yok. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:

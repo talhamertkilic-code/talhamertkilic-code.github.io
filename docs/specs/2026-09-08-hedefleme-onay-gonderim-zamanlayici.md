@@ -124,6 +124,20 @@ Sıra anlamlıdır ve testte de bu sırayla doğrulanır:
    `entrepreneur` olan alıcı elenir. `both` herkese uyar; `none` hiç kimseye.
 4. **Konu** (`topicInterests`) — boş dizi "tüm konular" demektir (şema yorumu
    bunu zaten söylüyor). Doluysa kesişim boş olmamalıdır.
+5. **Profil** (2026-09-13) — belge belirli sektörlere ya da lisans/statülere
+   hitap ediyorsa (`document_tags.sectors`, `document_tags.licenses`), profili
+   bunlardan hiçbirini taşımayan müvekkil elenir. Yalnızca **iki tarafın da
+   doldurduğu** boyut eler: belge genelse ya da büro o müvekkilin profilini
+   girmemişse kapı açıktır — eksik profil, müvekkilin kendisini bağlayan bir
+   kuralı hiç duymamasının sebebi olamaz. Sektör ile lisans birbirinin
+   alternatifidir; biri tutması yeter.
+
+Profil sabit listelerden oluşur (`packages/core/src/domain/profile.ts`: 18
+sektör, 20 lisans/statü, 23 konu, 2 dil) ve veritabanında CHECK kısıtlarıyla da
+sınırlıdır. Serbest metin profil alanı açılmaz: sabit bir etiket bir şirketin
+düzenleyici konumunu anlatır, ad ya da not taşıyamaz (kırmızı çizgi #6). Yeni
+bir değer bir migration'dır; sınıflandırıcı prompt'u, veritabanı ve panel onu
+birlikte öğrenir (`profile-vocabulary.test.ts` üçünü karşılaştırır).
 
 Her karar bir `reason` taşır; eşleşmeyenler için de. Bu, `draft_recipients.match_reason`
 sütununu doldurur ve "bu kişi neden listede?" sorusunu ekranda cevaplanabilir kılar.
@@ -147,7 +161,24 @@ kontrol eder, kapalıysa **hiçbir şey yazmadan biter** (Solo için normal akı
 
 Eşleşmeyenler saklanmaz. Aksi halde her taslak için O(alıcı) satır yazılırdı ve
 bu satırlar hiçbir soruyu cevaplamıyor: "X neden önerilmedi?" sorusu, saf
-fonksiyon o an yeniden çağrılarak cevaplanır.
+fonksiyon o an yeniden çağrılarak cevaplanır — `explainNotSuggested`,
+`GET /taslaklar/:id` yanıtında `alicilar.onerilmeyenler` (her müvekkil, onu
+eleyen kapıyla) ve `alicilar.ulasilamayan` (çıkmış ya da bastırılmış: yalnızca
+sayı). Açıklama, kararı veren aynı veriden ve aynı fonksiyondan gelir; ikinci
+bir kural kopyası yoktur.
+
+**Fan-out müvekkilleri `org_id` ile süzer** (düzeltildi 2026-09-13). Sorguda bu
+koşul yoktu; işçi RLS'nin işlemediği owner bağlantısında koşuyor ve `withTenant`
+yalnızca bir ayar yazıyor, yani her büronun yatırımcı belgesine bütün büroların
+yatırımcıları öneriliyordu. Hiçbir büronun müvekkili olmadığı için sızıntı
+olmadı. Artık `draft_recipients`, `delivery_items` ve `deliveries` başka bir
+büronun müvekkilini gösteren satırı kendisi reddediyor (bileşik yabancı
+anahtarlar, migration `20260913170000`).
+
+**Hukukçu önerinin alaka yargısını çiğneyebilir, kişinin kendi "dur"unu
+çiğneyemez.** Çıkmış ya da bastırılmış bir müvekkil elle de eklenemez; `practice`
+merceğiyle yazılmış bir avukat notuna hiçbir müvekkil eklenemez (ikisi de
+2026-09-13).
 
 Hukukçunun listeye müdahalesi `selection` alanını değiştirir: eklediği
 `added_by_lawyer`, çıkardığı `removed_by_lawyer` olur — satır silinmez, çünkü

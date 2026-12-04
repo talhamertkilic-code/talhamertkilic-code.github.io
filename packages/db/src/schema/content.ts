@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 import { sources } from './sources.js';
 import { organizations, users } from './tenancy.js';
@@ -89,6 +89,11 @@ export const documentTags = pgTable(
     /** entrepreneur | investor | both | none */
     audience: text('audience').notNull(),
     topics: text('topics').array().notNull(),
+    /** Sectors and licences the instrument is addressed to; empty when it is general. */
+    sectors: text('sectors').array().notNull().default([]),
+    licenses: text('licenses').array().notNull().default([]),
+    /** Matters to a practising lawyer whoever the clients are. Kept even when audience is none. */
+    practiceRelevant: boolean('practice_relevant').notNull().default(false),
     /** critical | high | normal | info - drives notification channel, not delivery. */
     urgency: text('urgency').notNull(),
     /** Date the obligation starts to bind, when the text states one. */
@@ -140,7 +145,7 @@ export const summaries = pgTable(
     documentId: uuid('document_id').notNull().references(() => documents.id, { onDelete: 'cascade' }),
     /** One of the eight styles in @mr/core. */
     style: text('style').notNull(),
-    /** entrepreneur | investor - the lens, which changes emphasis, not just wording. */
+    /** entrepreneur | investor | practice - the lens, which changes emphasis, not just wording. */
     audience: text('audience').notNull(),
 
     bodyTr: text('body_tr'),
