@@ -1597,3 +1597,114 @@ describe('old news is not news', () => {
     });
   });
 });
+
+/**
+ * An assistant prepares; a lawyer signs.
+ *
+ * On the price table, in the capability list and in three languages on the
+ * landing page - and true, until 2026-09-19, only because `apps/api` remembered
+ * to check. As mr_app with a tenant context an assistant approved a draft and
+ * the database allowed it, which is the shape CLAUDE.md names outright: a
+ * permission living in the application is bypassed the day a second path to the
+ * table opens. Every other decision of this weight was already in the database.
+ * The signature itself was not.
+ */
+describe('who may sign', () => {
+  async function approveAs(tx: Tx, role: 'owner' | 'lawyer' | 'assistant'): Promise<string> {
+    const org = await firm(tx, `sign-${role}-${Math.random().toString(36).slice(2, 8)}`, 'buro');
+    const [src] = await tx`select id from sources where status = 'active' limit 1`;
+    const [user] = await tx`
+      insert into users (auth_subject, email)
+      values (${`sign-${role}-${org}`}, ${`${role}-${org}@probe.test`}) returning id
+    `;
+    const userId = String(user?.['id']);
+    await tx`
+      insert into memberships (org_id, user_id, role)
+      values (${org}::uuid, ${userId}::uuid, ${role}::membership_role)
+    `;
+    const [doc] = await tx`
+      insert into documents (source_id, source_url, title, published_at, observed_at,
+                             retrieved_via, content_hash, lifecycle)
+      values (${String(src?.['id'])}::uuid, ${`https://probe.test/sign-${org}`}, 'imza denemesi',
+              now(), now(), 'http', encode(sha256(${org}::bytea), 'hex'), 'active')
+      returning id
+    `;
+    const [summary] = await tx`
+      insert into summaries (document_id, style, audience, prompt_version, model, body_tr, subject_tr)
+      values (${String(doc?.['id'])}::uuid, 'flash', 'entrepreneur', 'v1', 'probe', 'gövde', 'konu')
+      returning id
+    `;
+    const [draft] = await tx`
+      insert into drafts (org_id, document_id, summary_id, status)
+      values (${org}::uuid, ${String(doc?.['id'])}::uuid, ${String(summary?.['id'])}::uuid, 'pending_review')
+      returning id
+    `;
+
+    await asApp(tx, org);
+    return rejects(tx, (sp) => sp`
+      update drafts set status = 'approved', approved_by_user_id = ${userId}::uuid, approved_at = now()
+       where id = ${String(draft?.['id'])}::uuid and org_id = ${org}::uuid
+    `);
+  }
+
+  it('refuses an assistant, in the database rather than in the route', async () => {
+    await inRolledBackTx(async (tx) => {
+      const message = await approveAs(tx, 'assistant');
+      expect(message).toMatch(/[Aa]sistan taslak onaylayamaz/);
+    });
+  });
+
+  it.each(['lawyer', 'owner'] as const)('lets a %s sign', async (role) => {
+    await inRolledBackTx(async (tx) => {
+      // `rejects` throws when the database allows it, which is what should
+      // happen here - so the allowed case is the one that has to fail it.
+      await expect(approveAs(tx, role)).rejects.toThrow('the database allowed it');
+    });
+  });
+
+  /**
+   * A signature from another firm's lawyer would be a cross-tenant approval,
+   * and nothing else in the system would have caught it: the digest covers the
+   * recipient list, not who signed.
+   */
+  it('refuses a signature from somebody who is not in the firm', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, `sign-outsider-${Math.random().toString(36).slice(2, 8)}`, 'buro');
+      const other = await firm(tx, `sign-other-${Math.random().toString(36).slice(2, 8)}`, 'buro');
+      const [src] = await tx`select id from sources where status = 'active' limit 1`;
+      const [stranger] = await tx`
+        insert into users (auth_subject, email)
+        values (${`outsider-${org}`}, ${`outsider-${org}@probe.test`}) returning id
+      `;
+      await tx`
+        insert into memberships (org_id, user_id, role)
+        values (${other}::uuid, ${String(stranger?.['id'])}::uuid, 'lawyer')
+      `;
+      const [doc] = await tx`
+        insert into documents (source_id, source_url, title, published_at, observed_at,
+                               retrieved_via, content_hash, lifecycle)
+        values (${String(src?.['id'])}::uuid, ${`https://probe.test/out-${org}`}, 'yabancı imza',
+                now(), now(), 'http', encode(sha256(${org}::bytea), 'hex'), 'active')
+        returning id
+      `;
+      const [summary] = await tx`
+        insert into summaries (document_id, style, audience, prompt_version, model, body_tr, subject_tr)
+        values (${String(doc?.['id'])}::uuid, 'flash', 'entrepreneur', 'v1', 'probe', 'g', 'k')
+        returning id
+      `;
+      const [draft] = await tx`
+        insert into drafts (org_id, document_id, summary_id, status)
+        values (${org}::uuid, ${String(doc?.['id'])}::uuid, ${String(summary?.['id'])}::uuid, 'pending_review')
+        returning id
+      `;
+
+      await asApp(tx, org);
+      const message = await rejects(tx, (sp) => sp`
+        update drafts set status = 'approved',
+                          approved_by_user_id = ${String(stranger?.['id'])}::uuid, approved_at = now()
+         where id = ${String(draft?.['id'])}::uuid and org_id = ${org}::uuid
+      `);
+      expect(message).toMatch(/büronun üyesi değil/);
+    });
+  });
+});
