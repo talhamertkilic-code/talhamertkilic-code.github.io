@@ -32,3 +32,9 @@ service-account*.json
 *.png
 *.jpg
 *.jpeg
+
+# Brand artwork is source, not output. The blanket *.png above would have kept
+# the logo out of the repo, which is the one image the product cannot be built
+# without.
+!apps/web/public/brand/*.png
+!apps/web/public/brand/*.jpg

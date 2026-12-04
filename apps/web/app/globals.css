@@ -1,0 +1,359 @@
+@import 'tailwindcss';
+
+/*
+ * Mevzudar — "Resmî Kayıt"
+ *
+ * The visual grammar of an official publication, drawn with modern precision:
+ * hairline rules that organise a page the way a statute does, article numbers
+ * running down the margin, citations set in monospace because that is how a
+ * reference is read, and the brand's red used the way a seal is used - rarely,
+ * and where it means something.
+ *
+ * Two temperatures on purpose. The public site is dark and declarative; the
+ * working panel is warm paper, because a lawyer reads it for hours and a black
+ * screen at hour three is a screen they stop opening.
+ *
+ * Every colour below is measured from the logo file itself, not eyeballed:
+ * the ground is #151515, the seal runs #F61B31 at its brightest to #AD0A1A at
+ * its deepest, the wordmark is #F5F5F5.
+ */
+
+@theme {
+  /* ---- Ink: the dark end, built around the logo's own ground ---- */
+  --color-ink-950: #08080a;
+  --color-ink-900: #0d0d0f;
+  --color-ink-850: #111113;
+  --color-ink-800: #151515; /* the logo's exact ground */
+  --color-ink-700: #1c1c1f;
+  --color-ink-600: #26262b;
+  --color-ink-500: #34343a;
+  --color-ink-400: #4a4a52;
+
+  /* ---- Paper: warm, low-glare, for long reading ---- */
+  --color-paper-50: #fbf9f6;
+  --color-paper-100: #f6f3ee;
+  --color-paper-200: #ece7de;
+  --color-paper-300: #ded7ca;
+  --color-paper-400: #c4bbaa;
+
+  /* ---- Seal: the brand red, sampled from the mark ---- */
+  --color-seal-300: #ff4f60;
+  --color-seal-400: #f61b31; /* brightest point of the gradient */
+  --color-seal-500: #d51b2f; /* the mark's dominant red */
+  --color-seal-600: #ad0a1a; /* the gradient's deep end */
+  --color-seal-700: #850714;
+  --color-seal-900: #3d0409;
+
+  /* ---- Supporting: a brass for annotation, a deep green for settled states ---- */
+  --color-brass-400: #c9a227;
+  --color-brass-500: #a8871d;
+  --color-verdict-500: #1f6f5c;
+  --color-verdict-600: #175647;
+
+  --color-text-on-ink: #f5f5f5; /* the wordmark's white */
+  --color-text-on-ink-muted: #a3a09b;
+  --color-text-on-paper: #16161a;
+  --color-text-on-paper-muted: #5f5b54;
+
+  --font-display: var(--font-fraunces), 'Georgia', serif;
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-card: 14px;
+
+  /* Motion. One easing for entrances, one for exits, so the page has an accent. */
+  --ease-rise: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-settle: cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+
+/* ------------------------------------------------------------------ *
+ * Base
+ * ------------------------------------------------------------------ */
+
+* {
+  border-color: color-mix(in oklab, currentColor 12%, transparent);
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* The bar is fixed and 72px tall, so an anchor jump lands with the heading
+   underneath it. Every section keeps that much clearance above its own top. */
+section[id] {
+  scroll-margin-top: 88px;
+}
+
+body {
+  background: var(--color-ink-900);
+  color: var(--color-text-on-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: 'kern', 'liga', 'calt';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+
+::selection {
+  background: var(--color-seal-500);
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-seal-400);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+/* Turkish sets a lot of long institution names; never let one break a layout. */
+h1, h2, h3, h4 {
+  text-wrap: balance;
+  hyphens: auto;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* ------------------------------------------------------------------ *
+ * Type
+ * ------------------------------------------------------------------ */
+
+.display {
+  font-family: var(--font-display);
+  font-variation-settings: 'SOFT' 0, 'WONK' 0, 'opsz' 84;
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  line-height: 0.98;
+}
+
+/* Citations: RG sayı, madde numarası, tarih. Monospace because that is how a
+   reference is scanned - by shape, not by reading. */
+.cite {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The margin marker: §01, §02 — the page's own article numbering. */
+.rail-number {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------ *
+ * Surfaces and texture
+ * ------------------------------------------------------------------ */
+
+/* Fine paper grain. Kept very low so it reads as substance, not as noise. */
+.grain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+}
+
+/* The ruled sheet a legal page is set on. Hairlines, not a grid people notice. */
+.ruled {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, currentColor 6%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 100% 34px;
+}
+
+.seal-gradient {
+  background: linear-gradient(155deg, var(--color-seal-400), var(--color-seal-600) 62%, var(--color-seal-700));
+}
+
+.seal-text {
+  background: linear-gradient(120deg, var(--color-seal-300), var(--color-seal-500) 55%, var(--color-seal-600));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* A single hairline that carries the brand, used to close sections. */
+.rule-seal {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in oklab, var(--color-seal-500) 70%, transparent) 18%,
+    color-mix(in oklab, var(--color-seal-500) 70%, transparent) 82%,
+    transparent
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Motion
+ * ------------------------------------------------------------------ */
+
+@keyframes rise {
+  from { opacity: 0; transform: translate3d(0, 22px, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Sections arrive by being printed, not by fading: the clip wipes downward the
+   way a sheet leaves a press. */
+@keyframes print {
+  from { opacity: 0; clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+
+@keyframes draw {
+  from { stroke-dashoffset: var(--dash, 1000); }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes seal-in {
+  0% { opacity: 0; transform: scale(0.78) rotate(-9deg); }
+  70% { opacity: 1; transform: scale(1.04) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+@keyframes sweep {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(110%); }
+}
+
+@keyframes drift {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -14px, 0); }
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-seal-500) 55%, transparent); }
+  70% { box-shadow: 0 0 0 12px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.anim-rise { animation: rise 0.9s var(--ease-rise) both; }
+.anim-print { animation: print 1s var(--ease-rise) both; }
+.anim-seal { animation: seal-in 1.1s var(--ease-settle) both; }
+.anim-drift { animation: drift 7s ease-in-out infinite; }
+
+/* Scroll reveal. The element waits in its start state until it is seen. */
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition:
+    opacity 0.85s var(--ease-rise),
+    transform 0.85s var(--ease-rise);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal[data-seen='true'] {
+  opacity: 1;
+  transform: none;
+}
+
+.reveal-print {
+  opacity: 0;
+  clip-path: inset(0 0 100% 0);
+  transition:
+    opacity 0.7s var(--ease-rise),
+    clip-path 1s var(--ease-rise);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal-print[data-seen='true'] {
+  opacity: 1;
+  clip-path: inset(0 0 0 0);
+}
+
+/* The card's top edge, lit on hover - the detail from the reference card. */
+.edge-lit {
+  position: relative;
+  isolation: isolate;
+}
+
+.edge-lit::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--color-seal-400), var(--color-seal-600));
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.55s var(--ease-rise);
+  border-radius: 2px 2px 0 0;
+}
+
+.edge-lit:hover::before,
+.edge-lit[data-featured='true']::before {
+  transform: scaleX(1);
+}
+
+/* A slow specular pass across glass, on hover only. */
+.glass-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.glass-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 38%,
+    color-mix(in oklab, #fff 9%, transparent) 50%,
+    transparent 62%
+  );
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+.glass-sweep:hover::after {
+  animation: sweep 0.95s var(--ease-rise);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .reveal,
+  .reveal-print {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Scrollbar — thin, and in the brand rather than in the browser's default
+ * ------------------------------------------------------------------ */
+
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: var(--color-ink-900); }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-600);
+    border-radius: 999px;
+    border: 3px solid var(--color-ink-900);
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-seal-700); }
+}

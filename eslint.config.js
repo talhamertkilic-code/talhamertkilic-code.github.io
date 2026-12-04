@@ -13,7 +13,9 @@ import tseslint from 'typescript-eslint';
  */
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/fixtures/**'],
+    // apps/web is a Next.js app and lints itself with eslint-config-next;
+    // the rules here are written for the Node packages and would fight it.
+    ignores: ['**/dist/**', '**/node_modules/**', '**/fixtures/**', 'apps/web/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
