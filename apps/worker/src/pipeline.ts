@@ -411,6 +411,17 @@ async function runFetch<T>(
 ): Promise<PoliteIndexResult<T>> {
   const domain = domainOf(url);
 
+  // Nothing between 00:00 and 06:00 Istanbul - robots.txt included, which is the
+  // one request made before the lease. The lease refuses those hours too
+  // (20260919160000); asking here as well means the night passes without so
+  // much as a robots check. The rule is defined once, in SQL, and read here
+  // rather than re-derived from a clock in TypeScript.
+  const quiet = await deps.db.execute<{ quiet: boolean }>(sql`select app.is_quiet_hour() as quiet`);
+  if (quiet[0]?.quiet === true) {
+    deps.log({ event: 'quiet_hours', url, domain });
+    return { ok: false, reason: 'politeness' };
+  }
+
   // Before the lease, because a request robots.txt forbids should not consume a
   // slot in the day's budget, and should not be delayed by the politeness gap
   // before being refused. It should simply not happen.

@@ -410,6 +410,31 @@ describe('the trial', () => {
  * So the one rule that matters here is negative: the watchman must not touch
  * the worker, the queue, or anything the application runs. These assert that.
  */
+/**
+ * The night, read back out of the SQL.
+ *
+ * "Gece 00:00-06:00 arası hiç istek yapmayız" is printed on the page every
+ * request points institutions to. It was enforced only where crawls are
+ * scheduled; 45 requests in ten days were made in those hours anyway (measured
+ * 2026-09-19). The lease is what every request has to hold, so the rule is there.
+ */
+describe('the quiet hours', () => {
+  it('are defined once, in Istanbul time', () => {
+    const fn = liveDefinitionOf('app.is_quiet_hour');
+    expect(fn).toContain("AT TIME ZONE 'Europe/Istanbul'");
+    expect(fn).toContain('< 6');
+  });
+
+  it('are refused by the lease before anything is claimed', () => {
+    const fn = liveDefinitionOf('app.acquire_domain_lease');
+    const guard = fn.indexOf('IF app.is_quiet_hour(now()) THEN');
+    expect(guard).toBeGreaterThan(-1);
+    // Before the row is touched, the budget spent or a probe consumed.
+    expect(guard).toBeLessThan(fn.indexOf('INSERT INTO public.domain_leases'));
+    expect(guard).toBeLessThan(fn.indexOf('requests_today'));
+  });
+});
+
 describe('the watchman', () => {
   it('asks the three questions an outage can answer to', () => {
     const fn = liveDefinitionOf('app.watchdog_findings');

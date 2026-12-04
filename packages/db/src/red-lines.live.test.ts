@@ -2018,3 +2018,24 @@ describe('who may do what, asked of the database', () => {
     },
   );
 });
+
+/**
+ * The quiet hours against a real clock, at the edges that matter.
+ *
+ * Istanbul has been UTC+3 all year since 2016; the function asks Postgres for
+ * the local hour rather than adding three, so a future change of rule is a
+ * tzdata update and not a code change.
+ */
+describe('the quiet hours, measured', () => {
+  it.each([
+    ['2026-09-19 21:00:00+00', true, 'midnight in Istanbul'],
+    ['2026-09-20 02:59:59+00', true, 'one second before six'],
+    ['2026-09-20 03:00:00+00', false, 'six o\'clock'],
+    ['2026-09-19 20:59:59+00', false, 'one second before midnight'],
+  ])('%s is quiet=%s (%s)', async (at, expected) => {
+    await inRolledBackTx(async (tx) => {
+      const [row] = await tx`select app.is_quiet_hour(${at}::timestamptz) as quiet`;
+      expect(row?.['quiet']).toBe(expected);
+    });
+  });
+});

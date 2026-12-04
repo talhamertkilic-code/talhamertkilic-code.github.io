@@ -103,6 +103,25 @@ describe('the crawler identity page', () => {
     expect(page.body).toContain('gizlenmek için yapmıyoruz');
   });
 
+  /**
+   * Two promises the crawler's own behaviour decides, both checked against it
+   * on 2026-09-19. The page said a failing domain was left alone for 24 hours;
+   * the half-open breaker (20260918170000) probes after 30 minutes, so the page
+   * now says that. And it says nothing is requested between midnight and six,
+   * which was true of scheduling but not of requests until 20260919160000 put
+   * the rule on the lease.
+   */
+  it('describes the breaker the crawler actually has, and keeps the night', async () => {
+    const page = await botPage(deps());
+
+    expect(page.body).not.toContain('24 saat</strong> tamamen');
+    expect(page.body).toContain('<strong>tek bir</strong> deneme isteği');
+    expect(page.body).toContain('en fazla 6 saatte bir');
+    expect(page.body).toContain('gece 00:00–06:00 arası hiç istek yapmayız');
+    // Internal names stay in the source, not in a page anybody can view.
+    expect(page.body).not.toMatch(/app\.[a-z_]+|<!--/);
+  });
+
   /** A stop request that is not answerable is not an offer. */
   it('says how to make it stop, and how fast', async () => {
     const page = await botPage(deps());

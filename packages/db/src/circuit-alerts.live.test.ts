@@ -141,6 +141,35 @@ describe.skipIf(!url)('the circuit breaker', () => {
 });
 
 /**
+ * Whether it is between 00:00 and 06:00 in Istanbul right now.
+ *
+ * The lease is closed in those hours whatever asks (20260919160000), so a test
+ * that needs a lease granted cannot pass at three in the morning - and should
+ * not be made to by a switch that would work in production too. Run at night,
+ * the tests below make way for the one that checks the night.
+ */
+function quietNow(): boolean {
+  const hour = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Istanbul',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date());
+  return Number(hour) < 6;
+}
+
+describe.skipIf(!url || !quietNow())('the lease at night', () => {
+  it('refuses every domain, frozen or not', async () => {
+    await inRolledBackTx(async (tx) => {
+      const domain = `gece-${randomUUID().slice(0, 8)}.example.test`;
+      const rows = await tx.execute<{ ok: boolean }>(sql`
+        select app.acquire_domain_lease(${domain}, 'test', interval '0 seconds', 1000) as ok
+      `);
+      expect(rows[0]?.ok).toBe(false);
+    });
+  });
+});
+
+/**
  * A frozen door that can still be knocked on (20260918170000).
  *
  * kik.gov.tr answered 404 five times in an hour on 2026-09-18 and recovered by
@@ -149,7 +178,7 @@ describe.skipIf(!url)('the circuit breaker', () => {
  * domain cannot make. The freeze fed itself: an hour of the institution's
  * trouble would have cost us a working day of publications.
  */
-describe.skipIf(!url)('the circuit breaker, half open', () => {
+describe.skipIf(!url || quietNow())('the circuit breaker, half open', () => {
   async function lease(tx: Database, domain: string): Promise<boolean> {
     const rows = await tx.execute<{ ok: boolean }>(sql`
       select app.acquire_domain_lease(${domain}, 'test', interval '0 seconds', 1000) as ok

@@ -88,6 +88,11 @@ export async function botPage(deps: BotPageDeps): Promise<HttpResponse> {
           )
           .join('');
 
+  // The circuit-breaker sentence below is a promise to every institution, and
+  // its numbers are app.circuit_probe_delay (20260918170000): a probe after 30
+  // minutes, then 1, 2, 4 hours, capped at 6. Until 2026-09-19 it said the
+  // domain was left alone for 24 hours, which the half-open breaker made untrue.
+  // Change one, change both. The quiet hours are app.is_quiet_hour.
   const body = `<!doctype html><html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mevzudar tarayıcısı hakkında</title>
@@ -127,7 +132,10 @@ başlıklarda taşınıyor ve bu sayfa da onun için var.</p>
       yaparız ve gece 00:00–06:00 arası hiç istek yapmayız.</li>
   <li><code>429</code> veya <code>503</code> yanıtı verirseniz <code>Retry-After</code>
       başlığına uyar, o alan adına o gün için hızımızı yarıya düşürürüz.</li>
-  <li>Üst üste hata alırsak o alan adını <strong>24 saat</strong> tamamen bırakırız.</li>
+  <li>Üst üste hata alırsak o alan adını dondururuz. Yarım saat sonra durumu
+      anlamak için <strong>tek bir</strong> deneme isteği yaparız; o da başarısız
+      olursa bir sonraki deneme 1, 2, 4 saat sonra ve en fazla 6 saatte bir olur.
+      Siteniz günlerce kapalı kalsa bile bizden günde birkaç istekten fazlası gelmez.</li>
   <li><code>ETag</code> / <code>Last-Modified</code> verirseniz koşullu istek
       yaparız; değişmediyse gövdeyi hiç indirmeyiz.</li>
   <li><code>robots.txt</code> dosyanıza uyarız. Dosya yoksa bunu izin saymayız.</li>
