@@ -35,12 +35,32 @@ const QA = [
     a: 'Müvekkil verisi üzerinde veri sorumlusu sizsiniz; biz veri işleyeniz. Bu ayrımı Veri İşleyen Sözleşmesi’yle kurarız (KVKK m.12/2): panelde bir kez onaylarsınız, onaylanmadan müvekkil kaydı açılamaz.',
   },
   {
+    q: 'Deneme süresinde panel boş mu açılacak?',
+    a: 'Hayır. Kaydolduğunuz gün son otuz günün değişiklikleri, özetleriyle birlikte gelen kutunuzda olur; denemenin ilk saatinden gerçek mevzuatla çalışırsınız.',
+  },
+  {
     q: 'Deneme süresi sonunda otomatik ücret alınıyor mu?',
     a: 'Hayır. Denemeye başlarken kart bilgisi istemiyoruz, dolayısıyla çekecek bir şey de yok. Süre dolduğunda hesabınız durur; devam etmek isterseniz ödeme bilgilerinizi o zaman istiyoruz.',
   },
   {
     q: 'Kaç kaynak gerçekten çalışıyor?',
-    a: `${LIVE_SOURCE_COUNT} kurumu doğrudan ve düzenli okuyoruz — Resmî Gazete (mükerrer sayılar dahil), Mevzuat Bilgi Sistemi, KVKK, SPK, BDDK, TCMB, GİB, SGK, AYM ve diğerleri. ${VIA_GAZETTE_COUNT} kurumu (Rekabet Kurumu, SEDDK) Resmî Gazete’deki ilanlarından izliyoruz, çünkü siteleri otomatik erişime kapalı ve izinlerini bekliyoruz. KAP ve Ticaret Sicili Gazetesi henüz yok; nedenini Kaynaklar bölümünde yazdık.`,
+    a: `${LIVE_SOURCE_COUNT} kurumu doğrudan ve düzenli okuyoruz — Resmî Gazete (mükerrer sayılar dahil), Mevzuat Bilgi Sistemi, Yargıtay Hukuk Genel Kurulu, Danıştay kurulları, AYM, TBMM kanun teklifleri, KVKK, SPK, BDDK, TCMB, GİB (görüşe açılan taslaklar dahil), SGK ve diğerleri. ${VIA_GAZETTE_COUNT} kurumu (Rekabet Kurumu, SEDDK) Resmî Gazete’deki ilanlarından izliyoruz, çünkü siteleri otomatik erişime kapalı ve izinlerini bekliyoruz. KAP ve Ticaret Sicili Gazetesi henüz yok; nedenini Kaynaklar bölümünde yazdık.`,
+  },
+  {
+    q: 'Onayladığım yazıyı kendi web sitemde nasıl yayımlarım?',
+    a: 'Onayladığınız her yazının yanında “Dışa aktar” düğmesi var. WordPress, Wix ya da Webflow kullanıyorsanız HTML’i kopyalayıp başlığı başlık alanına, gövdeyi içerik alanına yapıştırırsınız; metin sitenizin kendi temasıyla görünür. Kendi kodlanmış siteniz varsa Markdown dosyası, siteyi bir ajans yönetiyorsa antetli Word dosyası alırsınız. Haftanın yazıları tek bir derleme makalesi olarak da çıkar. Yayımlamayı siz yaparsınız; site şifrenizi istemeyiz.',
+  },
+  {
+    q: 'Belirli kanunları takip edebilir miyim?',
+    a: 'Evet. Takip listenize kanunu numarasıyla eklersiniz — 6698, 6102, 4857 gibi. O kanuna atıf yapan ya da onu değiştiren her yeni düzenleme gelen kutunuzda ayrıca işaretlenir ve hiçbir öncelik filtresi onu geri plana atamaz.',
+  },
+  {
+    q: 'Müvekkillerime her gün e-posta mı gidecek?',
+    a: 'Siz seçersiniz: her akşam ya da haftada bir gün (varsayılan cuma). Haftalık seçerseniz müvekkiliniz o haftanın onaylı yazılarını tek bir derleme olarak alır. Kritik bir değişiklik ise ritmi beklemez, onayladığınız an gider.',
+  },
+  {
+    q: 'Bir kurumun sitesi çalışmazsa ne olur?',
+    a: 'Her kaynağın normal yayın ritmini ölçüyoruz; bir site art arda hata verirse, bizi reddederse ya da sayfası okunamaz hâle gelirse ekibimizin telefonuna alarm düşer ve siteye bir süre istek atmayı keseriz. Site dönünce aradaki yayınlar geriye dönük okunur. Resmî Gazete için ikinci bir okuma yolu var: günün fihristi açılmazsa aynı sayıyı Gazete’nin arşiv sayfasından okuruz. Kanun, yönetmelik ve tebliğler zaten Resmî Gazete’de de yayımlandığı için, bir kurumun sitesi düşse de bu metinler Gazete’den gelir.',
   },
   {
     q: 'Yeni bir yayını ne kadar sürede görürsünüz?',
@@ -64,7 +84,7 @@ export function Faq() {
       <div className="grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHead
-            index={8}
+            index={9}
             eyebrow="Sık sorulanlar"
             title={
               <>

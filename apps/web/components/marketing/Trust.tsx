@@ -48,6 +48,18 @@ const RULES = [
     body: 'Müvekkilden e-posta adresi, segment ve sabit listelerden seçilen profil etiketleri; adını bile tutmayız. Sizden de büro adı, adres ya da fatura bilgisi istemeyiz. Tutulmayan veri çalınamaz.',
     tag: 'KVKK · ETK',
   },
+  {
+    n: '07',
+    title: 'Bir kaynak susarsa ilk biz fark ederiz',
+    body: 'Her kaynağın yayın ritmini ölçeriz; beklenenden uzun susan, bizi reddeden ya da sayfası bozulan bir kaynak ekibimizin telefonuna alarm olarak düşer. Resmî Gazete’nin ikinci bir okuma yolu da vardır.',
+    tag: 'sessiz arıza yok',
+  },
+  {
+    n: '08',
+    title: 'Sitenize biz dokunmayız',
+    body: 'Onayladığınız yazıyı web siteniz ya da Word için tarayıcınızda hazırlarız; yayımlamayı siz yaparsınız. Site şifrenizi istemeyiz, antetiniz ve logonuz sunucumuza gelmez.',
+    tag: 'erişim istemeyiz',
+  },
 ];
 
 export function Trust() {
@@ -56,7 +68,7 @@ export function Trust() {
       <div className="grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-20">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <SectionHead
-            index={6}
+            index={7}
             tone="paper"
             eyebrow="Güvenlik ve uyum"
             title={

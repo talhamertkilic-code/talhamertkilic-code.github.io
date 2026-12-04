@@ -33,7 +33,7 @@ export function Sources() {
     <Section id="kaynaklar" tone="ink" className="border-t border-white/6">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] lg:items-end lg:gap-16">
         <SectionHead
-          index={4}
+          index={5}
           eyebrow="Kaynaklar"
           title={
             <>

@@ -8,6 +8,7 @@ import { Logo } from '@/components/ui/Logo';
 // the browser still treats them as in-page jumps.
 const LINKS = [
   { href: '/#nasil', label: 'Nasıl çalışır' },
+  { href: '/#ozellikler', label: 'Her gün' },
   { href: '/#kaynaklar', label: 'Kaynaklar' },
   { href: '/#stiller', label: 'Özet stilleri' },
   { href: '/#guven', label: 'Güvenlik' },

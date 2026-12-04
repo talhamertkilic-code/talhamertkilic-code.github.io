@@ -4,7 +4,16 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Section, SectionHead } from './Section';
 import { Reveal } from '@/components/ui/Reveal';
-import { CONTACT, PLANS, TRIAL, formatTry, yearlyMonthlyMinor } from '@/lib/product';
+import {
+  CONTACT,
+  PLANS,
+  PLAN_COMPARISON,
+  TRIAL,
+  formatTry,
+  yearlyMonthlyMinor,
+  type ComparisonCell,
+  type Plan,
+} from '@/lib/product';
 
 type Cycle = 'monthly' | 'yearly';
 
@@ -21,11 +30,13 @@ type Cycle = 'monthly' | 'yearly';
  */
 export function Pricing() {
   const [cycle, setCycle] = useState<Cycle>('monthly');
+  // The plan a phone shows in the comparison: Büro, the one most questions are about.
+  const [view, setView] = useState<Plan['key']>('buro');
 
   return (
     <Section id="fiyat" tone="ink" className="border-t border-white/6">
       <SectionHead
-        index={7}
+        index={8}
         align="center"
         eyebrow="Fiyatlandırma"
         title={
@@ -101,8 +112,10 @@ export function Pricing() {
               >
                 {plan.featured && (
                   <div className="absolute right-5 top-5">
+                    {/* "Önerilen", not "en çok tercih edilen": before the first
+                        subscription, a popularity claim is one nobody can check. */}
                     <span className="cite rounded-full bg-seal-500 px-2.5 py-1 font-medium text-white">
-                      en çok tercih edilen
+                      önerilen
                     </span>
                   </div>
                 )}
@@ -211,6 +224,126 @@ export function Pricing() {
         })}
       </div>
 
+      {/* ------------------------- the whole offer -------------------------- */}
+      <Reveal delay={120}>
+        <div className="mt-20">
+          <h3 className="display text-center text-[clamp(1.5rem,2.6vw,2rem)] text-text-on-ink">
+            Paketleri karşılaştırın
+          </h3>
+          <p className="mx-auto mt-3 max-w-[60ch] text-center text-[14px] leading-[1.7] text-text-on-ink-muted">
+            Solo kısıtlı bir sürüm değil: bütün kaynaklar, okuma, özet ve takip özelliklerinin hepsi onda
+            da var. Büro’yu ayıran, müvekkilinize büronuzun adresinden gönderim ve daha geniş bir ekip.
+          </p>
+
+          {/* Phones: one plan at a time. Three columns of marks do not fit
+              beside a label at 390px, and a table that has to be scrolled
+              sideways hides exactly what it is for. */}
+          <div className="mt-8 sm:hidden">
+            <div
+              role="tablist"
+              aria-label="Karşılaştırılan paket"
+              className="grid grid-cols-3 gap-1 rounded-full border border-white/10 bg-ink-850/80 p-1"
+            >
+              {PLANS.map((plan) => (
+                <button
+                  key={plan.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === plan.key}
+                  onClick={() => setView(plan.key)}
+                  className={`rounded-full py-2 text-[13.5px] font-medium transition-colors duration-300 ${
+                    view === plan.key ? 'bg-white text-ink-900' : 'text-text-on-ink-muted'
+                  }`}
+                >
+                  {plan.nameTr}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" className="mt-4 overflow-hidden rounded-[18px] border border-white/10 bg-ink-850">
+              {PLAN_COMPARISON.map((group) => (
+                <div key={group.titleTr}>
+                  <p className="eyebrow bg-ink-800 px-4 py-2.5 text-text-on-ink-muted">{group.titleTr}</p>
+                  <ul>
+                    {group.rows.map((row) => (
+                      <li
+                        key={row.labelTr}
+                        className="flex items-start justify-between gap-4 border-t border-white/[0.06] px-4 py-3"
+                      >
+                        <span
+                          className={`text-[13.5px] leading-[1.5] ${
+                            row.cells[view] === false ? 'text-text-on-ink-muted/70' : 'text-text-on-ink'
+                          }`}
+                        >
+                          {row.labelTr}
+                        </span>
+                        <span className="shrink-0 pt-0.5 text-right">
+                          <Cell value={row.cells[view]} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-8 hidden overflow-x-auto rounded-[18px] border border-white/10 bg-ink-850 sm:block">
+            <table className="w-full min-w-[680px] border-collapse text-left">
+              <caption className="sr-only">Solo, Büro ve Partner paketlerinin karşılaştırması</caption>
+              <thead>
+                <tr className="border-b border-white/10">
+                  <th scope="col" className="sticky left-0 z-10 bg-ink-850 p-4 text-[12.5px] font-normal text-text-on-ink-muted sm:px-6">
+                    Özellik
+                  </th>
+                  {PLANS.map((plan) => (
+                    <th
+                      key={plan.key}
+                      scope="col"
+                      className={`display w-[18%] p-4 text-center text-[18px] ${
+                        plan.featured ? 'text-seal-300' : 'text-text-on-ink'
+                      }`}
+                    >
+                      {plan.nameTr}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {PLAN_COMPARISON.map((group) => (
+                <tbody key={group.titleTr}>
+                  <tr>
+                    <th
+                      scope="colgroup"
+                      colSpan={PLANS.length + 1}
+                      className="eyebrow bg-ink-800 px-4 py-2.5 text-left text-text-on-ink-muted sm:px-6"
+                    >
+                      {group.titleTr}
+                    </th>
+                  </tr>
+                  {group.rows.map((row) => (
+                    <tr key={row.labelTr} className="border-t border-white/[0.06]">
+                      <th
+                        scope="row"
+                        className="sticky left-0 z-10 bg-ink-850 p-4 text-[13.5px] font-normal leading-[1.5] text-text-on-ink sm:px-6 sm:py-3.5"
+                      >
+                        {row.labelTr}
+                      </th>
+                      {PLANS.map((plan) => (
+                        <td key={plan.key} className="p-4 text-center sm:py-3.5">
+                          <Cell value={row.cells[plan.key]} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
+            </table>
+          </div>
+          <p className="cite mt-4 text-center text-text-on-ink-muted">
+            Fiyatlar KDV hariçtir · yıllık ödemede iki ay bedava · taahhüt yok
+          </p>
+        </div>
+      </Reveal>
+
       {/* The one thing every buyer wonders and nobody writes down. */}
       <Reveal delay={200}>
         <p className="mx-auto mt-10 max-w-[64ch] text-center text-[13.5px] leading-[1.7] text-text-on-ink-muted">
@@ -221,4 +354,27 @@ export function Pricing() {
       </Reveal>
     </Section>
   );
+}
+
+/** A mark, a dash, or a figure - and each said in words to a screen reader. */
+function Cell({ value }: { value: ComparisonCell }) {
+  if (value === true) {
+    return (
+      <>
+        <svg className="mx-auto text-seal-500" width="14" height="14" viewBox="0 0 11 11" fill="none" aria-hidden>
+          <path d="M1.8 5.6 4.2 8 9.2 2.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span className="sr-only">var</span>
+      </>
+    );
+  }
+  if (value === false) {
+    return (
+      <>
+        <span aria-hidden className="text-text-on-ink-muted/60">—</span>
+        <span className="sr-only">yok</span>
+      </>
+    );
+  }
+  return <span className="text-[13.5px] text-text-on-ink">{value}</span>;
 }

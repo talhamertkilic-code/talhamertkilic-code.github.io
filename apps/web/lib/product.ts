@@ -200,16 +200,19 @@ export interface Plan {
  * is send email to the firm's own clients, which is also the only part that
  * makes the firm a data controller over somebody else's personal data. The line
  * is drawn where the obligation starts, not where the value stops.
+ *
+ * The card lists what a buyer compares; the full list is the comparison table
+ * below the cards (`PLAN_COMPARISON`). Seats are not repeated here - the card
+ * prints them above the list, and it printed them twice until 2026-09-14.
  */
 const SOLO_CORE: readonly string[] = [
-  `${LIVE_SOURCE_COUNT} kurumdan düzenli veri çekme, ${VIA_GAZETTE_COUNT} kurum Resmî Gazete üzerinden`,
-  'Sekiz özet stilinin tamamı',
-  'Yatırımcı / girişimci hedef kitle ayrımı',
-  'Ham metin ve provenans: her cümlenin kaynağı',
-  'Alıntı doğrulaması — doğrulanmayan özet üretime çıkmaz',
-  'Taslak düzenleme, onay ve arşiv',
-  'Uyum takvimi: yürürlük ve son tarihler, Outlook / Google Takvim aboneliği',
-  'Kritik mevzuat için anında bildirim; yaklaşan tarihler için 7 ve 1 gün önce hatırlatma',
+  `${LIVE_SOURCE_COUNT} kurumdan düzenli veri — Yargıtay, Danıştay ve Meclis dahil`,
+  'Sekiz özet stili, ham metin ve alıntı doğrulaması',
+  'Takip listesi: kanunu numarasıyla takip edin',
+  'Öğrenen gelen kutusu ve “Bugün” şeridi',
+  'Uyum takvimi: Outlook / Google Takvim, 7 ve 1 gün önce hatırlatma',
+  'Web siteniz ve Word için dışa aktarma, haftalık derleme',
+  'İlk gün dolu: son 30 günün değişiklikleri hazır',
 ];
 
 export const PLANS: readonly Plan[] = [
@@ -224,7 +227,7 @@ export const PLANS: readonly Plan[] = [
     clientLimit: 0,
     customSources: false,
     trialDays: 5,
-    featuresTr: [...SOLO_CORE, '2 kullanıcı koltuğu'],
+    featuresTr: SOLO_CORE,
     featured: false,
     ctaTr: '5 gün ücretsiz dene',
   },
@@ -241,13 +244,12 @@ export const PLANS: readonly Plan[] = [
     trialDays: 5,
     featuresTr: [
       'Solo’daki her şey',
-      '50 müvekkile kadar liste ve gönderim',
       'Büronun kendi Gmail ya da Outlook / Microsoft 365 hesabından gönderim',
+      '50 müvekkile kadar liste; Excel / CSV ile toplu yükleme',
+      'Müvekkil profiline göre hedefleme — onay alıcı listesini de kapsar',
+      'Günlük ya da haftalık müvekkil bülteni, büronuzun renginde',
       'İngilizce okuyan müvekkile onaylı İngilizce metin',
-      'Onay alıcı listesini de kapsar — liste değişirse gönderim durur',
-      'Otomatik abonelikten çıkma ve bastırma listesi',
-      'KVKK: veri sahibi dışa aktarma ve silme',
-      '6 kullanıcı koltuğu, rol ayrımı',
+      'Abonelikten çıkma, bastırma listesi, KVKK dışa aktarma ve silme',
     ],
     featured: true,
     ctaTr: '5 gün ücretsiz dene',
@@ -265,7 +267,7 @@ export const PLANS: readonly Plan[] = [
     trialDays: null,
     featuresTr: [
       'Büro’daki her şey',
-      'Sınırsız kullanıcı koltuğu ve sınırsız müvekkil',
+      'Sınırsız müvekkil',
       'Büronuza özel kaynak ekleme',
       'Özel özet stili ve şablon',
       'Öncelikli destek ve devreye alma',
@@ -275,6 +277,220 @@ export const PLANS: readonly Plan[] = [
     ctaTr: 'Görüşme talep et',
   },
 ] as const;
+
+/**
+ * What the panel does, for whom - the landing page's two desks and the rows of
+ * the comparison table, from one list so the two cannot disagree.
+ *
+ * `plans` follows the entitlements: everything the lawyer does alone is in
+ * every plan (Solo is not a limited edition), and everything that touches a
+ * client's address needs `client_delivery.enabled`, which Büro and Partner have.
+ */
+export interface Capability {
+  key: string;
+  /** As the comparison table names it. */
+  nameTr: string;
+  /** One or two sentences, for the landing page. */
+  bodyTr: string;
+  /** Which desk it sits on: the lawyer's own day, or the firm's clients. */
+  desk: 'solo' | 'buro';
+  plans: readonly Plan['key'][];
+}
+
+const EVERY_PLAN: readonly Plan['key'][] = ['solo', 'buro', 'partner'];
+const CLIENT_PLANS: readonly Plan['key'][] = ['buro', 'partner'];
+
+export const CAPABILITIES: readonly Capability[] = [
+  {
+    key: 'watch',
+    nameTr: 'Takip listesi',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Takip ettiğiniz kanunları numarasıyla seçin: 6698, 6102, 4857. Bu kanunlara atıf yapan her yeni düzenleme ayrıca işaretlenir ve hiçbir filtre onu geri plana atamaz.',
+  },
+  {
+    key: 'today',
+    nameTr: '“Bugün” şeridi',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'İncelemenizi bekleyenler, yaklaşan uyum tarihleri, takip ettiğiniz kanuna dokunanlar ve son yedi günde onaylananlar: güne dört sayıyla başlarsınız, her biri arkasındaki listeyi açar.',
+  },
+  {
+    key: 'learning-inbox',
+    nameTr: 'Öğrenen gelen kutusu',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Bir belgeyi kapatırken nedenini seçersiniz. Aynı konu ya da kaynak otuz günde üç kez işinize yaramadıysa panel sorar: bundan sonra düşük önceliğe alalım mı? Siz onaylamadan hiçbir şeyi kenara koymaz; kritik olanlar hiç düşmez.',
+  },
+  {
+    key: 'early',
+    nameTr: 'Yasalaşmadan önce: teklifler, taslaklar, yüksek mahkeme kararları',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Meclis’teki kanun teklifleri, kurumların görüşe açtığı taslaklar, Yargıtay ve Danıştay kurul kararları. Değişiklik gelmeden müvekkilinizi hazırlayabilirsiniz.',
+  },
+  {
+    key: 'publish',
+    nameTr: 'Web siteniz ve Word için dışa aktarma, haftalık derleme',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Onayladığınız yazıyı HTML, Markdown ya da antetli Word olarak alın; WordPress, Wix ya da Webflow’daki yazınıza yapıştırın. Haftanın yazıları tek makale olarak da çıkar. Sitenize biz erişmeyiz.',
+  },
+  {
+    key: 'calendar',
+    nameTr: 'Uyum takvimi ve hatırlatma',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Yürürlük ve son tarihler Outlook ya da Google Takviminize düşer; 7 gün ve 1 gün önce hatırlatılır.',
+  },
+  {
+    key: 'first-day',
+    nameTr: 'İlk gün dolu: son 30 günün değişiklikleri',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Kaydolduğunuz gün panel boş açılmaz: son otuz günün değişiklikleri özetleriyle hazırdır. Denemenin ilk saati, gerçek işle geçer.',
+  },
+  {
+    key: 'own-mailbox',
+    nameTr: 'Büronun kendi Gmail ya da Outlook / Microsoft 365 hesabından gönderim',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'Müvekkile giden e-posta büronuzun kendi adresinden çıkar. Yalnızca gönderme izni isteriz; posta kutunuzu okumayız, taslak yazmayız.',
+  },
+  {
+    key: 'targeting',
+    nameTr: 'Müvekkil profiline göre hedefleme',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'Profil sabit listelerden seçilir: konu, sektör, lisans, dil. Yatırımcıyı ilgilendiren yatırımcıya, girişimciyi ilgilendiren girişimciye gider; onayınız alıcı listesini de kapsar.',
+  },
+  {
+    key: 'import',
+    nameTr: 'Excel / CSV ile toplu müvekkil yükleme',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'Müvekkil listenizi Excel ya da CSV ile bir kerede yükleyin. Dosya bilgisayarınızda, tarayıcıda okunur; adresten başka kişisel veri istemeyiz, adını bile.',
+  },
+  {
+    key: 'cadence',
+    nameTr: 'Günlük ya da haftalık müvekkil bülteni',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'Her akşam ya da haftada bir gün: müvekkiliniz beş ayrı e-posta yerine cuma günü tek bir derleme alır. Kritik olanlar yine onaylandığı an gider.',
+  },
+  {
+    key: 'identity',
+    nameTr: 'Büronuzun marka rengi',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'E-postalar büronuzun rengini taşır. Logo, büro adı ve imza tarayıcınızda kalır; sunucumuzda tutulmaz.',
+  },
+  {
+    key: 'english',
+    nameTr: 'Onaylı İngilizce metin',
+    desk: 'buro',
+    plans: CLIENT_PLANS,
+    bodyTr:
+      'İngilizce okuyan müvekkile İngilizcesi gider. Türkçesini düzenlediyseniz İngilizcesini de gözden geçirmeden onay verilemez.',
+  },
+  {
+    key: 'team',
+    nameTr: 'Roller: asistan hazırlar, avukat onaylar',
+    desk: 'buro',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Altı kişilik ekibinizde asistan taslağı hazırlar ve düzenler, onayı avukat verir. Kimin neyi, hangi alıcı listesiyle onayladığı kayıtlıdır.',
+  },
+];
+
+/** A row of the comparison table: a mark, a dash, or a figure. */
+export type ComparisonCell = boolean | string;
+
+export interface ComparisonGroup {
+  titleTr: string;
+  rows: readonly { labelTr: string; cells: Record<Plan['key'], ComparisonCell> }[];
+}
+
+const seatsTr = (plan: Plan) => (plan.seats === null ? 'Sınırsız' : String(plan.seats));
+const clientsTr = (plan: Plan): ComparisonCell =>
+  !plan.clientDelivery ? false : plan.clientLimit === null ? 'Sınırsız' : String(plan.clientLimit);
+
+function byPlan(cell: (plan: Plan) => ComparisonCell): Record<Plan['key'], ComparisonCell> {
+  return Object.fromEntries(PLANS.map((plan) => [plan.key, cell(plan)])) as Record<Plan['key'], ComparisonCell>;
+}
+
+function capabilityRow(key: string) {
+  const capability = CAPABILITIES.find((c) => c.key === key);
+  if (!capability) throw new Error(`Unknown capability: ${key}`);
+  return { labelTr: capability.nameTr, cells: byPlan((plan) => capability.plans.includes(plan.key)) };
+}
+
+/**
+ * The whole offer, plan by plan. Figures come from `PLANS`, marks from
+ * `CAPABILITIES`; the only rows written here are the ones that are neither.
+ */
+export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
+  {
+    titleTr: 'Okuma ve özet',
+    rows: [
+      {
+        labelTr: `${LIVE_SOURCE_COUNT} kurumdan düzenli veri, ${VIA_GAZETTE_COUNT} kurum Resmî Gazete üzerinden`,
+        cells: byPlan(() => true),
+      },
+      capabilityRow('early'),
+      { labelTr: 'Sekiz özet stili, ham metin ve provenans', cells: byPlan(() => true) },
+      { labelTr: 'Alıntı doğrulaması: doğrulanmayan özet çıkmaz', cells: byPlan(() => true) },
+      capabilityRow('first-day'),
+    ],
+  },
+  {
+    titleTr: 'Her gün',
+    rows: [
+      capabilityRow('watch'),
+      capabilityRow('today'),
+      capabilityRow('learning-inbox'),
+      capabilityRow('calendar'),
+      capabilityRow('publish'),
+      { labelTr: 'Taslak düzenleme, onay ve arşiv', cells: byPlan(() => true) },
+    ],
+  },
+  {
+    titleTr: 'Müvekkile gönderim',
+    rows: [
+      { labelTr: 'Müvekkil sayısı', cells: byPlan(clientsTr) },
+      capabilityRow('own-mailbox'),
+      capabilityRow('targeting'),
+      capabilityRow('import'),
+      capabilityRow('cadence'),
+      capabilityRow('identity'),
+      capabilityRow('english'),
+      { labelTr: 'Abonelikten çıkma, bastırma listesi, KVKK dışa aktarma ve silme', cells: byPlan((p) => p.clientDelivery) },
+    ],
+  },
+  {
+    titleTr: 'Ekip ve hizmet',
+    rows: [
+      { labelTr: 'Kullanıcı koltuğu', cells: byPlan(seatsTr) },
+      capabilityRow('team'),
+      { labelTr: 'Büronuza özel kaynak ekleme', cells: byPlan((p) => p.customSources) },
+      { labelTr: 'Özel özet stili ve şablon', cells: byPlan((p) => p.key === 'partner') },
+      { labelTr: 'Öncelikli destek ve devreye alma', cells: byPlan((p) => p.key === 'partner') },
+      { labelTr: 'Deneme', cells: byPlan((p) => (p.trialDays ? `${p.trialDays} gün, kartsız` : 'Görüşmeyle')) },
+    ],
+  },
+];
 
 /** The eight styles, exactly as `packages/core/src/domain/summary-style.ts` names them. */
 export interface SummaryStyle {

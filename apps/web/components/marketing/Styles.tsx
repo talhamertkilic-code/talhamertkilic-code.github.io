@@ -42,7 +42,7 @@ export function Styles() {
   return (
     <Section id="stiller" tone="ink" className="border-t border-white/6">
       <SectionHead
-        index={5}
+        index={6}
         eyebrow="Özet stilleri"
         title={
           <>
