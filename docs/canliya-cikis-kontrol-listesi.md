@@ -128,6 +128,9 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | 4.5 | **Düğme denenmiş**: alarm gelsin, "Üstlendim"e bas, tekrarın durduğunu ve diğer telefona "X üstlendi" düştüğünü gör | Düğmenin görünüp hiçbir şey yapmaması, kanalı susturmanın en hızlı yolu — bu ürün ilk günlerinde tam olarak öyleydi |
 | 4.6 | Bot **grup sohbetine değil**, her operatörün özel sohbetine bağlı | Yalnızca `TELEGRAM_CHAT_IDS`'teki sohbetlerden gelen basışlar kabul edilir; listede olmayan sohbet sessizce reddedilir ve log'a düşer |
 | 4.7 | P3 günlük özeti geliyor mu — **09:00 (TR)** | P3 kesintiye değmez, ama hiç ulaşmaması ayrı bir arızaydı: 2026-09-10'a kadar her p3 hesaplanıp tabloya yazılıyor ve **kimseye iletilmiyordu**. Sessiz bir gün mesaj üretmez; her gün "bir şey yok" diyen bir kanal duvar kâğıdına döner |
+| 4.8 | healthchecks.io'da bildirim kanalı olarak **kendi Telegram entegrasyonu** (ve e-posta) seçilmiş | Alarm kanalının B planı budur. Sistem ölünce `@mevzudar_alarm_bot` da susar; haberi bizim dışımızdaki izleyici kendi botuyla yazmalı. İki yol birbirine bağlı olmamalı |
+| 4.9 | `TELEGRAM_CHAT_IDS`'te **en az iki telefon** (2026-09-13: yalnız kurucu) | Tek telefon, sessize alınmış ya da şarjı bitmiş bir telefonda p1'in kaybolması demek. Ortağın sohbet kimliği: `npm run telegram:kur` |
+| 4.10 | Devre kesici alarmı canlıda bir kez görülmüş | 2026-09-14'e kadar domain 24 saat dondurulurken **alarm üretilmiyordu** (`20260914170000`). Artık art arda 5 hatada p2 geliyor, site cevap verince kapanıyor; ilk hafta `operator_alerts`'ta `circuit:` ile başlayan satırlara bakılmalı |
 
 > **Bilinen açık:** Üstlenilen bir alarm bir daha hiç ses çıkarmaz. Bu bilinçli
 > ("üstlenmenin ödülü sessizliktir"), ama üstlenip unutulan bir p1 sonsuza kadar

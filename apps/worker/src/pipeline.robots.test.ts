@@ -51,6 +51,7 @@ function fakeDb(cachedRobotsBody: string | null | 'none'): { db: Database; log: 
         return [{ body: cachedRobotsBody, fetched_at: new Date() }];
       }
       if (text.includes('acquire_domain_lease')) return [{ ok: true }];
+      if (text.includes('app.raise_alert')) return [{ id: 'alert-1' }];
       return [];
     }),
   } as unknown as Database;
@@ -179,7 +180,13 @@ describe('a robots file that forbids the path', () => {
 
     await runMevzuat(deps(db, server(forbidding, log.requested)), '2026-09-09').catch(() => {});
 
-    expect(log.statements.some((t) => t.includes('raise_alert'))).toBe(true);
+    const alert = log.statements.find((t) => t.includes('raise_alert'));
+    expect(alert).toBeDefined();
+    // p1 to p3 are the only values alert_severity has. The call this replaced
+    // cast 'warning', which the database refuses - so it threw, and the one
+    // refusal that never heals by itself raised nothing.
+    expect(alert).toMatch(/\bp2\b/);
+    expect(alert).not.toContain('warning');
   });
 });
 

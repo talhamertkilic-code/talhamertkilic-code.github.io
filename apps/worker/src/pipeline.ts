@@ -3,11 +3,13 @@ import {
   cachedRobots,
   createDraftAndQueueTargeting,
   orgsSubscribedTo,
+  raiseAlert,
   recordLegislationUpdates,
+  resolveAlerts,
   storeRobots,
   type Database,
 } from '@mr/db';
-import { contentHash } from '@mr/core';
+import { contentHash, publicationWindowSchema, type PublicationWindow } from '@mr/core';
 import {
   bumpUseCount,
   findCachedSummaries,
@@ -19,6 +21,7 @@ import {
 } from './persist.js';
 import {
   CRAWLER_UA,
+  decideAlert,
   domainOf,
   type BrowserPool,
   fetchOnce,
@@ -27,15 +30,22 @@ import {
   pathVerdict,
   robotsPath,
   type CrawlerIdentity,
+  type FailureKind,
   type FetchOutcome,
 } from '@mr/fetcher';
 import {
+  classicIndexDate,
+  classicIndexUrl,
+  decodeDocument,
   extractItem,
   extractPdf,
   fihristUrl,
+  isClassicIndexUrl,
   looksExtracted,
+  looksLikeClassicIndex,
   looksLikeFihrist,
   looksLikeGuncellenenler,
+  parseClassicIndex,
   parseFihrist,
   parseGuncellenenler,
   relevantItems,
@@ -246,7 +256,7 @@ export interface FetchRequest {
 
 export type PoliteResult<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: PoliteFailure };
+  | { ok: false; reason: PoliteFailure; kind?: FailureKind | undefined };
 
 /**
  * The result of checking an index page, which has a third outcome the others
@@ -260,7 +270,12 @@ export type PoliteResult<T> =
 export type PoliteIndexResult<T> =
   | { ok: true; unchanged: true }
   | { ok: true; unchanged: false; value: T }
-  | { ok: false; reason: PoliteFailure };
+  /**
+   * `kind` is what the host answered, when it answered: a 404 or a 500 says a
+   * page is broken, a 403 or a 429 that we are not welcome - and only the
+   * first may be tried another way (see `planBReason`).
+   */
+  | { ok: false; reason: PoliteFailure; kind?: FailureKind | undefined };
 
 /** A summary variant available for a document, with the id it was stored under. */
 export interface StoredSummary {
@@ -412,18 +427,19 @@ async function runFetch<T>(
     //
     // Deduplicated by domain: one alert while the exclusion stands, not one per
     // item on every pass.
-    await deps.db.execute(sql`
-      select app.raise_alert(
-        ${`robots:${domain}`},
-        ${'warning'}::alert_severity,
-        ${
-          `${domain} robots.txt dosyası taradığımız bir yolu kapatmış: ${url}. ` +
-          'İstek yapılmadı. Kurumun dosyasını okuyup başka bir yol sunulup ' +
-          'sunulmadığına bakılmalı; aksi hâlde bu kaynak sessizce durur.'
-        },
-        ${sourceId}::uuid
-      )
-    `);
+    //
+    // Through the typed helper. The raw call this replaced cast 'warning' to
+    // alert_severity, whose values are p1 to p3, so the one refusal that never
+    // heals by itself threw instead of raising anything (found 2026-09-14).
+    await raiseAlert(deps.db, {
+      dedupeKey: `robots:${domain}`,
+      severity: 'p2',
+      messageTr:
+        `${domain} robots.txt dosyası taradığımız bir yolu kapatmış: ${url}. ` +
+        'İstek yapılmadı. Kurumun dosyasını okuyup başka bir yol sunulup ' +
+        'sunulmadığına bakılmalı; aksi hâlde bu kaynak sessizce durur.',
+      sourceId,
+    });
     // Recorded like any other attempt: the answer to "what did you do on our
     // site" has to include the things we decided not to do.
     await deps.db.execute(sql`
@@ -668,7 +684,7 @@ async function runFetch<T>(
         select app.record_index_check(${sourceId}::uuid, ${url}, ${'error'}, null, null, null)
       `);
     }
-    return { ok: false, reason: 'fetch' };
+    return { ok: false, reason: 'fetch', kind: outcome.failureKind };
   }
 
   // The gap between one lease and the requests a render really made. Logged on
@@ -961,10 +977,13 @@ export async function runResmiGazete(
   const styles = options.styles ?? (['flash', 'executive', 'action_list'] as SummaryStyle[]);
   const maxItems = options.maxItems ?? 3;
 
-  const source = await deps.db.execute<{ id: string }>(
-    sql`select id from sources where key = 'resmi-gazete'`,
+  const source = await deps.db.execute<{ id: string; windows: unknown }>(
+    sql`select id, coalesce(learned_window, schedule_seed) as windows from sources where key = 'resmi-gazete'`,
   );
   const sourceId = source[0]?.id ?? null;
+  // When a firm expects the day's issue, for an alert to say how long is left.
+  const windowsRead = publicationWindowSchema.array().safeParse(source[0]?.windows);
+  const windows: PublicationWindow[] = windowsRead.success ? windowsRead.data : [];
 
   const run = await deps.db.execute<{ id: string }>(sql`
     insert into crawl_runs (source_id, within_window) values (${sourceId}::uuid, true) returning id
@@ -978,22 +997,32 @@ export async function runResmiGazete(
   // The index is UTF-8 even though the item pages are Windows-1254. Parsing runs
   // inside the polite fetch so that a challenge page - 200 OK, no gazette in it -
   // is recorded as a failure and counts towards the circuit breaker.
-  const readIndex = (url: string, issueDate: string, force: boolean) =>
-    politeFetchIndex(
+  //
+  // Plan A is `/fihrist`; plan B the classic daily index, Windows-1254, which
+  // links the same item pages (parse-eskiler.ts). The URL says which, so a
+  // supplement or an issue in the backlog is read on the route it was found on.
+  const readIndex = (url: string, issueDate: string, force: boolean) => {
+    const classic = isClassicIndexUrl(url);
+    return politeFetchIndex(
       deps,
       url,
       sourceId,
       crawlRunId,
-      (body) => {
+      (body): Fihrist | null => {
+        if (classic) {
+          const parsed = parseClassicIndex(decodeDocument(body), issueDate);
+          return looksLikeClassicIndex(parsed) ? parsed : null;
+        }
         const parsed = parseFihrist(new TextDecoder('utf-8').decode(body), issueDate);
         return looksLikeFihrist(parsed) ? parsed : null;
       },
-      'a',
+      classic ? 'b' : 'a',
       'structured',
       undefined,
       undefined,
       force,
     );
+  };
 
   /* ---------------------------- the indexes ---------------------------- */
 
@@ -1005,10 +1034,60 @@ export async function runResmiGazete(
 
   // 1. Today's issue. Its failure is the pass's failure: this is the one page
   // the source cannot do without, and the breaker has to hear about it.
-  const mainUrl = fihristUrl(date);
-  const indexResult = await readIndex(
-    mainUrl, date, sourceId ? (await indexState(deps.db, sourceId, mainUrl)) === 'unread' : false,
-  );
+  const unreadNow = async (url: string) =>
+    sourceId ? (await indexState(deps.db, sourceId, url)) === 'unread' : false;
+  let mainUrl = fihristUrl(date);
+  let indexResult = await readIndex(mainUrl, date, await unreadNow(mainUrl));
+  let planUsed: 'a' | 'b' = 'a';
+
+  // Plan B, when it is plan A's page that failed rather than the Gazette: an
+  // error page, a missing page, a page we could not read, or the recorded
+  // redesign that keeps the heading and lists nothing - the Gazette does not
+  // publish an empty issue. Never after a refusal or a rate limit, where another
+  // path would be evasion; not when the host is unreachable, because the archive
+  // is on the same host; not when our own politeness or robots.txt said no.
+  const broken = planBReason(indexResult);
+  if (broken) {
+    const classicUrl = classicIndexUrl(date);
+    const fallback = await readIndex(classicUrl, date, await unreadNow(classicUrl));
+    // Unchanged counts: the archive was read on an earlier pass, so plan A was
+    // already down then, and nothing has been added since.
+    const rescued =
+      fallback.ok &&
+      (fallback.unchanged || fallback.value.items.length > 0 || fallback.value.supplements.length > 0);
+
+    if (rescued) {
+      mainUrl = classicUrl;
+      indexResult = fallback;
+      planUsed = 'b';
+      await gazetteRouteAlert(deps, sourceId, windows, broken, 'rescued',
+        'Fihrist sayfası (A planı) yerine eski tip günlük dizin (B planı) okunuyor; belgeler aynı ' +
+          'adreslerden gelmeye devam ediyor. Fihrist ayrıştırıcısına bakılmalı.');
+    } else if (!indexResult.ok) {
+      const planB = fallback.ok
+        ? 'kalem vermedi'
+        : `okunamadı (${fallback.kind ?? fallback.reason})`;
+      await gazetteRouteAlert(deps, sourceId, windows, broken, 'exhausted',
+        `Fihrist (A planı): ${broken}; eski tip günlük dizin (B planı): ${planB}. Günün sayısı okunamıyor.`);
+    }
+  } else if (!indexResult.ok && indexResult.kind === 'forbidden') {
+    // A refusal is not tried round. It does not heal by itself, so it is said now.
+    await gazetteRouteAlert(deps, sourceId, windows, 'forbidden', 'failing',
+      'Fihrist isteği reddedildi; başka bir yol denenmedi. Engellemenin sebebi kurumla konuşulmalı.');
+  }
+
+  // Plan A read an issue with something in it: whatever was open about its
+  // route is over. Only then - an unchanged page proves nothing about a parser
+  // that has started returning nothing, and closing on it would make the alert
+  // flap with every pass.
+  if (
+    planUsed === 'a' &&
+    indexResult.ok &&
+    !indexResult.unchanged &&
+    (indexResult.value.items.length > 0 || indexResult.value.supplements.length > 0)
+  ) {
+    await resolveGazetteRouteAlerts(deps);
+  }
 
   if (!indexResult.ok) {
     const notes: Record<PoliteFailure, string> = {
@@ -1047,17 +1126,15 @@ export async function runResmiGazete(
      * for a daily gazette, three days of publishing nothing to anyone.
      */
     if (today.items.length === 0 && today.supplements.length === 0) {
-      await deps.db.execute(sql`
-        select app.raise_alert(
-          ${'resmi-gazete:empty-index'},
-          ${'p2'}::alert_severity,
-          ${`Resmî Gazete fihristi okundu (sayı ${today.issueNumber ?? '?'}) ama içinde hiç kalem yok. ` +
-            'Sayfanın yapısı değişmiş olabilir — ayrıştırıcı sessizce boş dönüyor. ' +
-            'Tatil günü ise normaldir; iş gününde değildir.'},
-          ${sourceId}::uuid,
-          NULL
-        )
-      `);
+      await raiseAlert(deps.db, {
+        dedupeKey: 'resmi-gazete:empty-index',
+        severity: 'p2',
+        messageTr:
+          `Resmî Gazete fihristi okundu (sayı ${today.issueNumber ?? '?'}) ama içinde hiç kalem yok; ` +
+          'eski tip günlük dizin (B planı) de kalem vermedi. Sayfanın yapısı değişmiş olabilir — ' +
+          'ayrıştırıcı sessizce boş dönüyor.',
+        sourceId,
+      });
       deps.log({ event: 'fihrist_empty', date, issueNumber: today.issueNumber });
     }
   }
@@ -1071,7 +1148,7 @@ export async function runResmiGazete(
   // seen by anything. One request a day - the first pass after midnight, and
   // only for a day we had already been reading.
   const yesterday = shiftIsoDate(date, -1);
-  const yesterdayUrl = fihristUrl(yesterday);
+  const yesterdayUrl = planUsed === 'b' ? classicIndexUrl(yesterday) : fihristUrl(yesterday);
   if (sourceId && (await needsLastLook(deps.db, sourceId, yesterdayUrl, date))) {
     const state = await indexState(deps.db, sourceId, yesterdayUrl);
     const last = await readIndex(yesterdayUrl, yesterday, state === 'unread');
@@ -1108,7 +1185,7 @@ export async function runResmiGazete(
   if (sourceId) {
     for (const url of await gazetteBacklog(deps.db, sourceId, date)) {
       if (taken(url)) continue;
-      const issueDate = /tarih=(\d{4}-\d{2}-\d{2})/.exec(url)?.[1];
+      const issueDate = gazetteIndexDate(url);
       if (!issueDate) continue;
       const result = await readIndex(url, issueDate, true);
       if (result.ok && !result.unchanged) take(url, result.value);
@@ -1122,7 +1199,7 @@ export async function runResmiGazete(
     // four-hourly.
     await deps.db.execute(sql`
       update crawl_runs
-         set finished_at = now(), outcome = 'success', plan_used = 'a',
+         set finished_at = now(), outcome = 'success', plan_used = ${planUsed}::fallback_plan,
              documents_found = 0, documents_new = 0,
              notes_tr = ${'Fihrist değişmemiş, bekleyen kalem yok — ayrıştırma ve model çağrısı yapılmadı.'}
        where id = ${crawlRunId}::uuid
@@ -1423,7 +1500,7 @@ export async function runResmiGazete(
         title: extracted.title ?? item.title,
         officialRef: extracted.issueNumber ? String(extracted.issueNumber) : null,
         publishedAt: new Date(`${issueDate}T00:00:00+03:00`),
-        retrievedVia: 'structured/a',
+        retrievedVia: isClassicIndexUrl(indexUrl) ? 'structured/b' : 'structured/a',
         bodyText: extracted.bodyText,
         // Carried into the row so the panel can say, next to every quote,
         // whether it is the institution's sentence or our reading of a picture
@@ -1557,7 +1634,7 @@ export async function runResmiGazete(
 
   await deps.db.execute(sql`
     update crawl_runs
-      set finished_at = now(), outcome = 'success', plan_used = 'a',
+      set finished_at = now(), outcome = 'success', plan_used = ${planUsed}::fallback_plan,
           documents_found = ${itemsListed}, documents_new = ${documentsStored},
           notes_tr = ${
             `${read.length} fihrist okundu, ${candidates.length} yeni kalem, ` +
@@ -1651,13 +1728,101 @@ export async function gazetteBacklog(
   const rows = await db.execute<{ url: string }>(sql`
     select url from index_fingerprints
      where source_id = ${sourceId}::uuid and unread_items
-       and url like ${`${RG_BASE}/fihrist?tarih=%`}
+       and (url like ${`${RG_BASE}/fihrist?tarih=%`} or url like ${`${RG_BASE}/eskiler/%`})
   `);
+  // Newest issue first, whichever route found it.
   return rows
-    .map((r) => r.url)
-    .filter((url) => (/tarih=(\d{4}-\d{2}-\d{2})/.exec(url)?.[1] ?? '') >= oldest)
-    .sort()
-    .reverse();
+    .map((r) => ({ url: r.url, date: gazetteIndexDate(r.url) }))
+    .filter((r): r is { url: string; date: string } => r.date !== null && r.date >= oldest)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.url.localeCompare(a.url))
+    .map((r) => r.url);
+}
+
+/** The issue date of a Gazette index on either route, or null for anything else. */
+export function gazetteIndexDate(url: string): string | null {
+  if (url.startsWith(`${RG_BASE}/fihrist?`)) return /tarih=(\d{4}-\d{2}-\d{2})/.exec(url)?.[1] ?? null;
+  return classicIndexDate(url);
+}
+
+/**
+ * Why plan A's page, rather than the Gazette, looks broken - or null when plan B
+ * would not help or must not be tried.
+ *
+ * Tried: an empty parse (a challenge page, or a redesign that lost the heading),
+ * a 404 and a 5xx - the dynamic `/fihrist` failing while the static archive
+ * serves - and an issue that reads but lists nothing, which is the recorded
+ * redesign (`fihrist-yeniden-tasarim.html`) and not a quiet day: the Gazette
+ * does not publish an empty issue.
+ *
+ * Not tried: a 403 or 401 and a 429 or 503 - the host said no, or said slow
+ * down, and answering either by another path is evasion; a timeout or a failed
+ * connection, because the archive is on the same host; and a refusal by our own
+ * politeness layer or by robots.txt.
+ */
+export function planBReason(result: PoliteIndexResult<Fihrist>): FailureKind | null {
+  if (result.ok) {
+    if (result.unchanged) return null;
+    return result.value.items.length === 0 && result.value.supplements.length === 0 ? 'empty_parse' : null;
+  }
+  if (result.reason === 'empty_parse') return 'empty_parse';
+  if (result.reason === 'fetch' && (result.kind === 'not_found' || result.kind === 'server_error')) {
+    return result.kind;
+  }
+  return null;
+}
+
+/**
+ * An alert about the Gazette's route, decided by `decideAlert` - the policy in
+ * @mr/fetcher written for exactly this (rescued by a fallback, chain exhausted,
+ * a failure that never heals) and, until plan B existed, called by nothing.
+ */
+async function gazetteRouteAlert(
+  deps: PipelineDeps,
+  sourceId: string | null,
+  windows: readonly PublicationWindow[],
+  kind: FailureKind,
+  mode: 'rescued' | 'exhausted' | 'failing',
+  detailTr: string,
+): Promise<void> {
+  const decision = decideAlert({
+    sourceKey: 'resmi-gazete',
+    sourceNameTr: 'Resmî Gazete',
+    isCritical: true,
+    kind,
+    rescuedByFallback: mode === 'rescued',
+    chainExhausted: mode === 'exhausted',
+    consecutiveFailures: 0,
+    windows,
+    now: new Date(),
+  });
+  if (!decision) return;
+  await raiseAlert(deps.db, {
+    dedupeKey: decision.dedupeKey,
+    severity: decision.severity,
+    messageTr: `${decision.messageTr} ${detailTr}`,
+    sourceId,
+    runwayMinutes: decision.runwayMinutes,
+  });
+  deps.log({ event: 'gazette_route_alert', mode, kind, severity: decision.severity });
+}
+
+/** Every alert a Gazette route problem can raise, closed when plan A reads again. */
+const GAZETTE_ROUTE_ALERTS = [
+  'exhausted',
+  'degraded',
+  'empty_parse',
+  'not_found',
+  'server_error',
+  'forbidden',
+  'empty-index',
+].map((suffix) => `resmi-gazete:${suffix}`);
+
+async function resolveGazetteRouteAlerts(deps: PipelineDeps): Promise<void> {
+  await resolveAlerts(
+    deps.db,
+    GAZETTE_ROUTE_ALERTS,
+    'Fihrist sayfası yeniden okunuyor; A planına dönüldü, otomatik kapatıldı.',
+  );
 }
 
 /**

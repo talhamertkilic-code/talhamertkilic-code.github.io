@@ -17,6 +17,8 @@ import {
   transcribePdf,
 } from '@mr/ai';
 import type { SummaryStyle } from '@mr/core';
+import { raiseAlert, resolveAlerts } from '@mr/db';
+import { decideAlert, type FailureKind } from '@mr/fetcher';
 import {
   bumpUseCount,
   findCachedSummaries,
@@ -64,6 +66,63 @@ import {
  *  - Nothing is summarised that was not read. A link we could not open produces
  *    a note, not a summary.
  */
+
+/**
+ * The failures of a list that do not heal by themselves: a refusal, a page
+ * that no longer parses, a redirect to a private address, an answer too large
+ * to hold. robots.txt is one too, and raises its own alert where it is read.
+ */
+const LIST_ALERT_KINDS: readonly FailureKind[] = ['forbidden', 'empty_parse', 'blocked_address', 'too_large'];
+
+/** One alert per list: a source's other lists may be fine. */
+function listAlertKey(spec: AnnouncementSourceSpec, index: AnnouncementIndex): string {
+  return spec.indexes.length > 1 ? `${spec.key}#${index.url}` : spec.key;
+}
+
+/**
+ * Say at once that a list has failed in a way that will not fix itself.
+ *
+ * Neither of the other two alarms would. A source with three lists keeps
+ * producing from the two that work, so the silence check never fires; and
+ * their successes reset the domain's failure count, so the circuit breaker
+ * never opens. Five sources have more than one list (2026-09-14: BDDK four,
+ * GİB three, KVKK, HMB and Danıştay two), and a redesign of one of them would
+ * have been found by a lawyer asking why the drafts had stopped. The policy is
+ * `decideAlert`'s, which leaves a timeout or a 5xx to the circuit breaker and
+ * speaks now for the kinds that never heal.
+ */
+async function alertOnListFailure(
+  deps: PipelineDeps,
+  spec: AnnouncementSourceSpec,
+  index: AnnouncementIndex,
+  sourceId: string | null,
+  failure: { reason: PoliteFailure; kind?: FailureKind | undefined },
+): Promise<void> {
+  // Our own politeness is the system working; robots.txt has alerted already.
+  if (failure.reason === 'politeness' || failure.reason === 'robots_excluded') return;
+  const kind = failure.reason === 'empty_parse' ? 'empty_parse' : failure.kind;
+  if (!kind || !LIST_ALERT_KINDS.includes(kind)) return;
+
+  const decision = decideAlert({
+    sourceKey: listAlertKey(spec, index),
+    sourceNameTr: spec.indexes.length > 1 ? `${spec.nameTr} — ${index.labelTr}` : spec.nameTr,
+    isCritical: false,
+    kind,
+    rescuedByFallback: false,
+    chainExhausted: false,
+    consecutiveFailures: 0,
+    windows: [],
+    now: new Date(),
+  });
+  if (!decision) return;
+  await raiseAlert(deps.db, {
+    dedupeKey: decision.dedupeKey,
+    severity: decision.severity,
+    messageTr: `${decision.messageTr} Liste: ${index.url}`,
+    sourceId,
+    runwayMinutes: decision.runwayMinutes,
+  });
+}
 
 export interface AnnouncementIndex {
   url: string;
@@ -308,9 +367,17 @@ export async function runAnnouncementSource(
         url: index.url,
         reason: indexResult.reason,
       });
+      await alertOnListFailure(deps, spec, index, sourceId, indexResult);
       continue;
     }
     anyIndexRead = true;
+
+    // The list answered, so whatever was open about it is over.
+    await resolveAlerts(
+      deps.db,
+      LIST_ALERT_KINDS.map((kind) => `${listAlertKey(spec, index)}:${kind}`),
+      'Liste yeniden okunuyor; otomatik kapatıldı.',
+    );
 
     if (indexResult.unchanged) {
       result.indexesUnchanged += 1;

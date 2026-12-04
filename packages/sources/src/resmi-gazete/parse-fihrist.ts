@@ -96,7 +96,7 @@ const BASE = 'https://www.resmigazete.gov.tr';
  * are exactly the characters that get typed inconsistently, so we normalise
  * rather than compare literals.
  */
-function classifySection(heading: string): GazetteSection {
+export function classifySection(heading: string): GazetteSection {
   const h = normalise(heading);
   if (h.includes('yasama')) return 'yasama';
   if (h.includes('yurutme')) return 'yurutme';
@@ -118,7 +118,7 @@ export function normalise(text: string): string {
 }
 
 /** Item titles arrive prefixed with en-dashes: "–– Ödeme Hizmetleri ...". */
-function cleanTitle(raw: string): string {
+export function cleanTitle(raw: string): string {
   return raw.replace(/^[\s–—–—-]+/, '').replace(/\s+/g, ' ').trim();
 }
 

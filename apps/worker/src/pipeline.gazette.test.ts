@@ -33,7 +33,7 @@ vi.mock('@mr/ai', async (importOriginal) => {
   };
 });
 
-const { runResmiGazete, shiftIsoDate } = await import('./pipeline.js');
+const { runResmiGazete, shiftIsoDate, planBReason, gazetteIndexDate } = await import('./pipeline.js');
 type Deps = Parameters<typeof runResmiGazete>[0];
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '../../../packages/sources/fixtures/resmi-gazete');
@@ -57,6 +57,14 @@ interface State {
   documents: Set<string>;
   /** source_url -> published_at, as written. */
   publishedAt: Map<string, string | null>;
+  /** source_url -> retrieved_via, as written. */
+  retrievedVia?: Map<string, string>;
+  /** Alerts raised, by dedupe key: severity and message. */
+  alerts?: Map<string, { severity: string; message: string }>;
+  /** Dedupe keys a pass closed. */
+  resolved?: string[];
+  /** The plan the pass recorded on its crawl run. */
+  planUsed?: string;
 }
 
 function fakeDb(state: State): Database {
@@ -102,7 +110,20 @@ function fakeDb(state: State): Database {
     if (text.includes('insert into documents')) {
       state.documents.add(p[1] as string);
       state.publishedAt.set(p[1] as string, p[5] as string | null);
+      state.retrievedVia?.set(p[1] as string, p[6] as string);
       return [{ id: `doc:${p[1]}` }];
+    }
+    if (text.includes('app.raise_alert')) {
+      state.alerts?.set(p[0] as string, { severity: p[1] as string, message: p[2] as string });
+      return [{ id: `alert:${p[0]}` }];
+    }
+    if (text.includes('update operator_alerts')) {
+      state.resolved?.push(...(p.slice(1) as string[]));
+      return [];
+    }
+    if (text.includes('plan_used =')) {
+      state.planUsed = p[0] as string;
+      return [];
     }
     if (text.includes('from fetch_attempts')) {
       return text.includes('group by url') ? [] : [{ failures: 0, permanent: 0, last_kind: null }];
@@ -114,12 +135,16 @@ function fakeDb(state: State): Database {
 
 /* ------------------------------- the server ------------------------------ */
 
-function server(requested: string[], pages: Record<string, string | Buffer>): typeof fetch {
+/** A page, or the status the host answers for it. */
+type Pages = Record<string, string | Buffer | number>;
+
+function server(requested: string[], pages: Pages): typeof fetch {
   return (async (input: string | URL | Request) => {
     const url = String(input);
     requested.push(url);
     if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
     const page = pages[url];
+    if (typeof page === 'number') return new Response('hata', { status: page });
     if (page !== undefined) {
       return new Response(page, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
     }
@@ -139,7 +164,7 @@ const PAGES: Record<string, string> = {
   [supplementUrl(6)]: emptyIssue('31 Aralık 2025 Tarihli ve 33124 Sayılı Resmî Gazete (6. Mükerrer)'),
 };
 
-function deps(state: State, requested: string[], pages: Record<string, string | Buffer> = PAGES): Deps {
+function deps(state: State, requested: string[], pages: Pages = PAGES): Deps {
   return {
     db: fakeDb(state),
     identity: { contactEmail: 'a@b.com', infoUrl: 'https://x/crawler' },
@@ -157,7 +182,9 @@ function deps(state: State, requested: string[], pages: Record<string, string | 
 
 const newState = (): State => ({ fingerprints: new Map(), documents: new Set(), publishedAt: new Map() });
 const isIndex = (url: string) => url.includes('/fihrist?');
-const isItem = (url: string) => url.includes('/eskiler/');
+/** Plan B's index lives under /eskiler/ too; it is an index, not an item. */
+const isClassicIndex = (url: string) => /\/eskiler\/\d{4}\/\d{2}\/\d{8}(M\d+)?\.htm$/.test(url);
+const isItem = (url: string) => url.includes('/eskiler/') && !isClassicIndex(url);
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -291,6 +318,146 @@ describe('yesterday, one last time', () => {
       { maxItems: 2 },
     );
     expect(requested.filter(isIndex)).toEqual([todayUrl]);
+  });
+});
+
+describe('plan B: the classic daily index', () => {
+  const SEPT = '2026-09-04';
+  const septA = `${RG}/fihrist?tarih=${SEPT}`;
+  const septB = `${RG}/eskiler/2026/09/20260904.htm`;
+  const classicSept = readFileSync(join(FIXTURES, 'eskiler-2026-09-04.htm'));
+  const redesign = readFileSync(join(FIXTURES, 'fihrist-yeniden-tasarim.html'), 'utf8');
+  const firstItem = `${RG}/eskiler/2026/09/20260904-1.htm`;
+
+  const watched = (): State => ({
+    ...newState(),
+    retrievedVia: new Map(),
+    alerts: new Map(),
+    resolved: [],
+  });
+
+  it('reads the day from the archive when /fihrist answers with a server error', async () => {
+    const state = watched();
+    const requested: string[] = [];
+    const result = await runResmiGazete(
+      deps(state, requested, {
+        [septA]: 500,
+        [septB]: classicSept,
+        [firstItem]: readFileSync(join(FIXTURES, 'item-20260904-1.htm')),
+      }),
+      SEPT,
+      { maxItems: 1 },
+    );
+
+    // One request each, A then B, and the items are the ones plan A would take.
+    expect(requested.filter((u) => isIndex(u) || isClassicIndex(u))).toEqual([septA, septB]);
+    expect(requested.filter(isItem)).toEqual([firstItem]);
+    expect(result.indexesRead).toEqual([septB]);
+    expect(result.issueNumber).toBe(33360);
+    expect(state.planUsed).toBe('b');
+    // The document says which route found it.
+    expect(state.retrievedVia?.get(firstItem)).toBe('structured/b');
+    // No data lost, so a digest line rather than a knock on the door; a 500
+    // may heal by itself.
+    expect(state.alerts?.get('resmi-gazete:degraded')?.severity).toBe('p3');
+  });
+
+  it('takes over from the recorded redesign that keeps the heading and lists nothing', async () => {
+    const state = watched();
+    const requested: string[] = [];
+    const result = await runResmiGazete(deps(state, requested, { [septA]: redesign, [septB]: classicSept }), SEPT, {
+      maxItems: 1,
+    });
+
+    expect(result.itemsInIndex).toBe(7);
+    expect(state.planUsed).toBe('b');
+    // A parser that has started returning nothing does not heal by itself: now,
+    // not tomorrow morning.
+    const alert = state.alerts?.get('resmi-gazete:empty_parse');
+    expect(alert?.severity).toBe('p2');
+    expect(alert?.message).toContain('B planı');
+    // And the old "read but empty" alert is not raised: the day was read.
+    expect(state.alerts?.has('resmi-gazete:empty-index')).toBe(false);
+  });
+
+  it.each([
+    [403, 'a refusal'],
+    [429, 'a rate limit'],
+    [503, 'a server asking us to slow down'],
+  ])('does not go round %s (%s) by another path', async (status) => {
+    const state = watched();
+    const requested: string[] = [];
+    await expect(
+      runResmiGazete(deps(state, requested, { [septA]: status, [septB]: classicSept }), SEPT, { maxItems: 1 }),
+    ).rejects.toThrow();
+    expect(requested).not.toContain(septB);
+  });
+
+  it('says a refusal out loud at once', async () => {
+    const state = watched();
+    await runResmiGazete(deps(state, [], { [septA]: 403 }), SEPT, { maxItems: 1 }).catch(() => {});
+    expect(state.alerts?.get('resmi-gazete:forbidden')?.severity).toBe('p2');
+  });
+
+  it('wakes somebody when both routes are broken', async () => {
+    const state = watched();
+    const requested: string[] = [];
+    await expect(
+      runResmiGazete(deps(state, requested, { [septA]: 500, [septB]: 404 }), SEPT, { maxItems: 1 }),
+    ).rejects.toThrow();
+    expect(requested.filter((u) => isIndex(u) || isClassicIndex(u))).toEqual([septA, septB]);
+    const alert = state.alerts?.get('resmi-gazete:exhausted');
+    expect(alert?.severity).toBe('p1');
+    expect(alert?.message).toContain('not_found');
+  });
+
+  it('follows the day’s supplements on the route it is on', async () => {
+    const state = watched();
+    const requested: string[] = [];
+    const decB = `${RG}/eskiler/2025/12/20251231.htm`;
+    await runResmiGazete(
+      deps(state, requested, {
+        [mainUrl]: 500,
+        [decB]: readFileSync(join(FIXTURES, 'eskiler-2025-12-31.htm')),
+        [`${RG}/eskiler/2025/12/20251231M3.htm`]: readFileSync(join(FIXTURES, 'eskiler-2025-12-31-mukerrer-3.htm')),
+      }),
+      DAY,
+      { maxItems: 8 },
+    );
+    // Plan A's supplement indexes are never asked for on a plan B day.
+    expect(requested.some((u) => u.includes('mukerrer='))).toBe(false);
+    expect(requested.filter(isClassicIndex)).toEqual([
+      decB,
+      ...[1, 2, 3, 4, 5, 6].map((n) => `${RG}/eskiler/2025/12/20251231M${n}.htm`),
+    ]);
+  });
+
+  it('closes the route alerts when plan A reads an issue again', async () => {
+    const state = watched();
+    await runResmiGazete(deps(state, [], PAGES), DAY, { maxItems: 1 });
+    expect(state.planUsed).toBe('a');
+    expect(state.resolved).toEqual(
+      expect.arrayContaining(['resmi-gazete:degraded', 'resmi-gazete:empty_parse', 'resmi-gazete:exhausted']),
+    );
+  });
+
+  it('keeps an issue it found on plan B in the backlog, dated by the issue', () => {
+    expect(gazetteIndexDate(septB)).toBe(SEPT);
+    expect(gazetteIndexDate(`${RG}/eskiler/2025/12/20251231M3.htm`)).toBe(DAY);
+    expect(gazetteIndexDate(septA)).toBe(SEPT);
+    expect(gazetteIndexDate(firstItem)).toBeNull();
+  });
+
+  it('only calls the page broken for what a page can be', () => {
+    expect(planBReason({ ok: false, reason: 'fetch', kind: 'server_error' })).toBe('server_error');
+    expect(planBReason({ ok: false, reason: 'fetch', kind: 'not_found' })).toBe('not_found');
+    expect(planBReason({ ok: false, reason: 'empty_parse' })).toBe('empty_parse');
+    for (const kind of ['forbidden', 'rate_limited', 'timeout', 'connection'] as const) {
+      expect(planBReason({ ok: false, reason: 'fetch', kind })).toBeNull();
+    }
+    expect(planBReason({ ok: false, reason: 'politeness' })).toBeNull();
+    expect(planBReason({ ok: false, reason: 'robots_excluded' })).toBeNull();
+    expect(planBReason({ ok: true, unchanged: true })).toBeNull();
   });
 });
 

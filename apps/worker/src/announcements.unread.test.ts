@@ -50,6 +50,10 @@ interface State {
   documents: Map<string, string>;
   /** What the ledger says about an item's failed requests. */
   failures: Map<string, { failures: number; permanent: number; last_kind: string | null }>;
+  /** Alerts raised, by dedupe key. */
+  alerts?: Map<string, { severity: string; message: string }>;
+  /** Dedupe keys the pass asked to close. */
+  resolved?: string[];
 }
 
 function newState(): State {
@@ -112,6 +116,15 @@ function fakeDb(state: State, intercept: (text: string) => void = () => {}): Dat
     if (text.includes('from fetch_attempts')) {
       const url = p.find((v) => typeof v === 'string' && v.startsWith('http')) as string;
       return [state.failures.get(url) ?? { failures: 0, permanent: 0, last_kind: null }];
+    }
+
+    if (text.includes('app.raise_alert')) {
+      state.alerts?.set(p[0] as string, { severity: p[1] as string, message: p[2] as string });
+      return [{ id: `alert:${p[0]}` }];
+    }
+    if (text.includes('update operator_alerts')) {
+      state.resolved?.push(...(p.slice(1) as string[]));
+      return [];
     }
 
     return [];
@@ -304,6 +317,83 @@ describe('an item that failed', () => {
     expect(result.leftForNextPass).toBe(0);
     expect(state.documents.has('https://kurum.example/karar/7')).toBe(true);
     expect(state.fingerprints.get(LIST_URL)?.unread).toBe(false);
+  });
+});
+
+describe('a list that stops working', () => {
+  const DRAFTS = 'https://kurum.example/taslaklar';
+  const twoLists: Spec = {
+    key: 'kurum',
+    nameTr: 'Örnek Kurumu',
+    indexes: [
+      { url: LIST_URL, labelTr: 'Duyurular' },
+      { url: DRAFTS, labelTr: 'Taslaklar' },
+    ],
+    parse: () => inlineItems(),
+    // What proves a page is the list: a maintenance page is 200 too.
+    looksLikeIndex: (html) => html.includes('the list'),
+  };
+
+  interface Answer {
+    status: number;
+    body: string;
+  }
+
+  /**
+   * The announcements list works; the drafts list answers `drafts`. A fresh
+   * Response per request: the fetcher cancels a failed answer's body, and the
+   * cancel of one branch of a cloned body waits for the other branch for ever.
+   */
+  function hosts(drafts: Answer | 'list'): typeof fetch {
+    return (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/robots.txt')) return new Response('', { status: 404 });
+      if (url === LIST_URL || (url === DRAFTS && drafts === 'list')) {
+        return new Response('<ul>the list</ul>', { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      if (url === DRAFTS && drafts !== 'list') return new Response(drafts.body, { status: drafts.status });
+      return new Response('not here', { status: 404 });
+    }) as unknown as typeof fetch;
+  }
+
+  const watched = (): State => ({ ...newState(), alerts: new Map(), resolved: [] });
+  const run = (state: State, drafts: Answer | 'list') =>
+    runAnnouncementSource({ ...deps(state, []), fetchImpl: hosts(drafts) }, twoLists, { maxItems: 1, now: NOW });
+  const draftsKey = `kurum#${DRAFTS}`;
+
+  it('says so at once when one list stops parsing, though the other keeps the source producing', async () => {
+    const state = watched();
+    const result = await run(state, { status: 200, body: '<html>Bakım çalışması</html>' });
+
+    // The source is not silent - the silence check would never fire - and the
+    // announcements list's success resets the domain's count, so the circuit
+    // breaker never opens either. Only this says it.
+    expect(result.documentsStored).toBe(1);
+    const alert = state.alerts?.get(`${draftsKey}:empty_parse`);
+    expect(alert?.severity).toBe('p2');
+    expect(alert?.message).toContain('Örnek Kurumu — Taslaklar');
+    expect(alert?.message).toContain(DRAFTS);
+  });
+
+  it('says a refusal at once too', async () => {
+    const state = watched();
+    await run(state, { status: 403, body: 'forbidden' });
+    expect(state.alerts?.get(`${draftsKey}:forbidden`)?.severity).toBe('p2');
+  });
+
+  it('leaves a server error to the circuit breaker, which sees it repeat', async () => {
+    const state = watched();
+    await run(state, { status: 500, body: 'hata' });
+    expect(state.alerts?.size).toBe(0);
+  });
+
+  it('closes the list’s alerts when it reads again, and only that list’s', async () => {
+    const state = watched();
+    await run(state, 'list');
+    expect(state.resolved).toEqual(
+      expect.arrayContaining([`${draftsKey}:empty_parse`, `${draftsKey}:forbidden`, `kurum#${LIST_URL}:empty_parse`]),
+    );
+    expect(state.resolved?.every((key) => key.startsWith('kurum#'))).toBe(true);
   });
 });
 

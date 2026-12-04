@@ -130,3 +130,22 @@ export async function resolveAlert(
      where dedupe_key = ${dedupeKey} and status <> 'resolved'
   `);
 }
+
+/**
+ * Close several alerts in one statement, for a path that runs on every pass: a
+ * list read again closes whatever was open about it, and a statement per kind
+ * of failure would be four round trips spent mostly on nothing.
+ */
+export async function resolveAlerts(
+  db: Database,
+  dedupeKeys: readonly string[],
+  noteTr: string,
+): Promise<void> {
+  if (dedupeKeys.length === 0) return;
+  await db.execute(sql`
+    update operator_alerts
+       set status = 'resolved', resolved_at = now(), resolution_note_tr = ${noteTr}
+     where status <> 'resolved'
+       and dedupe_key in (${sql.join(dedupeKeys.map((key) => sql`${key}`), sql`, `)})
+  `);
+}

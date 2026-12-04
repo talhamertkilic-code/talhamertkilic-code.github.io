@@ -146,3 +146,24 @@ odur:
   reddedilir ve yeniden üretilir.
 - **Ham hâli:** AI'ın ürettiği düzenlenmemiş özet (`summaries.body_tr`), hukukçunun
   düzenlediği hâlin (`drafts.body_tr`) yanında durur. Orijinal asla kaybolmaz.
+
+---
+
+## 6. Uygulama durumu (2026-09-14)
+
+Zincirin tamamı her kaynakta yok; olan ve olmayan açıkça:
+
+| Parça | Durum |
+|---|---|
+| **Resmî Gazete, A → B** | **Var.** A: `/fihrist?tarih=`. B: kurumun yirmi yıldır yayımladığı eski tip günlük dizin, `eskiler/YYYY/MM/YYYYMMDD.htm` (mükerrerler `…M3.htm`). B aynı kalem sayfalarına aynı sırayla bağlanıyor; kayıtlı üç sayıda A ile birebir aynı sonucu verdi (7/7, 34/34, 28/28). Belge `retrieved_via = structured/b` ile işaretlenir, geçiş `crawl_runs.plan_used`'a yazılır. |
+| B'ye ne zaman geçilir | A'nın **sayfası** bozuksa: 5xx, 404, boş ayrıştırma, ya da başlığı olan ama hiç kalemi olmayan sayı (kayıtlı yeniden tasarım fixture'ı; Gazete boş sayı yayımlamaz). |
+| B'ye ne zaman **geçilmez** | 403/401 ve 429/503: kurum "hayır" ya da "yavaşla" demiş; başka yoldan denemek kaçınmadır. Zaman aşımı/bağlantı hatası: B aynı sunucuda. Kendi nezaket katmanımızın ya da robots.txt'in reddi. |
+| Gazete alarmları | A bozuk ama B kurtardı → p3 (kendiliğinden düzelebilir: 5xx/404) ya da p2 (düzelmez: boş ayrıştırma). İki yol da bozuk → **p1**. Ret (403) → hemen; yayın penceresi açıksa ya da bir saat içinde açılacaksa p1, değilse p2. A yeniden kalem okuyunca hepsi kendiliğinden kapanır. Karar `@mr/fetcher`'daki `decideAlert` politikasıyla verilir (yazılmış, test edilmiş, o güne kadar hiçbir yerden çağrılmıyordu). |
+| **Devre kesici alarmı** | **Var** (`20260914170000`). Art arda 5 başarısız istek → domain 24 saat dondurulur **ve** p2 gelir: hangi kaynaklar, son hata ne. İlk başarılı istek hem devreyi hem alarmı kapatır. Önceden alarm yoktu; ilk haber günler sonra sessizlik kontrolünden geliyordu. |
+| **Liste bazlı alarm** | **Var.** Birden çok listesi olan kaynakta (BDDK 4, GİB 3, KVKK/HMB/Danıştay 2) bir liste ret ya da boş ayrıştırma verirse o liste için hemen p2. Diğer listeler çalıştığı için ne sessizlik kontrolü ne devre kesici bunu görürdü. Liste yeniden okununca kapanır. |
+| robots.txt alarmı | **Düzeltildi.** Önem derecesi veritabanında olmayan `'warning'` olarak yazılmıştı; alarm üretmek yerine hata fırlatıyordu. |
+| Diğer kaynaklarda B planı | **Yok.** Ölçülmüş ikinci bir yol yok. Karşılığı içerikte: bağlayıcı her düzenleme (kanun, yönetmelik, tebliğ, kurul kararı) Resmî Gazete'de de yayımlanır, yani kurum sitesi düşse de bağlayıcı metin Gazete'den gelir. Duyuru, taslak, özelge ve mahkeme kararı ise yalnız kendi sitesinden gelir. |
+| C (tarayıcı) | Yalnız TCMB'de, birincil yol olarak. |
+| D (ayna) | Mevzuat Bilgi Sistemi bağımsız bir kaynak olarak çalışıyor (yeni mevzuatın adlarını listeler); Gazete'yle otomatik çapraz kontrol **yok**. |
+| E (insan) | Alarm → Telegram. Sistem tümden ölürse içerideki alarm susar: dış izleyici (`HEALTHCHECK_PING_URL`, healthchecks.io) kendi Telegram entegrasyonuyla yazmalı — kontrol listesi 4.2 ve 4.8. |
+
