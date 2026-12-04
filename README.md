@@ -26,6 +26,7 @@ Faz 1 (kaynak toplama çekirdeği) sırada.
 
 ```bash
 npm install
+git config core.hooksPath .githooks   # sır koruması (her klonda bir kez)
 cp .env.example .env      # doldur
 npm run db:migrate        # migration'ları uygula
 npm run typecheck
