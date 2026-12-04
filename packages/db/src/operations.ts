@@ -19,6 +19,8 @@ export interface SourceActivity {
   key: string;
   nameTr: string;
   status: string;
+  /** The politeness bucket: the breaker's alert (`circuit:<domain>`) is keyed by it. */
+  domain: string;
   /** When we last made a request to it, successful or not. */
   lastAttemptAt: Date | null;
   /** When it last gave us something we kept. */
@@ -29,6 +31,26 @@ export interface SourceActivity {
   documents7d: number;
   /** Set when the domain's circuit breaker is open. */
   frozenUntil: Date | null;
+  /**
+   * When it last answered a content request in a way we could use, within the
+   * last seven days. Freshness is this, not `lastAttemptAt`: a source we ask
+   * every hour and that refuses us every hour is being looked at, not read.
+   */
+  lastSuccessAt: Date | null;
+  /**
+   * The last 24 hours' failures by kind. A count alone cannot tell a site that
+   * changed its layout (not_found, empty_parse) from one that closed its door
+   * on us (forbidden, rate_limited) - and the two are repaired differently.
+   */
+  failureKinds24h: Record<string, number>;
+  /** The newest failure of the last seven days: what the site said to us last. */
+  lastFailure: { kind: string | null; httpStatus: number | null; at: Date } | null;
+  /**
+   * The domain's own politeness state: how far we have slowed down after a
+   * 429/503 today (1.0-8.0), and failures in a row towards the breaker.
+   */
+  delayMultiplier: number;
+  consecutiveFailures: number;
 }
 
 export interface QueueDepth {
@@ -60,6 +82,18 @@ export interface SystemView {
     migrations: number;
     lastMigration: string | null;
     lastMigrationAt: Date | null;
+    /**
+     * Scheduled jobs (pg_cron) that failed in the last 24 hours. The crawl
+     * clock, the window learner and retention all run from here, and a job
+     * that fails says so only in `cron.job_run_details` - nowhere anyone looks.
+     */
+    cronFailures24h: { job: string; failures: number; lastAt: Date; lastError: string }[];
+    /** Client queries running for over five minutes: something is stuck or scanning. */
+    longQueries: number;
+    /** Sessions holding a transaction open for over five minutes: they hold locks while doing nothing. */
+    idleInTransaction: number;
+    /** Sessions waiting on a lock right now. */
+    waitingOnLock: number;
   };
   /** The audit's questions that can be answered in a query: each line is a finding. */
   security: string[];
@@ -149,6 +183,31 @@ async function systemView(db: Database): Promise<SystemView> {
       (select max(applied_at) from _migrations) as last_migration_at
   `);
 
+  // What the database is doing that nobody asked it to: scheduled jobs that
+  // failed, and sessions stuck long enough to hold up the rest. Neither shows
+  // anywhere else until something downstream has already stopped.
+  const [health] = await db.execute<Record<string, unknown>>(sql`
+    select
+      (select coalesce(json_agg(json_build_object(
+                'job', coalesce(j.jobname, f.jobid::text), 'failures', f.n,
+                'lastAt', f.last_at, 'lastError', f.last_error) order by f.last_at desc), '[]'::json)
+         from (select d.jobid, count(*)::int as n, max(d.start_time) as last_at,
+                      (array_agg(left(coalesce(d.return_message, ''), 200) order by d.start_time desc))[1] as last_error
+                 from cron.job_run_details d
+                where d.status = 'failed' and d.start_time > now() - interval '24 hours'
+                group by d.jobid) f
+         left join cron.job j on j.jobid = f.jobid) as cron_failures,
+      (select count(*)::int from pg_stat_activity
+        where datname = current_database() and pid <> pg_backend_pid()
+          and backend_type = 'client backend' and state = 'active'
+          and now() - query_start > interval '5 minutes') as long_queries,
+      (select count(*)::int from pg_stat_activity
+        where datname = current_database() and state like 'idle in transaction%'
+          and now() - state_change > interval '5 minutes') as idle_in_transaction,
+      (select count(*)::int from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock') as waiting_on_lock
+  `);
+
   // The same questions `npm run db:audit` asks, where one query can answer them.
   const security = await db.execute<{ finding: string }>(sql`
     select 'RLS kapalı tablo: ' || c.relname as finding
@@ -232,6 +291,13 @@ async function systemView(db: Database): Promise<SystemView> {
 
   const c = counts ?? {};
   const d = database ?? {};
+  const h = health ?? {};
+  const cronFailures = ((h['cron_failures'] as Record<string, unknown>[] | null) ?? []).map((r) => ({
+    job: String(r['job']),
+    failures: Number(r['failures'] ?? 0),
+    lastAt: new Date(String(r['lastAt'])),
+    lastError: String(r['lastError'] ?? ''),
+  }));
   return {
     database: {
       sessions: (d['sessions'] as { role: string; count: number }[] | null) ?? [],
@@ -240,6 +306,10 @@ async function systemView(db: Database): Promise<SystemView> {
       migrations: Number(d['migrations'] ?? 0),
       lastMigration: d['last_migration'] === null || d['last_migration'] === undefined ? null : String(d['last_migration']),
       lastMigrationAt: asDate(d['last_migration_at']),
+      cronFailures24h: cronFailures,
+      longQueries: Number(h['long_queries'] ?? 0),
+      idleInTransaction: Number(h['idle_in_transaction'] ?? 0),
+      waitingOnLock: Number(h['waiting_on_lock'] ?? 0),
     },
     security: security.map((r) => r.finding),
     worker: { reportedAt: asDate(worker?.last_seen_at), detail: worker?.detail ?? {} },
@@ -279,6 +349,18 @@ function asDate(value: unknown): Date | null {
   return value === null || value === undefined ? null : new Date(String(value));
 }
 
+function asFailure(value: unknown): SourceActivity['lastFailure'] {
+  if (value === null || value === undefined || typeof value !== 'object') return null;
+  const row = value as Record<string, unknown>;
+  const at = asDate(row['at']);
+  if (!at) return null;
+  return {
+    kind: typeof row['kind'] === 'string' ? row['kind'] : null,
+    httpStatus: typeof row['httpStatus'] === 'number' ? row['httpStatus'] : null,
+    at,
+  };
+}
+
 export async function operationsSnapshot(db: Database): Promise<OperationsSnapshot> {
   const findings = await db.execute<{ finding: string }>(sql`
     select finding from app.watchdog_findings()
@@ -294,6 +376,7 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       s.key,
       s.name_tr,
       s.status::text as status,
+      s.domain,
       (select max(f.attempted_at) from fetch_attempts f where f.source_id = s.id) as last_attempt_at,
       (select max(coalesce(d.published_at, d.observed_at)) from documents d where d.source_id = s.id)
         as last_document_at,
@@ -312,7 +395,33 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       -- The circuit breaker's own column, which is what "frozen" means here:
       -- five consecutive failures freeze the domain for 24 hours.
       (select l.circuit_open_until from domain_leases l
-        where l.domain = s.domain and l.circuit_open_until > now()) as frozen_until
+        where l.domain = s.domain and l.circuit_open_until > now()) as frozen_until,
+      -- The three below go through the domain index (domain, attempted_at)
+      -- rather than scanning a year of attempts per source: this view is read
+      -- every few minutes now, to see a block the hour it starts.
+      (select max(f.attempted_at) from fetch_attempts f
+        where f.domain = s.domain and f.source_id = s.id
+          and f.attempted_at > now() - interval '7 days'
+          and f.url not like '%/robots.txt'
+          and not app.attempt_is_failure(f.url, f.http_status, f.failure_kind::text))
+        as last_success_at,
+      (select coalesce(json_object_agg(k.kind, k.n), '{}'::json) from (
+         select coalesce(f.failure_kind::text, 'http_' || f.http_status) as kind, count(*)::int as n
+           from fetch_attempts f
+          where f.domain = s.domain and f.source_id = s.id
+            and f.attempted_at > now() - interval '24 hours'
+            and app.attempt_is_failure(f.url, f.http_status, f.failure_kind::text)
+          group by 1) k)
+        as failure_kinds_24h,
+      (select json_build_object('kind', f.failure_kind::text, 'httpStatus', f.http_status, 'at', f.attempted_at)
+         from fetch_attempts f
+        where f.domain = s.domain and f.source_id = s.id
+          and f.attempted_at > now() - interval '7 days'
+          and app.attempt_is_failure(f.url, f.http_status, f.failure_kind::text)
+        order by f.attempted_at desc limit 1)
+        as last_failure,
+      coalesce((select l.delay_multiplier from domain_leases l where l.domain = s.domain), 1.0) as delay_multiplier,
+      coalesce((select l.consecutive_failures from domain_leases l where l.domain = s.domain), 0) as consecutive_failures
     from sources s
     order by s.status, s.key
   `);
@@ -364,12 +473,18 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
       key: String(r['key']),
       nameTr: String(r['name_tr']),
       status: String(r['status']),
+      domain: String(r['domain']),
       lastAttemptAt: asDate(r['last_attempt_at']),
       lastDocumentAt: asDate(r['last_document_at']),
       attempts24h: Number(r['attempts_24h'] ?? 0),
       failures24h: Number(r['failures_24h'] ?? 0),
       documents7d: Number(r['documents_7d'] ?? 0),
       frozenUntil: asDate(r['frozen_until']),
+      lastSuccessAt: asDate(r['last_success_at']),
+      failureKinds24h: (r['failure_kinds_24h'] as Record<string, number> | null) ?? {},
+      lastFailure: asFailure(r['last_failure']),
+      delayMultiplier: Number(r['delay_multiplier'] ?? 1),
+      consecutiveFailures: Number(r['consecutive_failures'] ?? 0),
     })),
     queues: queues
       .map((r) => ({
