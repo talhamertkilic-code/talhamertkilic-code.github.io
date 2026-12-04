@@ -114,6 +114,23 @@ export interface AnnouncementSourceSpec {
    */
   itemRequest?: (item: AnnouncementItem) => (FetchRequest & { url: string }) | null;
   readItem?: (body: Uint8Array) => { title: string | null; bodyText: string } | null;
+  /**
+   * A reason not to send this text to a model, or null to proceed.
+   *
+   * For channels that carry registry-like notices, where a private individual
+   * may be named. Red line #1: no personal data goes to a model. A text the
+   * guard refuses is recorded and linked for the lawyer, and never classified
+   * or summarised.
+   */
+  guardText?: (text: string) => string | null;
+  /**
+   * Whether a scanned PDF may be transcribed. Default true.
+   *
+   * Transcription sends the page image to a model, and a picture cannot be
+   * checked for personal data before it is read. A channel with a text guard
+   * therefore turns this off: a scan there is recorded and linked, unread.
+   */
+  transcribeScans?: boolean;
 }
 
 export interface AnnouncementItemOutcome {
@@ -133,6 +150,8 @@ export interface AnnouncementResult {
   listed: number;
   /** Items we had already stored, skipped without a request. */
   alreadyKnown: number;
+  /** Items older than the freshness horizon, skipped without a request. */
+  outOfHorizon: number;
   /** Items this pass fetched and read. */
   fetched: number;
   documentsStored: number;
@@ -140,13 +159,40 @@ export interface AnnouncementResult {
   totalCostUsd: number;
 }
 
+/**
+ * Has this index been read before?
+ *
+ * For indexes that do not change once published - a day's Gazette notices are
+ * fixed the moment the issue appears - one read is all they need, and asking
+ * again every pass would spend a request from a host's daily budget to learn
+ * nothing. The Gazette's is ten a day.
+ */
+export async function indexAlreadyRead(db: PipelineDeps['db'], url: string): Promise<boolean> {
+  const rows = await db.execute<{ one: number }>(
+    sql`select 1 as one from index_fingerprints where url = ${url} limit 1`,
+  );
+  return rows.length > 0;
+}
+
+/** How far back an item may be dated and still be read. See the check in the pass. */
+export const DEFAULT_HORIZON_DAYS = 60;
+
+/** `YYYY-MM-DD` older than `days` before `now`, in Istanbul's calendar. */
+export function isBeyondHorizon(publishedAt: string, days: number, now: Date): boolean {
+  const published = Date.parse(`${publishedAt}T00:00:00+03:00`);
+  if (Number.isNaN(published)) return false;
+  return now.getTime() - published > days * 24 * 60 * 60 * 1000;
+}
+
 export async function runAnnouncementSource(
   deps: PipelineDeps,
   spec: AnnouncementSourceSpec,
-  options: { maxItems?: number; styles?: SummaryStyle[] } = {},
+  options: { maxItems?: number; styles?: SummaryStyle[]; horizonDays?: number; now?: Date } = {},
 ): Promise<AnnouncementResult> {
   const styles = options.styles ?? (['flash', 'executive'] as SummaryStyle[]);
   const maxItems = options.maxItems ?? 3;
+  const horizonDays = options.horizonDays ?? DEFAULT_HORIZON_DAYS;
+  const now = options.now ?? new Date();
 
   const sourceRows = await deps.db.execute<{ id: string }>(
     sql`select id from sources where key = ${spec.key}`,
@@ -163,6 +209,7 @@ export async function runAnnouncementSource(
     indexesUnchanged: 0,
     listed: 0,
     alreadyKnown: 0,
+    outOfHorizon: 0,
     fetched: 0,
     documentsStored: 0,
     outcomes: [],
@@ -249,6 +296,27 @@ export async function runAnnouncementSource(
   let budget = maxItems;
   for (const item of candidates) {
     if (budget <= 0) break;
+
+    // Too old to be news, and not worth a request.
+    //
+    // Most of these lists run back months or years, and a source's first days
+    // would otherwise be spent walking backwards through them three at a time:
+    // paying a model for decisions from last spring, and handing whichever firm
+    // subscribed that week a stack of drafts about things long settled. Measured
+    // on BDDK's first pass: 106 items across four lists, going back to 2024.
+    //
+    // Sixty days rather than thirty because several institutions date an item
+    // by its decision rather than its publication - BDDK's "(30.07.2026- 11537)"
+    // is when the Board met - and a decision posted weeks after the meeting is
+    // still news the day it appears. An item with no date at all is always
+    // read: not knowing its age is not evidence that it is old.
+    //
+    // Nothing is stored for it. No request was made, so there is no request to
+    // avoid repeating; the next pass costs a date comparison.
+    if (item.publishedAt && isBeyondHorizon(item.publishedAt, horizonDays, now)) {
+      result.outOfHorizon += 1;
+      continue;
+    }
 
     // Before any request. This is what keeps an hourly poll of a weekly list
     // from being an hourly download of the same ten documents.
@@ -418,12 +486,20 @@ export async function runAnnouncementSource(
     let bodySource: 'published' | 'ocr' = 'published';
 
     if (raw.outcome === 'image_only') {
-      const transcription = raw.pdfBytes
+      const transcription = raw.pdfBytes && spec.transcribeScans !== false
         ? await transcribePdf(anthropic, deps.summaryModel, raw.pdfBytes, {
             title,
             pageCount: raw.pageCount ?? 1,
           })
-        : { ok: false as const, text: '', usage: null, reasonTr: 'PDF baytları elde yok.' };
+        : {
+            ok: false as const,
+            text: '',
+            usage: null,
+            reasonTr:
+              spec.transcribeScans === false
+                ? 'Taranmış PDF; bu kanalda kişisel veri riski nedeniyle modele okutulmadı, bağlantı verildi.'
+                : 'PDF baytları elde yok.',
+          };
 
       if (transcription.usage) {
         result.totalCostUsd += estimateSummary(deps.summaryModel, transcription.usage);
@@ -493,6 +569,7 @@ export async function runAnnouncementSource(
            notes_tr = ${
              `${spec.indexes.length} liste, ${result.indexesUnchanged} değişmemiş, ` +
              `${result.listed} kalem, ${result.alreadyKnown} zaten kayıtlı, ` +
+             `${result.outOfHorizon} ufuk dışı, ` +
              `${result.fetched} çekildi.`
            }
      where id = ${crawlRunId}::uuid
@@ -609,6 +686,26 @@ async function processUnit(
         };
       }
     }
+  }
+
+  /* ------------------------------ guard -------------------------------- */
+
+  // Before anything reaches a model. A refused text is recorded and linked so
+  // the lawyer knows it exists and the next pass does not fetch it again.
+  const refusal = spec.guardText?.(unit.text) ?? null;
+  if (refusal) {
+    deps.log({ event: 'text_guard_refused', source: spec.key, url: unit.url });
+    const stored = await recordUnreadable(
+      deps,
+      { ...item, url: unit.url, title: unit.title },
+      sourceId,
+      refusal,
+    );
+    return {
+      outcome: { ...blank, noteTr: `${unit.title}: ${refusal}` },
+      costUsd: 0,
+      stored,
+    };
   }
 
   /* ------------------------------ classify ----------------------------- */

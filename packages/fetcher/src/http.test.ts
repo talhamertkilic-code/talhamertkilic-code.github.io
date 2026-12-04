@@ -34,6 +34,38 @@ describe('buildHeaders', () => {
   it('asks for Turkish content', () => {
     expect(buildHeaders(identity)['Accept-Language']).toContain('tr');
   });
+
+  it('carries an institution’s own API headers', () => {
+    // TÜİK's portal answers its press API only when the request carries the
+    // portal's own X-Requested-With. That is the API's contract.
+    const headers = buildHeaders(identity, { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' });
+    expect(headers['X-Requested-With']).toBe('XMLHttpRequest');
+    expect(headers.Accept).toBe('application/json');
+  });
+
+  it('never lets a caller replace who we say we are', () => {
+    // Red line #4 in code form. A caller - or a future adapter written in a
+    // hurry - must not be able to send a request that hides our identity.
+    const headers = buildHeaders(identity, {
+      'User-Agent': 'SomethingElse/1.0',
+      From: 'nobody@example.test',
+      'X-Crawler-Info': 'https://example.test',
+    });
+    expect(headers['User-Agent']).toContain('Chrome/');
+    expect(headers.From).toBe('bot@mevzudar.com');
+    expect(headers['X-Crawler-Info']).toBe('https://mevzudar.com/bot');
+  });
+
+  it('drops identity headers in any letter case instead of sending both', () => {
+    // Header names are case-insensitive. A lowercase `user-agent` beside ours
+    // would be sent as well, and joined into one value that is neither.
+    const headers = buildHeaders(identity, { 'user-agent': 'x', from: 'y', 'x-crawler-info': 'z' });
+    const names = Object.keys(headers).map((n) => n.toLowerCase());
+    expect(names.filter((n) => n === 'user-agent')).toHaveLength(1);
+    expect(names.filter((n) => n === 'from')).toHaveLength(1);
+    expect(names.filter((n) => n === 'x-crawler-info')).toHaveLength(1);
+    expect(headers.From).toBe('bot@mevzudar.com');
+  });
 });
 
 describe('fetchOnce', () => {

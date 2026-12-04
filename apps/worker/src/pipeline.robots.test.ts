@@ -135,7 +135,12 @@ describe('a robots file that forbids the path', () => {
     );
 
     // The robots file itself, and nothing else. Not a refused fetch - no fetch.
-    expect(requested).toEqual(['https://mevzuat.gov.tr/robots.txt']);
+    //
+    // Read from the host the request would have gone to. This used to assert
+    // the www-stripped name, which is the politeness bucket and not the host:
+    // RFC 9309 scopes robots.txt to scheme, host and port, and on BDDK the
+    // stripped name does not even resolve.
+    expect(requested).toEqual(['https://www.mevzuat.gov.tr/robots.txt']);
   });
 
   /**
@@ -189,7 +194,7 @@ describe('a robots file that allows the path', () => {
     );
 
     expect(result.listed).toBe(1);
-    expect(requested).toEqual(['https://mevzuat.gov.tr/robots.txt', 'https://www.mevzuat.gov.tr/']);
+    expect(requested).toEqual(['https://www.mevzuat.gov.tr/robots.txt', 'https://www.mevzuat.gov.tr/']);
   });
 
   /**

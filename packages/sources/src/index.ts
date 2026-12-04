@@ -19,3 +19,7 @@ export * from './inline-content.js';
 export * from './hmb-portal/parse-posts.js';
 export * from './kik/parse-duyurular.js';
 export * from './gib/parse-mevzuat.js';
+export * from './bddk/parse-listeler.js';
+export * from './tuik/parse-press.js';
+export * from './epdk/parse-duyurular.js';
+export * from './resmi-gazete/parse-ilanlar.js';

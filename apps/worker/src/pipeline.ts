@@ -139,12 +139,24 @@ async function robotsVerdictFor(
   sourceId: string | null,
   crawlRunId: string | null,
 ): Promise<{ allowed: boolean; source: 'cache' | 'fetched'; state: 'present' | 'absent' }> {
-  let state = await cachedRobots(deps.db, domain);
+  // robots.txt belongs to the host the request goes to, not to the politeness
+  // bucket. RFC 9309 scopes a robots file to scheme, host and port, and the two
+  // were conflated here: `domain` has `www.` stripped because that is the right
+  // key for the daily budget, and the file was fetched from that stripped name.
+  //
+  // Measured 2026-09-13 on BDDK: `bddk.org.tr` has no DNS record at all and
+  // `www.bddk.org.tr` serves the site. Every robots check for BDDK would have
+  // failed to connect and been recorded as "absent" - a verdict about a host we
+  // never reached. The bucket stays keyed by domain; the file is read, and
+  // cached, per host.
+  const origin = new URL(url).origin;
+  const host = new URL(url).host;
+  let state = await cachedRobots(deps.db, host);
   let from: 'cache' | 'fetched' = 'cache';
 
   if (state.kind === 'unknown') {
     from = 'fetched';
-    const robotsUrl = `https://${domain}/robots.txt`;
+    const robotsUrl = `${origin}/robots.txt`;
     const outcome = await fetchOnce(robotsUrl, {
       identity: deps.identity,
       timeoutMs: 15_000,
@@ -187,7 +199,7 @@ async function robotsVerdictFor(
     // A failed request is stored as absence too, with the same day's life. The
     // alternative - retrying every pass - would hammer a host that is already
     // unwell with a request it cannot answer.
-    await storeRobots(deps.db, domain, real ? body : null);
+    await storeRobots(deps.db, host, real ? body : null);
     state = real
       ? { kind: 'present', body: body as string, fetchedAt: new Date() }
       : { kind: 'absent', fetchedAt: new Date() };
@@ -224,6 +236,8 @@ export interface FetchRequest {
   method: 'GET' | 'POST';
   body?: string;
   contentType?: string;
+  /** The institution's own API headers. Identity headers are refused by the fetcher. */
+  headers?: Record<string, string>;
 }
 
 export type PoliteResult<T> =
@@ -474,6 +488,7 @@ async function runFetch<T>(
         ...(request?.method ? { method: request.method } : {}),
         ...(request?.body !== undefined ? { body: request.body } : {}),
         ...(request?.contentType ? { contentType: request.contentType } : {}),
+        ...(request?.headers ? { headers: request.headers } : {}),
         ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
         ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
@@ -732,6 +747,16 @@ export interface PipelineResult {
   /** Recognised by content hash and not stored again. */
   documentsAlreadyKnown: number;
   totalCostUsd: number;
+  /**
+   * The day's "Çeşitli İlânlar" index, when the issue has one.
+   *
+   * Handed back rather than read here: the notices are read by the shared
+   * announcement pass, which already knows how to deduplicate, respect the
+   * freshness horizon, read PDFs and guard against personal data. See
+   * packages/sources/src/resmi-gazete/parse-ilanlar.ts for why they are read
+   * at all.
+   */
+  miscNoticesUrl: string | null;
 }
 
 export async function runResmiGazete(
@@ -803,6 +828,8 @@ export async function runResmiGazete(
       documentsStored: 0,
       documentsAlreadyKnown: 0,
       totalCostUsd: 0,
+      // Unchanged since we last read it, so its notices were read then.
+      miscNoticesUrl: null,
     };
   }
 
@@ -1171,6 +1198,9 @@ export async function runResmiGazete(
     documentsStored,
     documentsAlreadyKnown,
     totalCostUsd: totalCost,
+    miscNoticesUrl:
+      fihrist.items.find((item) => item.section === 'ilan' && /Çeşitli\s+İl[aâ]nlar/i.test(item.title))
+        ?.url ?? null,
   };
 }
 

@@ -60,7 +60,7 @@ try {
   console.log(line);
   console.log(
     `${spec.indexes.length} liste · ${result.indexesUnchanged} değişmemiş · ` +
-    `${result.listed} kalem · ${result.alreadyKnown} zaten kayıtlı · ` +
+    `${result.listed} kalem · ${result.alreadyKnown} zaten kayıtlı · ${result.outOfHorizon} ufuk dışı · ` +
     `${result.fetched} çekildi · ${result.documentsStored} yeni belge`,
   );
   console.log(`maliyet: $${result.totalCostUsd.toFixed(4)}\n`);

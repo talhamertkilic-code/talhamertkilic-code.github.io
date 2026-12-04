@@ -1,4 +1,19 @@
 import {
+  containsTurkishNationalId,
+  looksLikeCesitliIlanlar,
+  parseCesitliIlanlar,
+  looksLikeBddkDuyuruListe,
+  looksLikeBddkMevzuatListe,
+  parseBddkDuyuruListe,
+  parseBddkMevzuatListe,
+  looksLikeEpdkDuyurular,
+  parseEpdkDuyurular,
+  looksLikeTuikLatest,
+  parseTuikLatest,
+  readTuikPress,
+  tuikPressApiUrl,
+  TUIK_API_HEADERS,
+  TUIK_LATEST_URL,
   gibListRequest,
   looksLikeGibMevzuat,
   parseGibMevzuat,
@@ -248,6 +263,59 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     looksLikeIndex: looksLikeGibMevzuat,
   },
   {
+    key: 'bddk',
+    nameTr: 'Bankacılık Düzenleme ve Denetleme Kurumu',
+    // Filed as "connection failed" for a week; the failure was a DNS record -
+    // `bddk.org.tr` does not resolve, `www.bddk.org.tr` serves everything.
+    //
+    // Two of these lists exist nowhere else we read. Board decisions that are
+    // never published in the Resmî Gazete, which the Gazette pass cannot see by
+    // definition; and licences granted and revoked, which a finance practice
+    // otherwise hears about from a client. Drafts and regulatory announcements
+    // complete the picture.
+    indexes: [
+      { url: 'https://www.bddk.org.tr/Mevzuat/Liste/56', labelTr: 'Resmî Gazete’de yayımlanmayan kurul kararları' },
+      { url: 'https://www.bddk.org.tr/Duyuru/Liste/48', labelTr: 'Kuruluş duyuruları' },
+      { url: 'https://www.bddk.org.tr/Mevzuat/Liste/58', labelTr: 'Düzenleme taslakları' },
+      { url: 'https://www.bddk.org.tr/Duyuru/Liste/40', labelTr: 'Mevzuat duyuruları' },
+    ],
+    parse: (html, listUrl) =>
+      listUrl.includes('/Mevzuat/') ? parseBddkMevzuatListe(html, listUrl) : parseBddkDuyuruListe(html, listUrl),
+    looksLikeIndex: (html) => looksLikeBddkMevzuatListe(html) || looksLikeBddkDuyuruListe(html),
+  },
+  {
+    key: 'tuik',
+    nameTr: 'Türkiye İstatistik Kurumu',
+    // Press releases from the data portal's own API. Filed for a year as "needs
+    // an account" - that was the SDMX statistics service; the releases need no
+    // login, only the portal's own X-Requested-With header. robots.txt on this
+    // host allows every agent by name.
+    //
+    // The CPI release is the reason: rent increases on renewal are capped at the
+    // twelve-month average (TBK m.344), and the release states it in a sentence.
+    indexes: [{ url: TUIK_LATEST_URL, labelTr: 'Haber bültenleri' }],
+    indexRequest: () => ({ url: TUIK_LATEST_URL, method: 'GET', headers: TUIK_API_HEADERS }),
+    parse: (json) => parseTuikLatest(json),
+    looksLikeIndex: looksLikeTuikLatest,
+    itemRequest: (item) => {
+      const url = tuikPressApiUrl(item.url);
+      return url ? { url, method: 'GET', headers: TUIK_API_HEADERS } : null;
+    },
+    readItem: (body) => readTuikPress(new TextDecoder('utf-8').decode(body)),
+  },
+  {
+    key: 'epdk',
+    nameTr: 'Enerji Piyasası Düzenleme Kurumu',
+    // The announcement list is server-rendered; it looked empty only because its
+    // links use single quotes. The page loads reCAPTCHA for its keyword search
+    // and that search is not used - neither is the token-free endpoint beside
+    // it, since calling an unguarded twin of a guarded endpoint is what the
+    // guard exists to stop.
+    indexes: [{ url: 'https://www.epdk.gov.tr/Detay/Icerik/4-0-1/duyurular', labelTr: 'Duyurular' }],
+    parse: parseEpdkDuyurular,
+    looksLikeIndex: looksLikeEpdkDuyurular,
+  },
+  {
     key: 'tcmb',
     nameTr: 'Türkiye Cumhuriyet Merkez Bankası',
     // The first source on the browser channel, and it earned it: the page the
@@ -288,4 +356,34 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
 
 export function announcementSpecFor(key: string): AnnouncementSourceSpec | undefined {
   return ANNOUNCEMENT_SOURCES.find((spec) => spec.key === key);
+}
+
+/**
+ * One day's "Çeşitli İlânlar", read for Rekabet Kurumu and SEDDK.
+ *
+ * Built per day because the index's address is the day's: the Gazette pass
+ * hands it over when it reads the fihrist. Attributed to the Resmî Gazete,
+ * because that is where these notices were published - and every firm follows
+ * the Gazette, so no subscription has to exist for sources that are paused.
+ *
+ * The two switches are the point of this spec. Registry-like notices can name
+ * private individuals, so a text carrying a national identity number is never
+ * sent to a model, and a scanned notice is never transcribed - a picture cannot
+ * be checked for personal data before a model has read it.
+ */
+export function gazetteNoticesSpec(indexUrl: string): AnnouncementSourceSpec {
+  return {
+    key: 'resmi-gazete',
+    nameTr: 'Resmî Gazete',
+    indexes: [{ url: indexUrl, labelTr: 'Çeşitli İlânlar (Rekabet Kurumu, SEDDK)' }],
+    parse: (html, baseUrl) => parseCesitliIlanlar(html, baseUrl),
+    looksLikeIndex: looksLikeCesitliIlanlar,
+    // The Gazette's notice pages are windows-1254, like its items.
+    charset: 'windows-1254',
+    guardText: (text) =>
+      containsTurkishNationalId(text)
+        ? 'Kişisel veri (T.C. kimlik numarası) içeriyor — modele gönderilmedi, bağlantı verildi'
+        : null,
+    transcribeScans: false,
+  };
 }

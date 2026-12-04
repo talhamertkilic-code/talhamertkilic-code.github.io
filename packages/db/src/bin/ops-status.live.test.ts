@@ -75,7 +75,11 @@ describe.skipIf(!url)('the status report', () => {
    */
   it('does not report an empty queue as a backlog', async () => {
     const text = await report();
-    expect(text).not.toContain('0 mesaj');
+    // A zero standing on its own. The first version of this assertion was a
+    // plain substring check, and "20 mesaj" - a real backlog, reported
+    // correctly - contains "0 mesaj", so the test failed on the report doing
+    // its job.
+    expect(text).not.toMatch(/(^|[^\d])0 mesaj/m);
   });
 
   /**

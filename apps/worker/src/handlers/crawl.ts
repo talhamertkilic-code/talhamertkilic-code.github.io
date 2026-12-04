@@ -2,8 +2,12 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Handler } from '../consumer.js';
 import { runMevzuat, runResmiGazete, type PipelineDeps } from '../pipeline.js';
-import { runAnnouncementSource, type AnnouncementResult } from '../announcements.js';
-import { ANNOUNCEMENT_SOURCES } from '../sources-registry.js';
+import {
+  indexAlreadyRead,
+  runAnnouncementSource,
+  type AnnouncementResult,
+} from '../announcements.js';
+import { ANNOUNCEMENT_SOURCES, gazetteNoticesSpec } from '../sources-registry.js';
 
 /**
  * One pass over one source.
@@ -55,19 +59,40 @@ interface Adapter {
 
 const ADAPTERS: Record<string, Adapter> = {
   'resmi-gazete': {
-    run: (deps, date, tier) =>
-      runResmiGazete(deps, date, {
+    run: async (deps, date, tier) => {
+      const result = await runResmiGazete(deps, date, {
         // The probe is a question, not a crawl: it asks whether anything was
         // published outside the window we believe in. One item is enough to
         // answer it, and the window learner does the rest on its own schedule.
         maxItems: tier === 'off_window' ? 1 : 5,
-      }),
+      });
+
+      // Rekabet Kurumu and SEDDK, through the Gazette they publish in - read
+      // once per issue, because a day's notices do not change after it appears
+      // and the Gazette's daily budget is ten requests.
+      //
+      // A failure here is logged, not thrown. The Gazette pass itself succeeded,
+      // and reporting it as failed would feed the circuit breaker against the one
+      // source every firm depends on, over a notice page.
+      let notices: AnnouncementResult | null = null;
+      if (result.miscNoticesUrl && !(await indexAlreadyRead(deps.db, result.miscNoticesUrl))) {
+        try {
+          notices = await runAnnouncementSource(deps, gazetteNoticesSpec(result.miscNoticesUrl), {
+            maxItems: 5,
+          });
+        } catch (error) {
+          deps.log({ event: 'gazette_notices_failed', url: result.miscNoticesUrl, error: String(error) });
+        }
+      }
+      return { ...result, notices };
+    },
     describe: (r: {
       itemsInIndex: number;
       processed: unknown[];
       documentsStored: number;
       documentsAlreadyKnown: number;
       totalCostUsd: number;
+      notices: AnnouncementResult | null;
     }) => ({
       itemsInIndex: r.itemsInIndex,
       // Attempted and produced, separately. `processed` counts everything the
@@ -77,6 +102,9 @@ const ADAPTERS: Record<string, Adapter> = {
       stored: r.documentsStored,
       alreadyKnown: r.documentsAlreadyKnown,
       costUsd: Number(r.totalCostUsd.toFixed(4)),
+      ...(r.notices
+        ? { notices: { listed: r.notices.listed, stored: r.notices.documentsStored } }
+        : {}),
     }),
   },
 
@@ -113,6 +141,7 @@ const ADAPTERS: Record<string, Adapter> = {
           indexesUnchanged: r.indexesUnchanged,
           listed: r.listed,
           alreadyKnown: r.alreadyKnown,
+          outOfHorizon: r.outOfHorizon,
           fetched: r.fetched,
           stored: r.documentsStored,
           costUsd: Number(r.totalCostUsd.toFixed(4)),
