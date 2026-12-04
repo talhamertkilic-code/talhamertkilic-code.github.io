@@ -8,8 +8,8 @@ import { PLANS, planByKey, scheduleTr, yearlyMonthlyMinor, formatTry, SOURCES } 
  * Not the authority - `app.org_has_entitlement` is - but the copy decides what
  * a lawyer is shown, so it has to agree with the table it copies. The first
  * block pins it to the `plan_entitlements` rows as they stand (read from the
- * database on 2026-09-13): if the table changes, this fails and the screens are
- * updated with it rather than drifting away from it.
+ * database on 2026-09-13). That copy cannot see a migration; `plan.live.test.ts`
+ * reads the rows themselves and fails if the page and the database disagree.
  */
 
 const solo = planByKey('solo');

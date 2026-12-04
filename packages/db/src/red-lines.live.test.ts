@@ -2134,7 +2134,10 @@ describe('who may do what, asked of the database', () => {
     });
   });
 
-  it.each(['subscriptions', 'organizations', 'suppression_list', 'usage_counters', 'org_sources'])(
+  // usage_counters was on this list until 20260921120000 dropped it: a counter
+  // for limits nothing enforced, never written. A table that does not exist is
+  // the strongest form of one the API cannot write.
+  it.each(['subscriptions', 'organizations', 'suppression_list', 'org_sources'])(
     'gives the API no way to write %s',
     async (table) => {
       await inRolledBackTx(async (tx) => {

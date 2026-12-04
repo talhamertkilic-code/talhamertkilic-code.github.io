@@ -638,7 +638,10 @@ Excel/CSV ile toplu yükleme".
    mutlak davranıyor — bastırma listesinden sahip bile satır silemiyor. Mesaj
    artık bunu söylüyor: "Çıkan bir adres listeye geri eklenemez." Bir müvekkil
    gerçekten geri dönmek isterse bu, sitedeki sözü değiştirmeyi gerektiren bir
-   ürün kararıdır; o güne kadar kayıt elle (bizim tarafımızdan) açılır.
+   ürün kararıdır. 2026-09-21'den beri veritabanı da mutlak: iptali geri alan
+   güncellemeyi sahip bağlantısına bile yaptırmıyor
+   (`recipients_opt_out_is_final`). Geri dönüş yolu yapılacaksa yeni onay
+   kanıtıyla, tetikleyiciyi değiştiren bir migration olarak yapılır.
 
 ---
 
@@ -940,14 +943,60 @@ sayılıyordu; yanlış gerekçe 12 gün böyle yaşadı). Yeni kurallar düzelt
 - `knip`'in 19 "kullanılmayan dışa aktarım" ve 30 tip bulgusu: çoğu yalnızca
   dosya içinde ya da testte kullanılan şeylerin `export` anahtar kelimesi.
 
-**Kullanıcı kararı bekleyen — ölü yetki ayarları:** `plan_entitlements`'ta beş
-anahtar (`emails.daily`, `emails.monthly`, `sources.max`,
-`summary_styles.allowed`, `notification_channels`) ve onları saymak için
-kurulmuş `usage_counters` tablosu **hiçbir yerde uygulanmıyor**. Bugün açık
-değil: Solo'nun "0 e-posta"sı `client_delivery.enabled` ile gerçekten kapalı,
-diğer değerlerin hepsi `null` (sınırsız). Ama tuzak: biri yarın Büro'ya
-`emails.daily = 100` yazarsa sınır koyduğunu sanar, koymamış olur. Fiyatlar
-belli olduğuna göre ya kaldırılmalı ya da uygulanmalı — bu bir paket kararı.
+**Ölü yetki ayarları — karara bağlandı:** kullanıcı "paket yetkileri aynen
+uygulanmalı, kimse paketi aşamamalı" dedi; beş anahtar ve `usage_counters`
+kaldırıldı, tablo artık yalnızca uygulanan anahtarları kabul ediyor. Ayrıntı §6P.
+
+---
+
+## 6P. Paket, vaat vaat (2026-09-21)
+
+Kullanıcının kuralı: **"pakette ne diyorsak aynen çalışmalı; kimse paketi
+aşamamalı."** Fiyat sayfasındaki her vaat, veritabanında onu tutan şeye kadar
+izlendi — iki yönde: firma ödediğinden fazlasını alabiliyor mu, ya da söylenenden
+azını mı alıyor.
+
+**Zaten tutuluyordu:** Büro'da 50. müvekkil kabul, 51. ret; iptal eden (çıkan) ve
+silinen müvekkil yer tutmuyor (`recipients_in_use`, 20 Eylül); koltuk Solo 1 /
+Büro 6 / Partner sınırsız; müvekkile gönderim Solo'da kapalı (kısıtlayıcı RLS +
+gönderim tetikleyicileri); deneme 5 gün, yalnızca Solo/Büro, e-posta başına bir
+kez, paket değiştirmek süre uzatmıyor; deneme bitince API varsayılan olarak
+kapalı — açık kalanlar yalnızca hesabı kapatmak, KVKK başvuruları, Partner
+görüşmesi istemek ve posta kutusunu ayırmak.
+
+**Kapatılan delikler** (`20260921120000_the_package_is_what_the_page_says`):
+1. **Solo, kendi Gmail/Outlook hesabını bağlayabiliyordu** — sayfada Büro
+   özelliği; ayrıca hiç kullanılamayacak bir gönderim yetkisini saklıyorduk.
+   Artık hem akışın başında hem kayıtta reddediliyor.
+2. **Silinen müvekkil sınırı aşarak geri getirilebiliyordu** — sınır yalnızca
+   eklemede sayılıyordu, silme işareti güncellemeyle kaldırılabiliyordu. Artık
+   listeye geri dönen her satır sayılıyor.
+3. **İptal (abonelikten çıkma) geri alınabiliyordu** — sayfada "çıkana bir daha
+   yazılmaz" yazıyor. Artık kesin; yeniden abone olma yolu yapıldığında kendi
+   onay kanıtıyla birlikte yapılacak.
+4. **50/50'deki büro, zaten listede olan bir müvekkili yeniden ekleyemiyordu** —
+   vaadin eksik çalıştığı yön: bu bir düzenleme, 51. müvekkil değil.
+5. **Süresi dolmuş aboneliğin sınırı "sınırsız" okunuyordu** — sınır
+   fonksiyonu "hiç yetki yok" ile "bilerek sınırsız"ı aynı NULL ile söylüyordu.
+   Artık yetkisiz = 0, yalnızca Partner'ın bilerek yazılmış NULL'ı sınırsız.
+6. **Uygulanmayan beş yetki anahtarı, `usage_counters` ve sınırsız koltuk/müvekkil
+   taşıyan emekli `provisional` paketi** kaldırıldı. Tabloya bir CHECK eklendi:
+   bir sınır ancak onu uygulayan kodla aynı migration'da yazılabilir.
+
+**Sabitleyen testler:** `package-promises.live.test.ts` her vaadi API rolüyle
+deniyor (düzeltmeden önce 6 kırmızı / 5 yeşil, sonra 11 yeşil);
+`apps/web/lib/plan.live.test.ts` sitedeki rakamları (koltuk, müvekkil, gönderim,
+satılan/teklif edilen paketler, deneme süresi) canlı veritabanıyla karşılaştırıyor
+— eski test elle kopyalanmış bir değere bakıyordu ve bir migration'ı göremezdi.
+
+**Bilinen sınır (açık değil):** Büro'dan Solo'ya geçen büronun bağlı posta kutusu
+bağlı kalıyor; gönderim tetikleyicilerde kapalı olduğu için hiçbir şey gitmez,
+deneme bitince saklama işi erişimi siler.
+
+**Risk — doğrulanmalı:** "7 ve 1 gün önce hatırlatma" bugün takvim dosyasındaki
+alarmlarla taşınıyor. Google Takvim, abone olunan takvimlerdeki alarmları
+dikkate almıyor olabilir; gerçek hesapla denenmeli. E-posta hatırlatması
+(bildirim fazı) vaadi takvim uygulamasından bağımsız hâle getirecek.
 
 ---
 

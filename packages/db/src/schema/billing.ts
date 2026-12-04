@@ -34,8 +34,10 @@ export const plans = pgTable('plans', {
 
 /**
  * One limit of one plan. `value` is a tagged union (see EntitlementKey /
- * EntitlementValue in @mr/core); a numeric value of null means unlimited, which
- * is how "not yet decided" is encoded.
+ * EntitlementValue in @mr/core); a numeric null means unlimited, said on
+ * purpose. `key` is limited by a CHECK to the keys something enforces
+ * (20260921120000): a limit that can be written down but is never applied is
+ * how a package ends up promising what the system does not do.
  */
 export const planEntitlements = pgTable(
   'plan_entitlements',
@@ -67,24 +69,6 @@ export const subscriptions = pgTable(
     ...timestamps,
   },
   (t) => [index('subscriptions_org_idx').on(t.orgId, t.status)],
-);
-
-/**
- * Usage measured against entitlements. `period` is the bucket key: `2026-09-08`
- * for daily limits, `2026-09` for monthly, `all` for lifetime counts such as the
- * number of stored recipients.
- */
-export const usageCounters = pgTable(
-  'usage_counters',
-  {
-    id: primaryId(),
-    orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
-    key: text('key').notNull(),
-    period: text('period').notNull(),
-    value: integer('value').notNull().default(0),
-    ...timestamps,
-  },
-  (t) => [unique('usage_counters_org_key_period_unique').on(t.orgId, t.key, t.period)],
 );
 
 /**

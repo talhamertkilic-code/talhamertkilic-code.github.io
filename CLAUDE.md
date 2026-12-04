@@ -124,8 +124,7 @@ ikinci bir yol açıldığı gün baypas edilir.
   fonksiyonlar (`close_account`, `accept_dpa`, `erase_recipient`) istekten
   çağrıldığında parametreye değil oturumdaki kullanıcıya bakar
   (`app.called_by_app()`, `20260919150000`). Faturalama ve KVKK durumu —
-  `subscriptions`, `organizations`, `suppression_list`, `usage_counters`,
-  `org_sources` — mr_app'e **hiç yazılamaz**; bunları yalnızca SECURITY DEFINER
+  `subscriptions`, `organizations`, `suppression_list`, `org_sources` — mr_app'e **hiç yazılamaz**; bunları yalnızca SECURITY DEFINER
   fonksiyonlar ve worker yazar. Mühürlü posta kutusu token'ı mr_app'e okunamaz.
 
   Ayrım bilinçli: bağlam değişkenlerini bağlantıyı tutan belirler, dolayısıyla

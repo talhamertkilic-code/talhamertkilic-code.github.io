@@ -1,11 +1,15 @@
 import { z } from 'zod';
 
 /**
- * The limits a plan can impose. Pricing is deliberately undecided (design §10):
- * the *numbers* live in the database as rows, so when packages are priced we
- * insert data rather than change code.
+ * The limits a plan can impose - and only the ones something enforces.
  *
- * Adding a new limit means adding a key here and a row per plan - no migration.
+ * The numbers live in the database as rows (`plan_entitlements`), and a CHECK
+ * there admits exactly these three keys (20260921120000). Until then the list
+ * also carried five keys nothing ever read - daily and monthly e-mails, a
+ * source cap, a style set, notification channels - so a limit could be written
+ * down, printed on the page and never applied. The rule now: a new limit is a
+ * key here, a value in the CHECK, and the trigger or policy that enforces it,
+ * in one change.
  */
 export const entitlementKeySchema = z.enum([
   /**
@@ -20,38 +24,23 @@ export const entitlementKeySchema = z.enum([
    */
   'client_delivery.enabled',
 
-  'recipients.max',        // how many client addresses a firm may store
-  'emails.daily',          // outbound client emails per calendar day
-  'emails.monthly',
-  'sources.max',           // how many of the 23 sources a firm may subscribe to
-  'users.max',             // seats
-  'summary_styles.allowed',// which of the eight styles are unlocked
-  'notification_channels', // e.g. whatsapp/sms only above a certain tier
+  /** Active clients a firm may hold: `app.enforce_recipient_limit`. */
+  'recipients.max',
+  /** Seats, pending invitations included: `app.enforce_seat_limit`. */
+  'users.max',
 ]);
 export type EntitlementKey = z.infer<typeof entitlementKeySchema>;
 
 /**
- * A limit's value. `null` means unlimited - the deliberate encoding for "not yet
- * decided", so nothing is artificially blocked while pricing is open.
+ * A limit's value. A numeric `null` is unlimited, and is only ever said on
+ * purpose (Partner): a key a plan does not have, or a firm with no live
+ * subscription, is 0 - not granted (`app.org_entitlement_limit`).
  */
 export const entitlementValueSchema = z.union([
   z.object({ kind: z.literal('numeric'), value: z.number().int().nonnegative().nullable() }),
   z.object({ kind: z.literal('boolean'), value: z.boolean() }),
-  z.object({ kind: z.literal('set'), value: z.array(z.string()).nullable() }),
 ]);
 export type EntitlementValue = z.infer<typeof entitlementValueSchema>;
-
-export const UNLIMITED = null;
-
-/** Is `used` still within `limit`? An unlimited (null) limit always passes. */
-export function withinNumericLimit(used: number, limit: number | null): boolean {
-  return limit === null || used < limit;
-}
-
-/** Is `candidate` permitted by a set limit? An unlimited (null) set allows all. */
-export function withinSetLimit(candidate: string, allowed: readonly string[] | null): boolean {
-  return allowed === null || allowed.includes(candidate);
-}
 
 /**
  * The packages. Prices are still open; what each one *is* is not.
@@ -64,12 +53,6 @@ export function withinSetLimit(candidate: string, allowed: readonly string[] | n
  */
 export const PLAN_KEYS = ['solo', 'buro', 'partner'] as const;
 export type PlanKey = (typeof PLAN_KEYS)[number];
-
-/**
- * Superseded by the three packages above and deactivated in migration
- * 20260908120000. Kept as a constant only so old rows remain identifiable.
- */
-export const PROVISIONAL_PLAN_KEY = 'provisional';
 
 /**
  * Whether a firm may keep a client list, have drafts targeted, and send.
