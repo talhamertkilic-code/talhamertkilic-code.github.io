@@ -1,6 +1,7 @@
 import {
   absoluteUrl,
   isPdfUrl,
+  parseTurkishDate,
   plainText,
   type AnnouncementItem,
 } from '../announcement.js';
@@ -62,4 +63,38 @@ export function parseTicaretDuyurular(html: string, baseUrl: string): Announceme
 
 export function looksLikeTicaretDuyurular(html: string): boolean {
   return /class="dizin-content"/i.test(html);
+}
+
+/**
+ * The date printed under an announcement's own heading.
+ *
+ * The list has none, so until now every Ticaret Bakanlığı document was stored
+ * undated - which leaves the compliance calendar unable to tell a date the
+ * announcement sets from one it recounts, and the freshness horizon unable to
+ * tell last week from last year. The detail page does print it, in the header
+ * block above the text:
+ *
+ *   <div class="__header"><h2>TAREKS Planlı Kesinti</h2><p></p>
+ *     <span>01 Temmuz 2026</span></div>
+ *
+ * Only that span is read. A date anywhere else on the page belongs to the
+ * announcement's own sentences - "18-19 Temmuz 2026 tarihlerinde sistem hizmet
+ * vermeyecek" - and is not when the institution published it; putting one there
+ * would be inventing a publication date, which the list parser refuses to do
+ * for the same reason.
+ */
+const HEADER_OPEN = /<div[^>]*class="[^"]*__header[^"]*"[^>]*>/i;
+const CONTENT_OPEN = /<div[^>]*class="[^"]*__content[^"]*"[^>]*>/i;
+const HEADER_DATE = /<span[^>]*>\s*(\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s+\d{4})\s*<\/span>/i;
+
+export function ticaretDuyuruPublishedAt(html: string): string | null {
+  const open = HEADER_OPEN.exec(html);
+  if (!open) return null;
+  // To the start of the text, not to the header's first closing tag: an item
+  // with a picture has a `<div class="poster">` between the heading and the
+  // date, and stopping at that div's `</div>` walks past the date. Measured on
+  // tagm.ticaret.gov.tr, where the directorates post the ministry's news.
+  const after = html.slice(open.index + open[0].length);
+  const printed = HEADER_DATE.exec(after.slice(0, CONTENT_OPEN.exec(after)?.index ?? 2000))?.[1];
+  return printed ? parseTurkishDate(printed) : null;
 }

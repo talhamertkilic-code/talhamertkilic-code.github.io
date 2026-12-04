@@ -187,6 +187,21 @@ export interface AnnouncementSourceSpec {
   itemRequest?: (item: AnnouncementItem) => (FetchRequest & { url: string }) | null;
   readItem?: (body: Uint8Array) => { title: string | null; bodyText: string } | null;
   /**
+   * The publication date printed on an item's own page, for a list that does
+   * not date its rows.
+   *
+   * Ticaret Bakanlığı's list is titles and links only, so every one of its
+   * documents was stored undated: the freshness horizon could not tell last
+   * week from last year, and the compliance calendar could not tell a date the
+   * announcement sets from one it recounts. The page prints the date above the
+   * text, and that is the only place it is read from - a date found in the
+   * sentences is what the announcement is about, not when it was published.
+   *
+   * Used only where the list gave no date: a list that dates its rows is the
+   * institution's own answer and is not second-guessed.
+   */
+  detailPublishedAt?: (html: string) => string | null;
+  /**
    * A reason not to send this text to a model, or null to proceed.
    *
    * For channels that carry registry-like notices, where a private individual
@@ -625,9 +640,14 @@ export async function runAnnouncementSource(
     let fetched = fetchingPdf
       ? await politeFetch(deps, inlineAttachment ?? item.url, sourceId, crawlRunId, readPdf)
       : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
+          const html = decoder.decode(body);
           // Kept even when it is not usable prose, so the PDF links survive: the
           // page may be a wrapper whose document is one level down.
-          return extractArticle(decoder.decode(body), item.url);
+          const article = extractArticle(html, item.url);
+          // The date some institutions print only on the item's own page.
+          return spec.detailPublishedAt
+            ? { ...article, publishedAt: spec.detailPublishedAt(html) }
+            : article;
         });
 
     // The page was a wrapper.
@@ -681,9 +701,15 @@ export async function runAnnouncementSource(
       noteTr?: string;
       pageCount?: number;
       pdfBytes?: Uint8Array;
+      publishedAt?: string | null;
     };
 
     const title = item.title || raw.title || '(başlıksız)';
+
+    // A list that dates its rows is believed; a date read off the item's own
+    // page is only used where the list gave none.
+    const dated: AnnouncementItem =
+      item.publishedAt || !raw.publishedAt ? item : { ...item, publishedAt: raw.publishedAt };
 
     /* ------------------------ a page, not a text ---------------------- */
 
@@ -768,7 +794,7 @@ export async function runAnnouncementSource(
     let retry = false;
     for (const unit of units) {
       const unitOutcome = await processUnit(deps, spec, {
-        item, unit, sourceId, styles, classifier, anthropic, bodySource,
+        item: dated, unit, sourceId, styles, classifier, anthropic, bodySource,
       });
       result.totalCostUsd += unitOutcome.costUsd;
       result.documentsStored += unitOutcome.stored;

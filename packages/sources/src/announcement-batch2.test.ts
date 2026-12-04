@@ -6,11 +6,13 @@ import { looksLikeKosgebDuyurular, parseKosgebDuyurular } from './kosgeb/parse-d
 import {
   looksLikeTicaretDuyurular,
   parseTicaretDuyurular,
+  ticaretDuyuruPublishedAt,
 } from './ticaret-bakanligi/parse-duyurular.js';
 import {
   looksLikeTurkpatentDuyurular,
   parseTurkpatentDuyurular,
 } from './turkpatent/parse-duyurular.js';
+import { extractArticle, looksLikeArticle } from './extract-article.js';
 import { redactCredentials } from './fixtures.js';
 
 function fixture(relative: string): string {
@@ -130,6 +132,40 @@ describe('Ticaret Bakanlığı duyuruları', () => {
     // of it: the page carries the ministry's whole site menu.
     expect(parseTicaretDuyurular('<ul class="other"><li><a href="/x"><h5>Yok</h5></a></li></ul>', 'https://ticaret.gov.tr/'))
       .toEqual([]);
+  });
+});
+
+describe('a Ticaret Bakanlığı announcement page', () => {
+  const detail = fixture('./ticaret-bakanligi/fixtures/duyuru-detay.html');
+
+  it('reads the date printed under the heading, which the list does not carry', () => {
+    expect(ticaretDuyuruPublishedAt(detail)).toBe('2026-07-01');
+  });
+
+  it('does not take a date out of the announcement’s own sentences', () => {
+    // The text says "18-19 Temmuz 2026 tarihlerinde sistem hizmet vermeyecek".
+    // That is what the announcement is about, not when it was published.
+    expect(detail).toContain('18-19 Temmuz 2026');
+    expect(ticaretDuyuruPublishedAt(detail.replace(/<div[^>]*class="[^"]*__header[^"]*"[\s\S]*?<\/div>/i, ''))).toBeNull();
+  });
+
+  it('finds the date on an item whose header carries a picture', () => {
+    // The directorates post the ministry's news on their own subdomains with the
+    // same theme, plus a `<div class="poster">` between the heading and the
+    // date. Reading the header to its first closing tag walks past the date.
+    const withPicture = fixture('./ticaret-bakanligi/fixtures/haber-detay-gorselli.html');
+    expect(ticaretDuyuruPublishedAt(withPicture)).toBe('2026-06-22');
+  });
+
+  it('gives the announcement’s own text, not the column of other announcements beside it', () => {
+    const article = extractArticle(detail, 'https://ticaret.gov.tr/duyurular/tareks-planli-kesinti');
+    expect(looksLikeArticle(article)).toBe(true);
+    expect(article.bodyText).toContain('Sayın TAREKS (Dış Ticarette Risk Esaslı Kontrol Sistemi) Kullanıcıları');
+    // Measured 2026-09-19: fourteen of fifteen stored announcements carried
+    // these headlines, and eight had already been summarised with them in.
+    expect(article.bodyText).not.toContain('Ahilik Haftası');
+    expect(article.bodyText).not.toContain('EXPO 2027 BELGRAD');
+    expect(article.bodyText).not.toContain('SÖZLEŞMELİ BİLİŞİM PERSONELİ');
   });
 });
 

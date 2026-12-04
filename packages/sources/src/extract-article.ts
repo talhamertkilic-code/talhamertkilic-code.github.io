@@ -50,6 +50,45 @@ function dropSmallForms(html: string): string {
 }
 
 /**
+ * Lists that are links and nothing else.
+ *
+ * Measured 2026-09-19 on ticaret.gov.tr: fourteen of the fifteen stored
+ * announcements carried ten or more *other* announcements' headlines in their
+ * body, and eight of them had already been summarised that way. The page keeps
+ * a column of other announcements inside the same `<main>` as the text, and the
+ * container route takes `<main>` whole. A summariser handed that column
+ * summarises the column - and the citation check passes, because the headlines
+ * really are in the text we gave it.
+ *
+ * A list whose text is almost all inside its own links is navigation; an
+ * announcement's own list is prose with the occasional link. Innermost lists
+ * first, so a nested menu is peeled rather than cut in half; attachments are
+ * unaffected, because `pdfLinks` is read from the original html.
+ */
+const LINK_DENSITY = 0.7;
+const LINKS_BEFORE_IT_IS_A_MENU = 3;
+
+function dropLinkLists(html: string): string {
+  let out = html;
+  for (let pass = 0; pass < 3; pass += 1) {
+    let dropped = false;
+    out = out.replace(/<(ul|ol)\b[^>]*>([\s\S]*?)<\/\1>/gi, (whole, _tag: string, inner: string) => {
+      // Leave a list that still contains one: the next pass sees the inner one.
+      if (/<(?:ul|ol)\b/i.test(inner)) return whole;
+      const text = blockText(inner);
+      const links = [...inner.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)];
+      if (text.length === 0 || links.length < LINKS_BEFORE_IT_IS_A_MENU) return whole;
+      const linkText = links.map((m) => blockText(m[1] ?? '')).join(' ');
+      if (linkText.length / text.length < LINK_DENSITY) return whole;
+      dropped = true;
+      return ' ';
+    });
+    if (!dropped) break;
+  }
+  return out;
+}
+
+/**
  * Containers a Turkish institution's CMS is likely to put the body in.
  *
  * Matched on `id` as well as `class`: KİK's body is `<div id="pageContent">`
@@ -81,6 +120,7 @@ export function extractArticle(html: string, baseUrl = ''): ArticleExtraction {
   let cleaned = html;
   for (const re of STRIP_RE) cleaned = cleaned.replace(re, ' ');
   cleaned = dropSmallForms(cleaned);
+  cleaned = dropLinkLists(cleaned);
 
   const title = firstHeading(cleaned) ?? titleTag(html);
   const pdfLinks = collectPdfLinks(html, baseUrl);

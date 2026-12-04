@@ -72,6 +72,7 @@ import {
   parseSpkBultenler,
   parseTcmbBasin,
   parseTicaretDuyurular,
+  ticaretDuyuruPublishedAt,
   parseTurkpatentDuyurular,
   splitSpkBulten,
 } from '@mr/sources';
@@ -152,6 +153,8 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://ticaret.gov.tr/duyurular', labelTr: 'Duyurular' }],
     parse: parseTicaretDuyurular,
     looksLikeIndex: looksLikeTicaretDuyurular,
+    // The list prints no dates; the announcement's own page does.
+    detailPublishedAt: ticaretDuyuruPublishedAt,
   },
   {
     key: 'kosgeb',
