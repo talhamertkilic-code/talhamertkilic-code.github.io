@@ -149,12 +149,28 @@ describe('deliveries are evidence, not application state', () => {
 });
 
 describe('the scheduler carries no business logic', () => {
+  /**
+   * Both ways a job body reaches the database.
+   *
+   * `cron.schedule` creates it and `cron.alter_job` replaces it, and a suite that
+   * read only the first would go on certifying a body the scheduler no longer
+   * runs - precisely the quietly-wrong guard this file exists to prevent. It
+   * nearly happened here: the enqueue-once change rewrote six job bodies through
+   * alter_job, and these assertions carried on passing against the original text.
+   */
   const cronBodies = [
-    ...migration.matchAll(/cron\.schedule\(\s*'[^']+',\s*'[^']+',\s*\$cron\$([\s\S]*?)\$cron\$/g),
+    ...migration.matchAll(
+      /cron\.schedule\(\s*'[^']+',\s*'[^']+',\s*\$cron\$([\s\S]*?)\$cron\$/g,
+    ),
+    ...migration.matchAll(/cron\.alter_job\([\s\S]*?command\s*:=\s*\$cmd\$([\s\S]*?)\$cmd\$/g),
   ].map((m) => m[1] ?? '');
 
   it('schedules something', () => {
     expect(cronBodies.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('reads the replacements as well as the original schedules', () => {
+    expect(cronBodies.some((b) => b.includes('app.enqueue_once('))).toBe(true);
   });
 
   /**
@@ -164,12 +180,39 @@ describe('the scheduler carries no business logic', () => {
    * noticing that the law changed.
    */
   it.each(cronBodies)('only enqueues: %s', (body: string) => {
-    expect(body).toContain('app.enqueue(');
+    expect(body).toMatch(/app\.enqueue(_once)?\(/);
     expect(body).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/i);
   });
 
   it('never calls pgmq.send directly, so the personal-data guard cannot be skipped', () => {
     for (const body of cronBodies) expect(body).not.toContain('pgmq.send');
+  });
+
+  /**
+   * The de-duplicating wrapper must go through app.enqueue, not around it.
+   *
+   * Red line #9 lives inside app.enqueue, in assert_no_personal_data. A wrapper
+   * that called pgmq.send itself would be a second door into every queue in the
+   * system, and the guard would be intact while being trivially bypassed.
+   */
+  it('enqueue_once delegates to enqueue rather than to pgmq directly', () => {
+    const fn = liveDefinitionOf('app.enqueue_once');
+    expect(fn).toContain('app.enqueue(');
+    // The call, not the name: the function's own comment says why it must never
+    // reach pgmq.send, and matching the bare name failed on that comment.
+    expect(fn).not.toContain('pgmq.send(');
+  });
+
+  /**
+   * The daily client digest is deliberately not de-duplicated. It fires only in
+   * the firm's chosen hour, so it cannot pile up - and suppressing today's
+   * because yesterday's was still queued would drop a day of client mail rather
+   * than delay it.
+   */
+  it('leaves the daily digest job able to enqueue every day', () => {
+    const digest = cronBodies.filter((b) => b.includes('bundleForOrgId'));
+    expect(digest.length).toBeGreaterThan(0);
+    for (const body of digest) expect(body).not.toContain('app.enqueue_once(');
   });
 });
 

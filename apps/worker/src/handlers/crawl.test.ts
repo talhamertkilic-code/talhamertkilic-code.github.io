@@ -46,7 +46,11 @@ function fakeDb(source: { key: string } | null) {
     execute: vi.fn(async (query: unknown) => {
       const text = sqlText(query);
       statements.push(text);
-      if (text.includes('from sources')) return source ? [source] : [];
+      if (text.includes('from sources')) {
+        return source
+          ? [{ poll_interval_in_window_s: 900, poll_interval_off_window_s: 14400, ...source }]
+          : [];
+      }
       return [];
     }),
   } as unknown as Database;
@@ -73,9 +77,11 @@ function deps(db: Database, over: Partial<CrawlDeps> = {}): CrawlDeps {
   };
 }
 
-const message = (payload: Record<string, unknown>): QueueMessage => ({
+/** Fresh by default: the staleness guard is exercised by its own tests. */
+const message = (payload: Record<string, unknown>, enqueuedAt = new Date()): QueueMessage => ({
   msgId: 1,
   readCount: 1,
+  enqueuedAt,
   payload,
 });
 
@@ -91,6 +97,102 @@ const emptyRun = {
 };
 
 beforeEach(() => vi.clearAllMocks());
+
+/**
+ * A queued crawl carries a decision, not just an instruction.
+ *
+ * app.due_sources evaluates the whole politeness contract at the moment it
+ * writes the message - are we inside the publication window, have four hours
+ * passed since the last probe, is any of the probe's budget share left. None of
+ * that is re-checked when the message is read, so a message that waited must not
+ * be acted on.
+ */
+describe('a message that outlived the decision behind it', () => {
+  const at = (iso: string) => () => new Date(iso);
+
+  it('refuses an in-window pass older than the polling interval', async () => {
+    const pipeline = await pipelineStub();
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+    const logged: Record<string, unknown>[] = [];
+
+    const result = await createCrawlHandler(
+      deps(db, { log: (e) => logged.push(e), now: at('2026-09-08T09:00:00Z') }),
+      fallback,
+    )(message({ sourceId: SOURCE_ID, tier: 'in_window' }, new Date('2026-09-08T08:30:00Z')));
+
+    expect(result).toEqual({ ok: true });
+    expect(pipeline.runResmiGazete).not.toHaveBeenCalled();
+    expect(logged.at(-1)).toMatchObject({ event: 'crawl_skipped', reason: 'stale' });
+  });
+
+  /**
+   * The case that matters most. Measured on this database: 52 off-window probes
+   * for one source, written five minutes apart while nothing consumed them. Run
+   * on recovery they would have gone out back to back, when the rule that allows
+   * them at all is that they are at least four hours apart.
+   */
+  it('refuses an off-window probe that has waited past its four-hour spacing', async () => {
+    const pipeline = await pipelineStub();
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+
+    const result = await createCrawlHandler(
+      deps(db, { now: at('2026-09-08T18:00:00Z') }),
+      fallback,
+    )(message({ sourceId: SOURCE_ID, tier: 'off_window' }, new Date('2026-09-08T09:00:00Z')));
+
+    expect(result).toEqual({ ok: true });
+    expect(pipeline.runResmiGazete).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The off-window allowance is four hours, not fifteen minutes. Judging a probe
+   * by the in-window interval would discard every probe the scheduler ever wrote,
+   * and the publication window would stop being corrected - silently, because a
+   * probe that never runs produces no error.
+   */
+  it('allows an off-window probe that would be stale as an in-window pass', async () => {
+    const pipeline = await pipelineStub();
+    pipeline.runResmiGazete.mockResolvedValue(emptyRun);
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+
+    const result = await createCrawlHandler(
+      deps(db, { now: at('2026-09-08T10:00:00Z') }),
+      fallback,
+    )(message({ sourceId: SOURCE_ID, tier: 'off_window' }, new Date('2026-09-08T09:00:00Z')));
+
+    expect(result).toEqual({ ok: true });
+    expect(pipeline.runResmiGazete).toHaveBeenCalled();
+  });
+
+  it('runs a message read promptly, which is the normal case', async () => {
+    const pipeline = await pipelineStub();
+    pipeline.runResmiGazete.mockResolvedValue(emptyRun);
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+
+    const result = await createCrawlHandler(
+      deps(db, { now: at('2026-09-08T09:00:10Z') }),
+      fallback,
+    )(message({ sourceId: SOURCE_ID, tier: 'in_window' }, new Date('2026-09-08T09:00:00Z')));
+
+    expect(result).toEqual({ ok: true });
+    expect(pipeline.runResmiGazete).toHaveBeenCalled();
+  });
+
+  /**
+   * The skip must come before the poll is recorded. Marking a source polled for
+   * work we declined would push the next real pass a full interval into the
+   * future, and the source would be crawled at half the intended rate.
+   */
+  it('does not record a poll for a pass it skipped', async () => {
+    const { db, statements } = fakeDb({ key: 'resmi-gazete' });
+
+    await createCrawlHandler(deps(db, { now: at('2026-09-08T09:00:00Z') }), fallback)(
+      message({ sourceId: SOURCE_ID, tier: 'in_window' }, new Date('2026-09-08T08:00:00Z')),
+    );
+
+    expect(statements.some((t) => t.includes('mark_source_polled'))).toBe(false);
+  });
+});
 
 describe('dispatching', () => {
   it('runs the adapter for a source that has one', async () => {

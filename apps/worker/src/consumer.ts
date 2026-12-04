@@ -16,6 +16,14 @@ export interface QueueMessage {
   msgId: number;
   /** How many times pgmq has delivered this message, including now. */
   readCount: number;
+  /**
+   * When the message was written, not when it was read.
+   *
+   * A handler whose work was scheduled under a rule that was true at that moment
+   * needs this: the gap between the two is the whole of a worker outage, and
+   * acting on a stale decision is how a queue turns a backlog into a burst.
+   */
+  enqueuedAt: Date;
   /** Identifiers only - never personal data (CLAUDE.md red line #9). */
   payload: Record<string, unknown>;
 }
@@ -51,13 +59,20 @@ async function readBatch(
   visibilityTimeoutS: number,
   batchSize: number,
 ): Promise<QueueMessage[]> {
-  const rows = await db.execute<{ msg_id: number; read_ct: number; message: unknown }>(
-    sql`select msg_id, read_ct, message from pgmq.read(${queue}, ${visibilityTimeoutS}, ${batchSize})`,
+  const rows = await db.execute<{
+    msg_id: number;
+    read_ct: number;
+    enqueued_at: string | Date;
+    message: unknown;
+  }>(
+    sql`select msg_id, read_ct, enqueued_at, message
+        from pgmq.read(${queue}, ${visibilityTimeoutS}, ${batchSize})`,
   );
 
   return [...rows].map((row) => ({
     msgId: Number(row.msg_id),
     readCount: Number(row.read_ct),
+    enqueuedAt: row.enqueued_at instanceof Date ? row.enqueued_at : new Date(row.enqueued_at),
     payload: (row.message ?? {}) as Record<string, unknown>,
   }));
 }

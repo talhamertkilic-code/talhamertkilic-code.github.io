@@ -29,6 +29,8 @@ export interface CrawlDeps {
   persistForOrgId?: string | undefined;
   /** Injected in tests. */
   today?: () => string;
+  /** Injected in tests; the clock the staleness check reads. */
+  now?: () => Date;
 }
 
 /**
@@ -86,8 +88,14 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
 
     const { sourceId, tier } = parsed.data;
 
-    const rows = await deps.pipeline.db.execute<{ key: string; name_tr: string }>(sql`
-      select key, name_tr from sources where id = ${sourceId}::uuid and status = 'active'
+    const rows = await deps.pipeline.db.execute<{
+      key: string;
+      name_tr: string;
+      poll_interval_in_window_s: number;
+      poll_interval_off_window_s: number;
+    }>(sql`
+      select key, name_tr, poll_interval_in_window_s, poll_interval_off_window_s
+      from sources where id = ${sourceId}::uuid and status = 'active'
     `);
     const source = rows[0];
     if (!source) {
@@ -105,6 +113,39 @@ export function createCrawlHandler(deps: CrawlDeps, fallback: Handler): Handler 
       // catalogue and the code have drifted, and retrying will not fix that.
       deps.log({ event: 'crawl_no_adapter', source: source.key });
       return { ok: false, permanent: true, error: `no adapter for source "${source.key}"` };
+    }
+
+    // The decision to crawl was made when this message was written, not now.
+    //
+    // Everything that keeps us welcome is evaluated at that moment by
+    // app.due_sources: whether we are inside the publication window, whether four
+    // hours have passed since the last off-window probe, whether the probe's
+    // share of the day's budget is left. A message that has waited longer than
+    // one polling interval has outlived all of it, and a fresher message either
+    // already exists or arrives on the next tick.
+    //
+    // Without this, a worker that has been down since morning comes back and
+    // performs a morning's worth of scheduled passes in a minute - measured, on
+    // this database: 72 in-window and 52 off-window messages for one source,
+    // written five minutes apart while nothing was consuming them. The politeness
+    // layer would refuse most of them on the daily budget, but "the budget caught
+    // it" is not the same as not asking, and the off-window probes would have run
+    // nowhere near four hours apart.
+    const maxAgeS =
+      tier === 'in_window' ? source.poll_interval_in_window_s : source.poll_interval_off_window_s;
+    const ageS = ((deps.now ?? (() => new Date()))().getTime() - message.enqueuedAt.getTime()) / 1000;
+
+    if (ageS > maxAgeS) {
+      deps.log({
+        event: 'crawl_skipped',
+        source: source.key,
+        tier,
+        reason: 'stale',
+        ageS: Math.round(ageS),
+        maxAgeS,
+      });
+      // A success: the job is done, and doing it means not fetching.
+      return { ok: true };
     }
 
     // Recorded before the work, not after. The cadence is a fact about attempts:

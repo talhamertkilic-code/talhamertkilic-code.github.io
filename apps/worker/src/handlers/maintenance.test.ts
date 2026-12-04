@@ -10,7 +10,7 @@ import type { QueueMessage } from '../consumer.js';
  * decision each handler makes with the rows it is given.
  */
 
-const message: QueueMessage = { msgId: 1, readCount: 1, payload: {} };
+const message: QueueMessage = { msgId: 1, readCount: 1, enqueuedAt: new Date(), payload: {} };
 
 vi.mock('@mr/db', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
