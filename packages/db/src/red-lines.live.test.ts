@@ -81,6 +81,21 @@ type Tx = postgres.TransactionSql<Record<string, unknown>>;
  * The suite therefore leaves the database exactly as it found it, which is what
  * makes it safe to point at the same database everything else uses.
  */
+/**
+ * Days we asked a source for news. The silence detector counts these, not the
+ * days on the calendar: the weekend, the quiet hours and our own outages are
+ * not an institution going quiet.
+ */
+async function looked(tx: Tx, sourceId: string, days: number): Promise<void> {
+  for (let day = 1; day <= days; day += 1) {
+    await tx`
+      insert into fetch_attempts (source_id, domain, url, plan, strategy, http_status, attempted_at)
+      values (${sourceId}::uuid, 'probe.test', ${`https://probe.test/bakis-${day}`}, 'a', 'structured', 200,
+              now() - make_interval(days => ${day}))
+    `;
+  }
+}
+
 async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
   if (!sql) return;
   try {
@@ -966,8 +981,41 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
         `;
       }
 
+      // And we kept asking. Silence is the days we looked and found nothing,
+      // so the looking has to be on the record (20260919190000).
+      await looked(tx, id, 9);
+
       const silent = await tx`select source_key from app.silent_sources()`;
       expect(silent.map((r) => r['source_key'])).toContain('mevzuat-bilgi-sistemi');
+    });
+  });
+
+  /**
+   * The other way round, and the one the system got wrong in the field: between
+   * the 10th and the 18th of September the worker was down and every source
+   * looked mute. Nobody asked them anything - that is our outage, and a weekend
+   * or the nightly quiet does the same thing to the clock.
+   */
+  it('does not call a source quiet on days nobody asked it anything', async () => {
+    await inRolledBackTx(async (tx) => {
+      const [source] = await tx`select id from sources where key = 'mevzuat-bilgi-sistemi'`;
+      const id = String(source?.['id']);
+      await tx`delete from legislation_updates where source_id = ${id}::uuid`;
+      await tx`delete from fetch_attempts where source_id = ${id}::uuid`;
+
+      for (let i = 0; i < 12; i += 1) {
+        await tx`
+          insert into legislation_updates (source_id, mevzuat_no, mevzuat_tur, tertip,
+                                           title, url, updated_on, observed_at)
+          values (${id}::uuid, ${900000 + i}, 1, 5, 'Deneme',
+                  ${`https://probe.test/${i}`}, current_date,
+                  now() - make_interval(days => ${20 - i}))
+        `;
+      }
+      // Nine days of nothing, and nine days of not looking.
+
+      const silent = await tx`select source_key from app.silent_sources()`;
+      expect(silent.map((r) => r['source_key'])).not.toContain('mevzuat-bilgi-sistemi');
     });
   });
 

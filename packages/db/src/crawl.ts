@@ -78,11 +78,12 @@ export interface SilentSource extends Record<string, unknown> {
   source_key: string;
   name_tr: string;
   quiet_days: number;
-  typical_gap_days: string | number;
+  /** Null when the source has too few publication days to have a rhythm. */
+  typical_gap_days: string | number | null;
   last_document_at: string;
 }
 
-/** Sources quiet for more than three times their own measured rhythm. */
+/** Sources we have looked at, on days they gave us nothing new. */
 export async function silentSources(db: Database): Promise<SilentSource[]> {
   const rows = await db.execute<SilentSource>(sql`select * from app.silent_sources()`);
   return [...rows];

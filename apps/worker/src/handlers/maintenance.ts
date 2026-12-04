@@ -108,18 +108,24 @@ export function createSilenceCheckHandler(deps: MaintenanceDeps): Handler {
     const silentKeys = new Set(silent.map((s) => s.source_key));
 
     for (const source of silent) {
-      const gap = Number(source.typical_gap_days);
-      const ratio = gap > 0 ? source.quiet_days / gap : 0;
+      // Null while a source has too few publication days to have a rhythm; the
+      // detector then works to a flat three empty days (20260919200000).
+      const gap = source.typical_gap_days === null ? null : Number(source.typical_gap_days);
+      const ratio = gap !== null && gap > 0 ? source.quiet_days / gap : 0;
 
       await raiseAlert(deps.db, {
         // Stable across repeats: one problem is one alert, however many times the
         // hourly check sees it. The occurrence count carries the rest.
         dedupeKey: `${source.source_key}:silence`,
         severity: ratio >= 6 ? 'p1' : 'p2',
+        // Days we looked, not days that passed: the weekend, the quiet hours and
+        // our own outages are not the institution going quiet, and saying "three
+        // days" about days nobody asked would send an operator after a fault
+        // that is ours.
         messageTr:
-          `${source.name_tr}: ${source.quiet_days} gündür yeni belge yok ` +
-          `(normal aralık ~${gap.toFixed(1)} gün). Ayrıştırıcı bozulmuş olabilir — ` +
-          'kaynak sitesini elle kontrol edin.',
+          `${source.name_tr}: ${source.quiet_days} gündür bakıyoruz, yeni bir şey yok` +
+          (gap === null ? '' : ` (normal aralık ~${gap.toFixed(1)} gün)`) +
+          '. Ayrıştırıcı bozulmuş olabilir — kaynak sitesini elle kontrol edin.',
         sourceId: source.source_id,
       });
     }
