@@ -6,7 +6,7 @@ import {
   type AnnouncementItem,
   type ArticleExtraction,
 } from '@mr/sources';
-import { createOpenAiClassifier, createAnthropic, summarise } from '@mr/ai';
+import { createOpenAiClassifier, createAnthropic, summarise, transcribePdf } from '@mr/ai';
 import type { SummaryStyle } from '@mr/core';
 import {
   bumpUseCount,
@@ -208,11 +208,16 @@ export async function runAnnouncementSource(
     budget -= 1;
     result.fetched += 1;
 
+    // Keep the bytes beside the extraction. A scanned PDF has to be handed to
+    // the transcriber whole, and re-downloading it to do that would be a second
+    // request for a file we already have.
+    const readPdf = async (body: Uint8Array) => {
+      const pdf = await extractPdf(body);
+      return pdf.outcome === 'unreadable' ? null : { ...pdf, pdfBytes: body };
+    };
+
     let fetched = item.isPdf
-      ? await politeFetch(deps, item.url, sourceId, crawlRunId, async (body) => {
-          const pdf = await extractPdf(body);
-          return pdf.outcome === 'unreadable' ? null : pdf;
-        })
+      ? await politeFetch(deps, item.url, sourceId, crawlRunId, readPdf)
       : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
           // Kept even when it is not usable prose, so the PDF links survive: the
           // page may be a wrapper whose document is one level down.
@@ -234,10 +239,7 @@ export async function runAnnouncementSource(
       const attachments = (fetched.value as ArticleExtraction).pdfLinks;
       if (attachments.length === 1) {
         deps.log({ event: 'following_attachment', source: spec.key, url: attachments[0] });
-        fetched = await politeFetch(deps, attachments[0]!, sourceId, crawlRunId, async (body) => {
-          const pdf = await extractPdf(body);
-          return pdf.outcome === 'unreadable' ? null : pdf;
-        });
+        fetched = await politeFetch(deps, attachments[0]!, sourceId, crawlRunId, readPdf);
       } else {
         result.outcomes.push({
           item,
@@ -264,44 +266,76 @@ export async function runAnnouncementSource(
       continue;
     }
 
-    const raw = fetched.value as
-      | { title: string | null; bodyText: string; via?: string }
-      | { title: string | null; bodyText: string; outcome: string; noteTr?: string };
+    const raw = fetched.value as {
+      title: string | null;
+      bodyText: string;
+      outcome?: string;
+      noteTr?: string;
+      pageCount?: number;
+      pdfBytes?: Uint8Array;
+    };
 
-    // A scanned PDF is a real decision we cannot read. Every claim in a summary
-    // has to be traceable to a verbatim quote in the source; with no source text
-    // there is nothing to quote, so a summary here would be unverifiable by
-    // construction. The honest answer is the link and a note.
-    if ('outcome' in raw && raw.outcome === 'image_only') {
-      if (sourceId && !deps.dryRun) {
-        const doc = await upsertDocument(deps.db, {
-          sourceId,
-          sourceUrl: item.url,
-          fetchedFromUrl: item.url,
-          title: item.title,
-          officialRef: item.officialRef,
-          publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
-          retrievedVia: 'structured/a',
-          // Stored so the same scan is not downloaded again tomorrow, and so the
-          // lawyer can still be told the decision exists.
-          bodyText: `[Taranmış görüntü — metin çıkarılamadı] ${item.title}`,
-        });
-        // Counted like any other stored document. Leaving it out made the run
-        // log say "0 new documents" on a pass that had just written one, which
-        // is the kind of small lie that makes an operator distrust the whole
-        // report.
-        if (!doc.alreadyKnown) result.documentsStored += 1;
-      }
-      result.outcomes.push({
-        item,
-        noteTr: 'PDF taranmış görüntü; özet üretilmedi, bağlantı verildi.',
-        summaries: 0, draftIds: [], costUsd: 0,
-      });
-      continue;
-    }
-
-    const bodyText = raw.bodyText;
     const title = item.title || raw.title || '(başlıksız)';
+
+    /* ------------------------ a page, not a text ---------------------- */
+
+    // KVKK's decisions reach the Gazette as pictures of the page: no text layer,
+    // no HTML sibling, sixty-three characters of masthead. Refusing here meant a
+    // source that was open, fetched, and permanently unreadable - half the value
+    // of an active source lost to a missing font.
+    //
+    // So it is transcribed instead. Verbatim by construction, and marked `ocr`
+    // all the way to the screen, because a quote drawn from a transcription is
+    // our reading rather than the institution's sentence.
+    let bodyText = raw.bodyText;
+    let bodySource: 'published' | 'ocr' = 'published';
+
+    if (raw.outcome === 'image_only') {
+      const transcription = raw.pdfBytes
+        ? await transcribePdf(anthropic, deps.summaryModel, raw.pdfBytes, {
+            title,
+            pageCount: raw.pageCount ?? 1,
+          })
+        : { ok: false as const, text: '', usage: null, reasonTr: 'PDF baytları elde yok.' };
+
+      if (transcription.usage) {
+        result.totalCostUsd += estimateSummary(deps.summaryModel, transcription.usage);
+      }
+
+      if (transcription.ok) {
+        bodyText = transcription.text;
+        bodySource = 'ocr';
+        deps.log({
+          event: 'pdf_transcribed', source: spec.key, url: item.url, chars: bodyText.length,
+        });
+      } else {
+        // Still stored, still linked, still named. A decision we cannot read is
+        // a decision the lawyer should know exists.
+        deps.log({
+          event: 'pdf_transcription_failed',
+          source: spec.key, url: item.url, reason: transcription.reasonTr,
+        });
+        if (sourceId && !deps.dryRun) {
+          const doc = await upsertDocument(deps.db, {
+            sourceId,
+            sourceUrl: item.url,
+            fetchedFromUrl: item.url,
+            title,
+            officialRef: item.officialRef,
+            publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+            retrievedVia: 'structured/a',
+            bodyText: `[Taranmış görüntü — metin çıkarılamadı] ${title}`,
+          });
+          if (!doc.alreadyKnown) result.documentsStored += 1;
+        }
+        result.outcomes.push({
+          item,
+          noteTr: transcription.reasonTr ?? 'Taranmış PDF okunamadı; bağlantı verildi.',
+          summaries: 0, draftIds: [], costUsd: 0,
+        });
+        continue;
+      }
+    }
 
     /* ----------------------- already summarised? ---------------------- */
 
@@ -432,6 +466,10 @@ export async function runAnnouncementSource(
         publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
         retrievedVia: 'structured/a',
         bodyText,
+        // Carried into the row so the panel can say, next to every quote,
+        // whether it is the institution's sentence or our reading of a picture
+        // of it.
+        bodySource,
       });
       if (!doc.alreadyKnown) result.documentsStored += 1;
 

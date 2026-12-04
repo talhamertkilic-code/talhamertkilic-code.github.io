@@ -85,6 +85,17 @@ export interface PublishedChange {
   generated: GeneratedSummary[];
   /** The document as published, in full. */
   fullText: string;
+  /**
+   * Where `fullText` came from.
+   *
+   * `ocr` means the institution published this as a picture of a page - KVKK's
+   * board decisions reach the Gazette that way - and the text below it is our
+   * machine reading of that picture. Everything still works: the summary is
+   * produced from it and every quote is verified against it. But the quote is
+   * then our transcription rather than the institution's sentence, and a lawyer
+   * about to put their name to it has to be told which one they are looking at.
+   */
+  bodySource: 'published' | 'ocr';
 }
 
 /* -------------------------------------------------------------------------- */
@@ -153,6 +164,7 @@ export const CHANGES: PublishedChange[] = [
     urgency: 'critical',
     topics: ['ödeme sistemleri', 'uyum'],
     fullText: RG_33364_TEXT,
+    bodySource: 'published',
     flash: flash(
       'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu',
       'Ödeme kuruluşlarında uzaktan müşteri kabulü için görüntülü görüşmeye ek olarak canlılık doğrulaması zorunlu hâle geldi. Yürürlük 01.01.2027. Mevcut müşteri ilişkileri kapsam dışı; yeniden kimlik tespiti gerekmiyor.',
@@ -209,6 +221,7 @@ export const CHANGES: PublishedChange[] = [
     urgency: 'normal',
     topics: ['kvkk', 'uyum'],
     fullText: KVKK_TEXT,
+    bodySource: 'ocr',
     flash: flash(
       'VERBİS kayıt istisnası: eşikler yeniden belirlendi',
       'Sicile kayıt istisnası, yıllık 50 çalışan ve 100 milyon TL bilanço eşiğine bağlandı. Eşiği sonradan aşan veri sorumluları otuz gün içinde kayıt olmak zorunda. Karar yayımı tarihinde yürürlükte.',
@@ -253,6 +266,7 @@ export const CHANGES: PublishedChange[] = [
     urgency: 'normal',
     topics: ['kira', 'borçlar hukuku'],
     fullText: TBK_TEXT,
+    bodySource: 'published',
     flash: flash(
       'Kira artış tavanında hesaplama esası netleşti',
       'TBK m.344 uyarınca kira artışında esas alınacak oran, TÜFE’nin on iki aylık ortalamalara göre değişim oranı olarak teyit edildi. Hesaplama, kira döneminin başladığı aydan bir önceki ayda açıklanan endeks üzerinden yapılır.',

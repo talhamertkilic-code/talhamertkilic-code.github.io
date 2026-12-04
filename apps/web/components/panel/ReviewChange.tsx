@@ -254,7 +254,9 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             >
               <div>
                 <h3 className="display text-[16px] text-text-on-paper">
-                  Yayımlandığı hâliyle tam metin
+                  {change.bodySource === 'ocr'
+                    ? 'Taranmış belgeden okunan metin'
+                    : 'Yayımlandığı hâliyle tam metin'}
                 </h3>
                 <p className="cite mt-0.5 text-text-on-paper-muted">
                   özetin dayandığı pasajlar işaretli
@@ -274,7 +276,24 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
             {showText && (
               <div className="border-t border-black/8 px-6 py-5">
-                <SourceText
+                {/* Said before the text rather than after it. A lawyer who reads the
+            passages first and learns afterwards that they are a transcription
+            has already formed the judgement we needed to qualify. */}
+        {change.bodySource === 'ocr' && (
+          <div className="mx-6 mb-4 flex items-start gap-3 rounded-xl border border-brass-400/35 bg-brass-400/[0.07] px-4 py-3">
+            <span aria-hidden className="mt-[1px] shrink-0 text-brass-500">⚠</span>
+            <p className="text-[12.5px] leading-[1.65] text-text-on-paper">
+              Kurum bu belgeyi <span className="font-semibold">metin olarak değil, taranmış
+              görüntü olarak</span> yayımlamış. Aşağıdaki metin, o görüntünün bizim tarafımızdan
+              makineyle okunmuş hâlidir; özetteki alıntılar da bu okumaya dayanır.{' '}
+              <span className="text-text-on-paper-muted">
+                Kurumun kendi cümlesini görmek için kaynaktaki PDF'e bakın — bağlantı yukarıda.
+              </span>
+            </p>
+          </div>
+        )}
+
+        <SourceText
                   text={change.fullText}
                   citations={summary.citations}
                   activeQuote={litQuote}

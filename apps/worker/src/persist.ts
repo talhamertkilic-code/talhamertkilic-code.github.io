@@ -27,6 +27,16 @@ export interface PersistDocumentInput {
   publishedAt: Date | null;
   retrievedVia: string;
   bodyText: string;
+  /**
+   * Where the text came from.
+   *
+   * `ocr` means the body is our machine reading of a scanned page, so every
+   * quote drawn from it is our transcription rather than the institution's
+   * sentence. Defaulted rather than required because almost every document is
+   * published text, and a required argument on the common case is a required
+   * argument that gets passed wrong.
+   */
+  bodySource?: 'published' | 'ocr';
 }
 
 /**
@@ -50,12 +60,14 @@ export async function upsertDocument(
   const inserted = await db.execute<{ id: string }>(sql`
     insert into documents
       (source_id, source_url, fetched_from_url, title, official_ref,
-       published_at, observed_at, retrieved_via, body_text, content_hash)
+       published_at, observed_at, retrieved_via, body_text, content_hash,
+       body_source)
     values (
       ${input.sourceId}::uuid, ${input.sourceUrl}, ${input.fetchedFromUrl},
       ${input.title}, ${input.officialRef},
       ${input.publishedAt?.toISOString() ?? null}::timestamptz, now(),
-      ${input.retrievedVia}, ${input.bodyText}, ${hash}
+      ${input.retrievedVia}, ${input.bodyText}, ${hash},
+      ${input.bodySource ?? 'published'}::document_body_source
     )
     returning id
   `);
