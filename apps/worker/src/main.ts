@@ -6,6 +6,7 @@ import { createFanoutHandler } from './handlers/fanout.js';
 import { createDeliverHandler } from './handlers/deliver.js';
 import { createMaintenanceHandler } from './handlers/maintenance.js';
 import { createCrawlHandler } from './handlers/crawl.js';
+import { createRetentionHandler } from './handlers/retention.js';
 
 /**
  * Worker entry point.
@@ -89,6 +90,7 @@ const handlers: Record<string, Handler> = {
     ),
   ),
   notify: createMaintenanceHandler(maintenance, notImplemented('notify')),
+  retention: createRetentionHandler(maintenance),
 };
 
 function consume(queue: string, visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S): void {
