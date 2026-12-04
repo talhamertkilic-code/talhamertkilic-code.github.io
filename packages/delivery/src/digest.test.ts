@@ -15,7 +15,7 @@ function render(over: Partial<DigestInput> = {}) {
     recipientName: 'Ayşe Yılmaz',
     firmName: 'Buro Hukuk',
     entries: [entry],
-    unsubscribeUrl: 'https://mevzuatradar.example/abonelik/tok',
+    unsubscribeUrl: 'https://mevzudar.example/abonelik/tok',
     now: new Date('2026-09-08T09:00:00+03:00'),
     ...over,
   });
@@ -141,8 +141,8 @@ describe('the body', () => {
 
   it('always offers the way out, in both parts', () => {
     const { textBody, htmlBody } = render();
-    expect(textBody).toContain('https://mevzuatradar.example/abonelik/tok');
-    expect(htmlBody).toContain('href="https://mevzuatradar.example/abonelik/tok"');
+    expect(textBody).toContain('https://mevzudar.example/abonelik/tok');
+    expect(htmlBody).toContain('href="https://mevzudar.example/abonelik/tok"');
   });
 });
 

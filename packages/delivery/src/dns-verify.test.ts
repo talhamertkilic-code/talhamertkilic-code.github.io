@@ -6,7 +6,7 @@ import { dnsInstructions, verifySendingDomain } from './dns-verify.js';
  * the crawler tests never reach the institutions: a test that depends on the
  * outside world fails for reasons that have nothing to do with the code.
  */
-const TARGET = 'abonelik.mevzuatradar.com';
+const TARGET = 'abonelik.mevzudar.com';
 
 function resolver(result: string[] | Error) {
   return async () => {
@@ -38,7 +38,7 @@ describe('proving the domain points at us', () => {
     const outcome = await verifySendingDomain({
       host: 'bildirim.buro.av.tr',
       expectedTarget: TARGET,
-      resolveCname: resolver(['Abonelik.MevzuatRadar.com.']),
+      resolveCname: resolver(['Abonelik.MevzuDar.com.']),
     });
     expect(outcome.verified).toBe(true);
   });

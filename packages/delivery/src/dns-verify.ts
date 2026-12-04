@@ -25,7 +25,7 @@ export type VerificationOutcome =
 
 export interface VerifyOptions {
   host: string;
-  /** What the CNAME must resolve to, e.g. `unsubscribe.mevzuatradar.com`. */
+  /** What the CNAME must resolve to, e.g. `unsubscribe.mevzudar.com`. */
   expectedTarget: string;
   /** Injected in tests: nothing here may depend on live DNS. */
   resolveCname?: (host: string) => Promise<string[]>;

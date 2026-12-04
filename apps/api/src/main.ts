@@ -6,6 +6,7 @@ import {
   createSupabaseAuthProvider,
   decodeEncryptionKey,
   loadConfig,
+  supabaseJwksUrl,
   type RateLimitRule,
 } from '@mr/core';
 import { assertRlsIsEnforced, createDatabase, honourUnsubscribe } from '@mr/db';
@@ -73,6 +74,22 @@ const unsubscribe = createUnsubscribeHandler({
 });
 
 /**
+ * How access tokens are verified.
+ *
+ * The project reference is enough and is preferred: Supabase publishes an ES256
+ * public key, so nothing secret is held for verification, there is no
+ * verification key that can leak, and a rotation needs no redeploy. The shared
+ * HS256 secret is the fallback for a project that has not moved to asymmetric
+ * keys - a value that both signs and verifies is one leak away from anybody
+ * minting a token for any user of any firm.
+ */
+const auth = config.SUPABASE_PROJECT_REF
+  ? createSupabaseAuthProvider({ jwksUrl: supabaseJwksUrl(config.SUPABASE_PROJECT_REF) })
+  : config.SUPABASE_JWT_SECRET
+    ? createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET })
+    : null;
+
+/**
  * Sending configuration, resolved once at boot.
  *
  * Null when a deployment has not been given the Google client or the encryption
@@ -81,13 +98,13 @@ const unsubscribe = createUnsubscribeHandler({
  */
 const oauth: OAuthDeps | null =
   config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET &&
-  config.TOKEN_ENCRYPTION_KEY && config.SUPABASE_JWT_SECRET
+  config.TOKEN_ENCRYPTION_KEY && auth
     ? {
         // The RLS-bound connection: these routes act for a signed-in user, so
         // every query they make must be decided by row-level security rather
         // than by this code being careful.
         db: db.app,
-        auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
+        auth,
         clientId: config.GOOGLE_OAUTH_CLIENT_ID,
         clientSecret: config.GOOGLE_OAUTH_CLIENT_SECRET,
         // Must match the Google console entry character for character.
@@ -101,7 +118,7 @@ const oauth: OAuthDeps | null =
 if (!oauth) {
   logger.warn(
     'mailbox connection is disabled: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, ' +
-      'TOKEN_ENCRYPTION_KEY and SUPABASE_JWT_SECRET are all required',
+      'TOKEN_ENCRYPTION_KEY and a Supabase project ref are all required',
   );
 }
 
@@ -113,12 +130,8 @@ if (!oauth) {
  * export, but a firm that has downgraded still has to be able to answer requests
  * about the clients it used to have.
  */
-const dsr: DsrDeps | null = config.SUPABASE_JWT_SECRET
-  ? {
-      db: db.app,
-      auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
-      log: (event) => logger.info(event),
-    }
+const dsr: DsrDeps | null = auth
+  ? { db: db.app, auth, log: (event) => logger.info(event) }
   : null;
 
 /**
@@ -172,12 +185,8 @@ function limited(
  * list. Both need the same thing the KVKK routes do - a verified token and an
  * RLS-bound connection - so they share the configuration.
  */
-const product: (DraftDeps & ClientDeps) | null = config.SUPABASE_JWT_SECRET
-  ? {
-      db: db.app,
-      auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
-      log: (event) => logger.info(event),
-    }
+const product: (DraftDeps & ClientDeps) | null = auth
+  ? { db: db.app, auth, log: (event) => logger.info(event) }
   : null;
 
 /**

@@ -26,6 +26,26 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   DATABASE_URL_APP: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
+  /**
+   * The Supabase project reference, e.g. `abcdefghijklmnop`.
+   *
+   * That is all authentication needs: the public key set is derived from it and
+   * fetched over TLS, so nothing secret is held for verification. Measured on
+   * this project - the JWKS endpoint serves an ES256 key.
+   */
+  SUPABASE_PROJECT_REF: z.preprocess(
+    emptyAsUndefined,
+    z.string().regex(/^[a-z]{16,32}$/, 'looks like a Supabase project ref').optional(),
+  ),
+
+  /**
+   * The legacy HS256 signing secret, for a project that has not moved to
+   * asymmetric keys.
+   *
+   * Prefer SUPABASE_PROJECT_REF. A value that both signs and verifies is one
+   * leak away from anybody minting a token for any user of any firm, whereas a
+   * published public key cannot be used to forge anything.
+   */
   SUPABASE_JWT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   // The queue is pgmq inside the same Postgres, so there is no separate broker
@@ -67,7 +87,7 @@ const envSchema = z.object({
    */
   SMTP_URL: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
   NOTIFY_FROM_ADDRESS: z.preprocess(emptyAsUndefined, z.email().optional()),
-  NOTIFY_FROM_NAME: z.string().default('Mevzuat Radar'),
+  NOTIFY_FROM_NAME: z.string().default('Mevzudar'),
 
   TOKEN_ENCRYPTION_KEY: z.preprocess(
     emptyAsUndefined,

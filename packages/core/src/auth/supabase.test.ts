@@ -1,7 +1,7 @@
-import { SignJWT, UnsecuredJWT } from 'jose';
+import { SignJWT, UnsecuredJWT, exportJWK, generateKeyPair } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { AuthError, bearerToken } from './provider.js';
-import { createSupabaseAuthProvider } from './supabase.js';
+import { createSupabaseAuthProvider, supabaseJwksUrl } from './supabase.js';
 
 const secret = 'a-very-long-supabase-jwt-secret-value-for-tests';
 const key = new TextEncoder().encode(secret);
@@ -144,4 +144,127 @@ describe('bearerToken', () => {
       expect(() => bearerToken(header as string | undefined)).toThrow(AuthError);
     },
   );
+});
+
+
+describe('asymmetric verification (the mode this project uses)', () => {
+  /**
+   * A JWKS-backed provider holds nothing secret. There is no verification key
+   * that can leak, and Supabase can rotate without a redeploy on our side -
+   * which is why this is the default and the shared secret is the fallback.
+   *
+   * The key set is served from a fake fetch: nothing in this suite may reach
+   * the network.
+   */
+  async function jwksProvider() {
+    const { publicKey, privateKey } = await generateKeyPair('ES256', { extractable: true });
+    const jwk = await exportJWK(publicKey);
+    const keys = { keys: [{ ...jwk, alg: 'ES256', use: 'sig', kid: 'test-key' }] };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify(keys), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    const provider = createSupabaseAuthProvider({
+      jwksUrl: 'https://example.test/auth/v1/.well-known/jwks.json',
+    });
+
+    return { provider, privateKey, publicKey, restore: () => { globalThis.fetch = originalFetch; } };
+  }
+
+  async function es256Token(privateKey: CryptoKey, over: Record<string, unknown> = {}) {
+    return new SignJWT({ email: 'avukat@buro.av.tr', ...over })
+      .setProtectedHeader({ alg: 'ES256', kid: 'test-key' })
+      .setSubject('auth-subject-1')
+      .setAudience('authenticated')
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey);
+  }
+
+  it('accepts a token signed with the published key', async () => {
+    const { provider, privateKey, restore } = await jwksProvider();
+    try {
+      const verified = await provider.verify(await es256Token(privateKey));
+      expect(verified.subject).toBe('auth-subject-1');
+      expect(verified.email).toBe('avukat@buro.av.tr');
+    } finally {
+      restore();
+    }
+  });
+
+  /**
+   * The algorithm-confusion attack, and the reason the allowlist excludes HS256
+   * in asymmetric mode. The verification key is public, so a verifier that also
+   * accepts HMAC lets anybody sign a token using that public key as the shared
+   * secret - and it verifies.
+   */
+  it('refuses an HS256 token signed with the public key as an HMAC secret', async () => {
+    const { provider, publicKey, restore } = await jwksProvider();
+    try {
+      const asSecret = new TextEncoder().encode(JSON.stringify(await exportJWK(publicKey)));
+      const forged = await new SignJWT({ email: 'saldirgan@example.com' })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject('anyone')
+        .setAudience('authenticated')
+        .setExpirationTime('1h')
+        .sign(asSecret);
+
+      await expect(provider.verify(forged)).rejects.toBeInstanceOf(AuthError);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses an unsigned token here too', async () => {
+    const { provider, restore } = await jwksProvider();
+    try {
+      const unsecured = new UnsecuredJWT({ email: 'x@y.com' })
+        .setSubject('anyone')
+        .setAudience('authenticated')
+        .setExpirationTime('1h')
+        .encode();
+      await expect(provider.verify(unsecured)).rejects.toBeInstanceOf(AuthError);
+    } finally {
+      restore();
+    }
+  });
+
+  it('refuses a token signed by a different key', async () => {
+    const { provider, restore } = await jwksProvider();
+    const { privateKey: otherKey } = await generateKeyPair('ES256', { extractable: true });
+    try {
+      const forged = await new SignJWT({ email: 'x@y.com' })
+        .setProtectedHeader({ alg: 'ES256', kid: 'test-key' })
+        .setSubject('anyone')
+        .setAudience('authenticated')
+        .setExpirationTime('1h')
+        .sign(otherKey);
+
+      await expect(provider.verify(forged)).rejects.toBeInstanceOf(AuthError);
+    } finally {
+      restore();
+    }
+  });
+
+  it('reports which mode it is running in, so a deployment can be checked', async () => {
+    const { provider, restore } = await jwksProvider();
+    try {
+      expect(provider.name).toBe('supabase-jwks');
+    } finally {
+      restore();
+    }
+    expect(createSupabaseAuthProvider({ jwtSecret: 'x'.repeat(40) }).name).toBe('supabase-hs256');
+  });
+});
+
+describe('supabaseJwksUrl', () => {
+  it('builds the endpoint from a project reference', () => {
+    expect(supabaseJwksUrl('arcbxiywnlmrlqwoiftr')).toBe(
+      'https://arcbxiywnlmrlqwoiftr.supabase.co/auth/v1/.well-known/jwks.json',
+    );
+  });
 });

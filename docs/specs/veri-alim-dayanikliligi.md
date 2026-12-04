@@ -120,7 +120,7 @@ Yedek planlar bir kaynağın çekilememesini çözer. Ama **hiç hata vermeden h
 
 Yeni adaptör yazarken zincir baştan tanımlanır. Sıra şu:
 
-1. **Önce e-bülten ara.** Kurumun duyuru aboneliği varsa `kaynak@mevzuatradar.com`
+1. **Önce e-bülten ara.** Kurumun duyuru aboneliği varsa `kaynak@mevzudar.com`
    ile abone ol → Plan A `imap` olur, kazıma hiç olmaz.
 2. **Sonra yapısal yol ara.** Deterministik URL, PDF, sitemap, resmî API.
 3. **En son tarayıcı.** Ve tarayıcı seçildiyse gerekçesi `sources.notes_tr`

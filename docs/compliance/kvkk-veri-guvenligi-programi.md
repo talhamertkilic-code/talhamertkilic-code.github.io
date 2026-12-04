@@ -1,4 +1,4 @@
-# KVKK Veri Güvenliği Programı — Mevzuat Radar
+# KVKK Veri Güvenliği Programı — Mevzudar
 
 **Amaç:** 2024/1718 sayılı Kurul kararındaki gibi bir veri ihlali yaşamamak ve idari
 para cezası almamak.

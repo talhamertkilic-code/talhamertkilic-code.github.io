@@ -1,4 +1,4 @@
-# Mevzuat Radar — Proje Sözleşmesi
+# Mevzudar — Proje Sözleşmesi
 
 Türkiye mevzuat takibi + AI özetleme + hedefli müvekkil e-postası SaaS'ı.
 Hukuk büroları için çok kiracılı (multi-tenant) backend.

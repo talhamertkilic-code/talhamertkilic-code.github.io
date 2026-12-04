@@ -1,4 +1,4 @@
-# Mevzuat Radar
+# Mevzudar
 
 Türkiye mevzuat takibi, AI özetleme ve hedefli müvekkil e-postası — hukuk büroları
 için çok kiracılı SaaS.

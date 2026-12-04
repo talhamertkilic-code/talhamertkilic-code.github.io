@@ -103,7 +103,7 @@ ihtiyacı vardır.
 | **Hukukçu bildirimi** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
 | **Müvekkil bülteni** | büronun kendi Gmail'i | müvekkile | **Büronun** kayıtları; Google zaten DKIM imzalar |
 
-`mevzuatradar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
+`mevzudar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
 spam klasörüne düşer. Sonucu sessizdir ve en kötü şekilde ortaya çıkar: taslak
 bekler, hukukçu haberdar olmaz, müvekkil mevzuat değişikliğini kaçırır ve
 kimse bir hata görmez.

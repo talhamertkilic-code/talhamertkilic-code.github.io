@@ -1,8 +1,8 @@
 {
-  "name": "mevzuat-radar",
+  "name": "mevzudar",
   "version": "0.1.0",
   "private": true,
-  "description": "Turkish regulatory monitoring, AI summarisation and targeted client email for law firms",
+  "description": "Mevzudar — Türkiye mevzuat takibi, AI özetleme ve hedefli müvekkil e-postası. Hukuk büroları için çok kiracılı backend.",
   "type": "module",
   "engines": {
     "node": ">=22"

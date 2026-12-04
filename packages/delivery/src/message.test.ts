@@ -14,8 +14,8 @@ const base: OutboundEmail = {
   subject: 'Ödeme Hizmetleri Yönetmeliğinde değişiklik',
   textBody: 'Bugünkü Resmî Gazete’de yayımlandı.',
   htmlBody: '<p>Bugünkü Resmî Gazete’de yayımlandı.</p>',
-  unsubscribeUrl: 'https://mevzuatradar.example/abonelik/tok123',
-  unsubscribeMailto: 'mailto:cikis@mevzuatradar.example?subject=tok123',
+  unsubscribeUrl: 'https://mevzudar.example/abonelik/tok123',
+  unsubscribeMailto: 'mailto:cikis@mevzudar.example?subject=tok123',
 };
 
 function build(over: Partial<OutboundEmail> = {}): string {
@@ -114,7 +114,7 @@ describe('one-click unsubscribe', () => {
   it('carries both the URL and the mailto', () => {
     const message = build();
     expect(message).toContain(
-      'List-Unsubscribe: <https://mevzuatradar.example/abonelik/tok123>, <mailto:cikis@mevzuatradar.example?subject=tok123>',
+      'List-Unsubscribe: <https://mevzudar.example/abonelik/tok123>, <mailto:cikis@mevzudar.example?subject=tok123>',
     );
   });
 
@@ -124,7 +124,7 @@ describe('one-click unsubscribe', () => {
 
   it('works with the URL alone', () => {
     const message = build({ unsubscribeMailto: undefined });
-    expect(message).toContain('List-Unsubscribe: <https://mevzuatradar.example/abonelik/tok123>');
+    expect(message).toContain('List-Unsubscribe: <https://mevzudar.example/abonelik/tok123>');
   });
 });
 

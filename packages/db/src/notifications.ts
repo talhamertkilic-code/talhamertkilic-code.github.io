@@ -239,5 +239,5 @@ export async function organisationName(db: Database, orgId: string): Promise<str
   const rows = await db.execute<{ name: string }>(sql`
     select name from organizations where id = ${orgId}::uuid
   `);
-  return rows[0]?.name ?? 'Mevzuat Radar';
+  return rows[0]?.name ?? 'Mevzudar';
 }
