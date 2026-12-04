@@ -35,6 +35,7 @@ import {
   getClients,
   patchClient,
   postClient,
+  postClientImport,
   type ClientDeps,
 } from './client-routes.js';
 import {
@@ -283,14 +284,21 @@ const members: MemberDeps | null = auth
  */
 const MAX_BODY_BYTES = 64 * 1024;
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+/**
+ * The one body that is legitimately bigger: a client list from a spreadsheet,
+ * up to MAX_IMPORT_ROWS rows of an address and a few labels each. Only that
+ * route gets it, and only after authentication.
+ */
+const MAX_IMPORT_BODY_BYTES = 1024 * 1024;
+
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
 
   for await (const chunk of req) {
     const buffer = chunk as Buffer;
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new PayloadTooLargeError();
+    if (size > maxBytes) throw new PayloadTooLargeError();
     chunks.push(buffer);
   }
 
@@ -615,6 +623,17 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             return;
           }
         }
+      }
+
+      // Before the :id route, though "toplu" is no uuid: the reader should not
+      // have to work that out.
+      if (url.pathname === '/muvekkiller/toplu' && method === 'POST') {
+        // The body is read by the handler after it has authenticated the
+        // caller, so the larger ceiling is never buffered for a stranger.
+        send(res, await postClientImport(
+          product, req.headers.authorization, () => readJsonBody(req, MAX_IMPORT_BODY_BYTES),
+        ));
+        return;
       }
 
       const clientPath = /^\/muvekkiller(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/.exec(url.pathname);

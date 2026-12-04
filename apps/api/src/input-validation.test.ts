@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthProvider } from '@mr/core';
 import type { Database } from '@mr/db';
-import { getClients, patchClient, postClient } from './client-routes.js';
+import { getClients, patchClient, postClient, postClientImport } from './client-routes.js';
 import { getDraftInbox, patchDraft, postApproveDraft, postDraftRecipient } from './draft-routes.js';
 import { createDsrRequest } from './dsr-routes.js';
 
@@ -27,6 +27,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     changeDraftRecipient: vi.fn(),
     listClients: vi.fn(),
     addClient: vi.fn(),
+    importClients: vi.fn(),
     updateClient: vi.fn(),
     recordDsrRequest: vi.fn(),
   };
@@ -126,6 +127,51 @@ describe('client bodies', () => {
     const s = await stubs();
     expect((await status(patchClient(deps, bearer, CLIENT, 'eposta'))).status).toBe(400);
     expect(s['updateClient']).not.toHaveBeenCalled();
+  });
+});
+
+describe('client list imports', () => {
+  const body = (extra: Record<string, unknown> = {}) => ({
+    satirlar: [{ eposta: 'muvekkil@example.com', segmentler: ['investor'], lisanslar: ['bank'] }],
+    onayKaynagi: 'existing_client',
+    beyan: true,
+    ...extra,
+  });
+
+  it('refuses an import without the declaration, before anything is looked up', async () => {
+    const s = await stubs();
+    const { beyan: _omitted, ...withoutDeclaration } = body();
+    expect((await status(postClientImport(deps, bearer, async () => withoutDeclaration))).status).toBe(400);
+    expect((await status(postClientImport(deps, bearer, async () => body({ beyan: 'evet' })))).status).toBe(400);
+    expect(s['importClients']).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty list and one longer than a single import takes', async () => {
+    const s = await stubs();
+    expect((await status(postClientImport(deps, bearer, async () => body({ satirlar: [] })))).status).toBe(400);
+    const tooMany = Array.from({ length: 2_001 }, (_, i) => ({ eposta: `m${i}@example.com`, segmentler: ['investor'] }));
+    expect((await status(postClientImport(deps, bearer, async () => body({ satirlar: tooMany })))).status).toBe(400);
+    expect(s['importClients']).not.toHaveBeenCalled();
+  });
+
+  it('passes a preview through as a dry run, with the rows as they were sent', async () => {
+    const s = await stubs();
+    s['importClients']?.mockResolvedValue({
+      dryRun: true, rows: [{ row: 1, email: 'muvekkil@example.com', outcome: 'add' }],
+      added: 1, updated: 0, skipped: 0, limit: 50, inUse: 3, overLimitBy: 0,
+    });
+    const out = await status(postClientImport(deps, bearer, async () => body({ onizleme: true })));
+    expect(out.status).toBe(200);
+    expect(s['importClients']).toHaveBeenCalledWith(
+      expect.anything(),
+      '11111111-1111-4111-8111-111111111111',
+      expect.objectContaining({
+        dryRun: true,
+        updateExisting: false,
+        consentSource: 'existing_client',
+        rows: [expect.objectContaining({ email: 'muvekkil@example.com', segments: ['investor'], licenses: ['bank'] })],
+      }),
+    );
   });
 });
 

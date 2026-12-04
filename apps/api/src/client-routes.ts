@@ -12,10 +12,13 @@ import {
   type Sector,
 } from '@mr/core';
 import {
+  MAX_IMPORT_ROWS,
   addClient,
+  importClients,
   listClients,
   removeClient,
   updateClient,
+  type ConsentSource,
   type Database,
   type Segment,
 } from '@mr/db';
@@ -55,6 +58,43 @@ const addClientSchema = z.object({
   sektorler: profileList('sektorler').optional(),
   lisanslar: profileList('lisanslar').optional(),
   dil: z.string().max(5).optional(),
+});
+
+/**
+ * A spreadsheet's worth of clients, already read by the panel.
+ *
+ * The file itself never comes here: the browser reads it and sends each row's
+ * address and labels, so whatever else the firm's spreadsheet holds - names,
+ * phone numbers - stays on the firm's computer.
+ */
+const importSchema = z.object({
+  satirlar: z
+    .array(
+      z.object({
+        eposta: z.string({ error: 'Her satırda `eposta` gerekli.' }).trim().max(320, 'E-posta adresi çok uzun.'),
+        segmentler: z.array(z.string({ error: 'Segment metin olmalı.' })).max(10),
+        konular: topics.optional(),
+        sektorler: profileList('sektorler').optional(),
+        lisanslar: profileList('lisanslar').optional(),
+        dil: z.string().max(5).optional(),
+      }),
+      { error: '`satirlar` bir liste olmalı.' },
+    )
+    .min(1, 'Dosyada müvekkil satırı yok.')
+    .max(MAX_IMPORT_ROWS, `Bir seferde en fazla ${MAX_IMPORT_ROWS} satır yüklenebilir.`),
+  onayKaynagi: z.string({
+    error: '`onayKaynagi` gerekli: listedeki herkese yazma izninizin dayanağı.',
+  }),
+  onayNotu: z.string().max(2_000, 'Onay notu en fazla 2.000 karakter olabilir.').optional(),
+  // The declaration is the batch's consent record. A literal `true`, so a
+  // client that forgot to ask the lawyer cannot send it by default.
+  beyan: z.literal(true, {
+    error:
+      '`beyan` gerekli: listedeki herkese bilgilendirme göndermeye dayanağınız olduğunu ' +
+      've kişilerin aydınlatıldığını beyan etmeniz gerekir.',
+  }),
+  mevcutlariGuncelle: z.boolean().optional(),
+  onizleme: z.boolean().optional(),
 });
 
 const patchClientSchema = z.object({
@@ -182,6 +222,75 @@ export async function postClient(
     // line would be a second copy with weaker access rules than the table.
     deps.log?.({ event: 'client_added', orgId: user.orgId, clientId: client.id });
     return json(201, client);
+  } catch (error) {
+    if (error instanceof ValidationError) return json(400, { error: error.message });
+    if (isPackageRefusal(error)) return refusedForPackage();
+    throw error;
+  }
+}
+
+/**
+ * POST /muvekkiller/toplu - a list of clients from a spreadsheet.
+ *
+ * `onizleme: true` validates and counts without writing, and the panel shows
+ * that answer before the lawyer confirms: which rows will be added, which are
+ * already on the list, which cannot be imported and why, and whether the file
+ * fits the package. The real import is all or nothing.
+ */
+export async function postClientImport(
+  deps: ClientDeps,
+  authorization: string | undefined,
+  /** Called only once the caller is known: the import body may be large. */
+  readBody: () => Promise<unknown>,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, APPROVER_ROLES, 'toplu müvekkil ekleme');
+
+  const body = await readBody();
+  const parsed = parseBody(importSchema, body ?? {});
+  if (!parsed.ok) return parsed.response;
+  const input = parsed.data;
+
+  try {
+    const result = await importClients(deps.db, user.orgId, {
+      rows: input.satirlar.map((row) => ({
+        email: row.eposta,
+        segments: row.segmentler,
+        topicInterests: row.konular,
+        sectors: row.sektorler,
+        licenses: row.lisanslar,
+        language: row.dil,
+      })),
+      consentSource: input.onayKaynagi as ConsentSource,
+      consentEvidence: input.onayNotu,
+      updateExisting: input.mevcutlariGuncelle === true,
+      dryRun: input.onizleme === true,
+      userId: user.userId,
+    });
+
+    // Counts only: the rows carry addresses, and a log line is a copy of them
+    // with weaker access rules than the table.
+    deps.log?.({
+      event: result.dryRun ? 'clients_import_previewed' : 'clients_imported',
+      orgId: user.orgId,
+      added: result.added,
+      updated: result.updated,
+      skipped: result.skipped,
+    });
+
+    return json(result.dryRun ? 200 : 201, {
+      onizleme: result.dryRun,
+      eklenen: result.added,
+      guncellenen: result.updated,
+      atlanan: result.skipped,
+      sinir: { paket: result.limit, kullanilan: result.inUse, asim: result.overLimitBy },
+      satirlar: result.rows.map((r) => ({
+        satir: r.row,
+        eposta: r.email,
+        sonuc: r.outcome === 'add' ? 'eklenecek' : r.outcome === 'update' ? 'guncellenecek' : 'atlandi',
+        ...(r.reasonTr ? { neden: r.reasonTr } : {}),
+      })),
+    });
   } catch (error) {
     if (error instanceof ValidationError) return json(400, { error: error.message });
     if (isPackageRefusal(error)) return refusedForPackage();

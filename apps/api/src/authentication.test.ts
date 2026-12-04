@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AuthError, type AuthProvider } from '@mr/core';
 import type { Database } from '@mr/db';
-import { deleteClient, getClients, patchClient, postClient } from './client-routes.js';
+import { deleteClient, getClients, patchClient, postClient, postClientImport } from './client-routes.js';
 import {
   getDraft,
   getDraftInbox,
@@ -88,6 +88,12 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'POST /muvekkiller': () => postClient(deps, NOTHING, {}),
   'PATCH /muvekkiller/:id': () => patchClient(deps, NOTHING, ID, {}),
   'DELETE /muvekkiller/:id': () => deleteClient(deps, NOTHING, ID),
+  // The body reader throws too: the import body is large, and must not be read
+  // for a caller who has not proved who they are.
+  'POST /muvekkiller/toplu': () =>
+    postClientImport(deps, NOTHING, () => {
+      throw new Error('the import body was read before the caller was authenticated');
+    }),
 
   'GET /taslaklar': () => getDraftInbox(deps, NOTHING, new URLSearchParams()),
   'GET /taslaklar/:id': () => getDraft(deps, NOTHING, ID),
@@ -136,7 +142,7 @@ describe('every product endpoint refuses an anonymous caller', () => {
    * one line.
    */
   it('covers every product endpoint the router exposes', () => {
-    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(28);
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(29);
   });
 });
 

@@ -20,6 +20,7 @@ import {
   type License,
   type Sector,
 } from '@/lib/taxonomy';
+import { ClientImportDialog, type ImportedClient } from './ClientImportDialog';
 import { EMPTY_PROFILE, ProfileChips, ProfileFields, type ProfileValue } from './ProfileFields';
 import { usePanel } from './PanelContext';
 
@@ -76,6 +77,8 @@ export function ClientList() {
   const [attested, setAttested] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ClientRecord | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState<{ added: number; updated: number } | null>(null);
   const panel = usePanel();
   const limit = panel.plan.clientLimit;
 
@@ -172,6 +175,31 @@ export function ClientList() {
       setAdding(true);
       setError(null);
     });
+  }
+
+  function startImport() {
+    if (atLimit) {
+      panel.openUpgrade('client_limit');
+      return;
+    }
+    panel.requireDpa(() => {
+      setImported(null);
+      setImporting(true);
+    });
+  }
+
+  function applyImport(result: { add: ImportedClient[]; update: ImportedClient[] }, consentTr: string) {
+    const today = new Date().toISOString().slice(0, 10);
+    const updates = new Map(result.update.map((c) => [c.email, c]));
+    setClients((prev) => [
+      ...result.add.map((c, i) => ({ id: `c-import-${Date.now()}-${i}`, ...c, consentTr, addedAt: today })),
+      ...prev.map((client) => {
+        const next = updates.get(client.email);
+        return next ? { ...client, ...next } : client;
+      }),
+    ]);
+    setImported({ added: result.add.length, updated: result.update.length });
+    setImporting(false);
   }
 
   function remove(id: string) {
@@ -307,6 +335,13 @@ export function ClientList() {
           </label>
           <button
             type="button"
+            onClick={startImport}
+            className="shrink-0 rounded-xl border border-black/12 bg-paper-50 px-3.5 py-2.5 text-[13.5px] font-semibold text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-white"
+          >
+            Excel / CSV
+          </button>
+          <button
+            type="button"
             onClick={startAdding}
             className="seal-gradient glass-sweep shrink-0 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold text-white transition-transform duration-300 hover:-translate-y-0.5"
           >
@@ -314,6 +349,25 @@ export function ClientList() {
           </button>
         </div>
       </div>
+
+      {imported && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-verdict-500/30 bg-verdict-500/[0.05] px-5 py-3.5" role="status">
+          <p className="text-[13.5px] text-text-on-paper">
+            <span className="font-semibold">{imported.added} müvekkil eklendi</span>
+            {imported.updated > 0 ? `, ${imported.updated} müvekkil güncellendi` : ''}. Her biri seçtiğiniz onay
+            dayanağıyla kaydedildi.
+          </p>
+          {withoutProfile > 0 && (
+            <button
+              type="button"
+              onClick={() => setProfileFilter('empty')}
+              className="text-[13px] font-semibold text-seal-600 underline underline-offset-4"
+            >
+              Profili boş olanları göster
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ------------------------------ add form ---------------------------- */}
       {adding && (
@@ -577,6 +631,20 @@ export function ClientList() {
       </p>
 
       {editing && <EditProfileDialog client={editing} onClose={() => setEditing(null)} onSave={save} />}
+
+      {importing && (
+        <ClientImportDialog
+          existing={new Map(clients.map((c) => [c.email, { optedOut: c.optedOut === true }]))}
+          limit={limit}
+          inUse={clients.length}
+          onClose={() => setImporting(false)}
+          onImport={applyImport}
+          onUpgrade={() => {
+            setImporting(false);
+            panel.openUpgrade('client_limit');
+          }}
+        />
+      )}
     </div>
   );
 }
