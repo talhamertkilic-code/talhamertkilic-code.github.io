@@ -4,6 +4,8 @@ export * from './domain/audience.js';
 export * from './domain/summary-style.js';
 export * from './domain/source.js';
 export * from './domain/entitlement.js';
+export * from './domain/targeting.js';
+export * from './domain/publication-window.js';
 export * from './util/time.js';
 export * from './util/hash.js';
 export * from './util/redact.js';
