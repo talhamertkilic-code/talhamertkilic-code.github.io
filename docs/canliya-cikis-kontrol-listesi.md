@@ -168,7 +168,7 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | 6.6 | `CONTACT_EMAIL` ve `CONTACT_INSTAGRAM_URL` **izleniyor** — Partner talebi buradan geliyor |
 | 6.7 | Partner talebi uçtan uca denenmiş: talep → operatör alarmı → geri dönüş |
 | 6.8 | Bir davet bağlantısı gerçek bir kişiyle denenmiş (kabul, süre dolması, yanlış adres) |
-| 6.9 | Paket koltuk sayıları teyit edilmiş: Solo 2, Büro 6, Partner görüşmeyle |
+| 6.9 | Paket koltuk sayıları teyit edilmiş: Solo 1 (yalnız kaydolan hukukçu, 2026-09-15), Büro 6, Partner görüşmeyle |
 | 6.10 | Fiyatlandırma **kararı verilmiş**: `plans.monthly_price_minor` boş, `pricing_mode='unpriced'` — ödeme entegrasyonu (PayTR/iyzico) canlıya çıktıktan sonra yapılacak, o zamana kadar abonelikler `trialing` kalır ve kimse ücret ödemez |
 
 ## 6A. Site ve panel — 2026-09-13 ön yüz turundan kalanlar

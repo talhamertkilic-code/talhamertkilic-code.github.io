@@ -26,6 +26,7 @@ export type GatedFeature =
   | 'delivery'
   | 'mailbox'
   | 'dsr'
+  | 'team'
   | 'seats'
   | 'client_limit'
   | 'custom_source';
@@ -55,7 +56,12 @@ export const FEATURE_COPY: Record<GatedFeature, FeatureCopy> = {
   dsr: {
     titleTr: 'Veri sahibi başvuruları',
     whatTr:
-      'Müvekkillerinizden gelen KVKK başvurularını — dışa aktarma ve silme — otuz günlük yasal süresiyle birlikte buradan yürütürsünüz.',
+      'Müvekkiliniz “hakkımda ne tutuyorsunuz?” ya da “beni silin” derse (KVKK), cevabı buradan, otuz günlük yasal süresi içinde verirsiniz: verisini tek tıkla dışa aktarır ya da silersiniz.',
+  },
+  team: {
+    titleTr: 'Ekip',
+    whatTr:
+      'Büronuzdan başka kişilerin panele girmesi: asistan taslağı hazırlar ve düzenler, onayı avukat verir. Solo tek kullanıcılıdır — yalnızca siz.',
   },
   seats: {
     titleTr: 'Ek kullanıcı koltuğu',
@@ -82,6 +88,9 @@ export function planAllows(plan: Plan, feature: GatedFeature): boolean {
       return plan.clientDelivery;
     case 'custom_source':
       return plan.customSources;
+    case 'team':
+      // Solo is one lawyer; a team starts at the second seat.
+      return plan.seats === null || plan.seats > 1;
     case 'seats':
     case 'client_limit':
       // Limits are counted, not switched; see `limitReached`.
@@ -110,6 +119,8 @@ export function upgradeTarget(plan: Plan, feature: GatedFeature): Plan | null {
       return next.find((p) => p.clientDelivery) ?? null;
     case 'custom_source':
       return next.find((p) => p.customSources) ?? null;
+    case 'team':
+      return next.find((p) => p.seats === null || p.seats > 1) ?? null;
     case 'seats':
       return next.find((p) => p.seats === null || (plan.seats !== null && p.seats > plan.seats)) ?? null;
     case 'client_limit':

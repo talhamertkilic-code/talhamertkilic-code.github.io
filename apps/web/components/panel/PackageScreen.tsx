@@ -100,7 +100,8 @@ export function PackageScreen() {
             </div>
           )}
         </div>
-        <Usage label="Kullanıcı koltuğu" used={seatsUsed} limit={current.seats} />
+        {/* Solo is the lawyer alone; a seat count there would only say "1 / 1". */}
+        {current.seats !== 1 && <Usage label="Kullanıcı koltuğu" used={seatsUsed} limit={current.seats} />}
         <Usage label="Müvekkil" used={clientsUsed} limit={current.clientLimit} off={!current.clientDelivery} />
       </section>
 
@@ -306,7 +307,7 @@ export function PackageScreen() {
               <li>• Bekleyen müvekkil gönderimleri durur; onaylanmış ama çıkmamış iletiler gönderilmez.</li>
               <li>• Müvekkil listeniz silinmez, dondurulur: 180 gün içinde Büro’ya dönerseniz olduğu gibi geri gelir, sonra silinir.</li>
               <li>• Bağlı posta kutunuzdan hiçbir ileti çıkmaz; bağlantıyı Ayarlar’dan kaldırabilirsiniz.</li>
-              <li>• Koltuk sınırı {downgrade.seats} olur; fazlası için önce üyeleri azaltın.</li>
+              <li>• Solo tek kullanıcılıdır: yalnızca siz kalırsınız; önce diğer üyeleri çıkarın.</li>
             </ul>
           )}
         </Dialog>

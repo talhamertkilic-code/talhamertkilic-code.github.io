@@ -19,7 +19,7 @@ const partner = planByKey('partner');
 describe('the copy agrees with plan_entitlements', () => {
   it('seats, client limits and client delivery per package', () => {
     expect(PLANS.map((p) => [p.key, p.seats, p.clientLimit, p.clientDelivery])).toEqual([
-      ['solo', 2, 0, false],
+      ['solo', 1, 0, false],
       ['buro', 6, 50, true],
       ['partner', null, null, true],
     ]);
@@ -34,6 +34,13 @@ describe('what each package opens', () => {
       expect(planAllows(buro, feature)).toBe(true);
       expect(planAllows(partner, feature)).toBe(true);
     }
+  });
+
+  it('keeps the team to Büro and Partner: Solo is the lawyer alone', () => {
+    expect(planAllows(solo, 'team')).toBe(false);
+    expect(planAllows(buro, 'team')).toBe(true);
+    expect(planAllows(partner, 'team')).toBe(true);
+    expect(upgradeTarget(solo, 'team')?.key).toBe('buro');
   });
 
   it('keeps sources added for one firm to Partner', () => {
@@ -64,7 +71,7 @@ describe('limits', () => {
   it('counts the ceiling as reached at, not after, the limit', () => {
     expect(limitReached(buro, 'client_limit', 49)).toBe(false);
     expect(limitReached(buro, 'client_limit', 50)).toBe(true);
-    expect(limitReached(solo, 'seats', 2)).toBe(true);
+    expect(limitReached(solo, 'seats', 1)).toBe(true);
   });
 
   it('never reaches a ceiling that is not there', () => {
@@ -77,7 +84,7 @@ describe('prices and schedules as the site prints them', () => {
   it('prints a yearly plan as ten months, and its monthly equivalent in whole lira', () => {
     expect(formatTry(solo.yearlyTotalMinor ?? 0)).toBe('20.000');
     expect(formatTry(yearlyMonthlyMinor(solo) ?? 0)).toBe('1.667');
-    expect(formatTry(yearlyMonthlyMinor(buro) ?? 0)).toBe('2.917');
+    expect(formatTry(yearlyMonthlyMinor(buro) ?? 0)).toBe('3.333');
     expect(yearlyMonthlyMinor(partner)).toBeNull();
   });
 

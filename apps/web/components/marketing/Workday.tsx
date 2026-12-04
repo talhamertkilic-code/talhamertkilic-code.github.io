@@ -139,8 +139,9 @@ const SHORT: Record<string, string> = {
   import: 'Excel ile toplu yükleme',
   cadence: 'Haftalık bülten',
   identity: 'Büronuzun rengi',
-  english: 'İngilizce okuyan müvekkil',
-  team: 'Asistan hazırlar, avukat onaylar',
+  languages: 'Üç dilde özet',
+  'client-languages': 'Müvekkilin dilinde',
+  team: 'Ekip: asistan hazırlar, avukat onaylar',
 };
 
 function shortName(item: Capability): string {

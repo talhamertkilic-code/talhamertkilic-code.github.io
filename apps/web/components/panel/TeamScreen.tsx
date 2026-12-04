@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
 import { MEMBERS, type Member } from '@/lib/panel-data';
 import { limitReached } from '@/lib/plan';
+import { LockedFeature } from './LockedFeature';
 import { Shell } from './Shell';
 import { usePanel } from './PanelContext';
 
@@ -27,7 +28,19 @@ const ROLE_NOTE: Record<Member['roleTr'], string> = {
 
 export function TeamScreen() {
   const panel = usePanel();
-  // A Solo preview shows the two people a Solo firm can have, not four.
+  // Solo is the lawyer alone: there is no team to show, only what Büro opens.
+  if (!panel.allows('team')) {
+    return (
+      <Shell title="Ekip">
+        <LockedFeature feature="team" />
+      </Shell>
+    );
+  }
+  return <Team />;
+}
+
+function Team() {
+  const panel = usePanel();
   const seats = panel.plan.seats;
   const [members, setMembers] = useState<Member[]>(MEMBERS);
   const [inviting, setInviting] = useState(false);

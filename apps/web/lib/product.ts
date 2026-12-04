@@ -208,6 +208,7 @@ export interface Plan {
 const SOLO_CORE: readonly string[] = [
   `${LIVE_SOURCE_COUNT} kurumdan düzenli veri — Yargıtay, Danıştay ve Meclis dahil`,
   'Sekiz özet stili, ham metin ve alıntı doğrulaması',
+  'Özetler Türkçe, İngilizce ve Almanca',
   'Takip listesi: kanunu numarasıyla takip edin',
   'Öğrenen gelen kutusu ve “Bugün” şeridi',
   'Uyum takvimi: Outlook / Google Takvim, 7 ve 1 gün önce hatırlatma',
@@ -222,7 +223,9 @@ export const PLANS: readonly Plan[] = [
     taglineTr: 'Tek avukat ve küçük ofisler için',
     monthlyMinor: 200_000,
     yearlyTotalMinor: 2_000_000,
-    seats: 2,
+    // The lawyer who signed up, and nobody else (20260915100000). Team work is
+    // Büro's and Partner's.
+    seats: 1,
     clientDelivery: false,
     clientLimit: 0,
     customSources: false,
@@ -235,8 +238,8 @@ export const PLANS: readonly Plan[] = [
     key: 'buro',
     nameTr: 'Büro',
     taglineTr: 'Müvekkiline kendi hesabından yazan bürolar için',
-    monthlyMinor: 350_000,
-    yearlyTotalMinor: 3_500_000,
+    monthlyMinor: 400_000,
+    yearlyTotalMinor: 4_000_000,
     seats: 6,
     clientDelivery: true,
     clientLimit: 50,
@@ -244,12 +247,12 @@ export const PLANS: readonly Plan[] = [
     trialDays: 5,
     featuresTr: [
       'Solo’daki her şey',
+      'Ekip: asistan hazırlar, avukat onaylar',
       'Büronun kendi Gmail ya da Outlook / Microsoft 365 hesabından gönderim',
       '50 müvekkile kadar liste; Excel / CSV ile toplu yükleme',
       'Müvekkil profiline göre hedefleme — onay alıcı listesini de kapsar',
       'Günlük ya da haftalık müvekkil bülteni, büronuzun renginde',
-      'İngilizce okuyan müvekkile onaylı İngilizce metin',
-      'Abonelikten çıkma, bastırma listesi, KVKK dışa aktarma ve silme',
+      'İngilizce ve Almanca okuyan müvekkile onaylı çeviri',
     ],
     featured: true,
     ctaTr: '5 gün ücretsiz dene',
@@ -299,6 +302,8 @@ export interface Capability {
 
 const EVERY_PLAN: readonly Plan['key'][] = ['solo', 'buro', 'partner'];
 const CLIENT_PLANS: readonly Plan['key'][] = ['buro', 'partner'];
+/** More than one person: Solo is the lawyer alone. */
+const TEAM_PLANS: readonly Plan['key'][] = ['buro', 'partner'];
 
 export const CAPABILITIES: readonly Capability[] = [
   {
@@ -324,6 +329,14 @@ export const CAPABILITIES: readonly Capability[] = [
     plans: EVERY_PLAN,
     bodyTr:
       'Bir belgeyi kapatırken nedenini seçersiniz. Aynı konu ya da kaynak otuz günde üç kez işinize yaramadıysa panel sorar: bundan sonra düşük önceliğe alalım mı? Siz onaylamadan hiçbir şeyi kenara koymaz; kritik olanlar hiç düşmez.',
+  },
+  {
+    key: 'languages',
+    nameTr: 'Özetler Türkçe, İngilizce ve Almanca',
+    desk: 'solo',
+    plans: EVERY_PLAN,
+    bodyTr:
+      'Her özeti tek tıkla İngilizce ya da Almanca okuyun. Çeviri, kaynak metindeki her tarih ve tutarı birebir taşımazsa kullanılmaz.',
   },
   {
     key: 'early',
@@ -398,20 +411,20 @@ export const CAPABILITIES: readonly Capability[] = [
       'E-postalar büronuzun rengini taşır. Logo, büro adı ve imza tarayıcınızda kalır; sunucumuzda tutulmaz.',
   },
   {
-    key: 'english',
-    nameTr: 'Onaylı İngilizce metin',
+    key: 'client-languages',
+    nameTr: 'İngilizce ve Almanca okuyan müvekkile onaylı çeviri',
     desk: 'buro',
     plans: CLIENT_PLANS,
     bodyTr:
-      'İngilizce okuyan müvekkile İngilizcesi gider. Türkçesini düzenlediyseniz İngilizcesini de gözden geçirmeden onay verilemez.',
+      'Müvekkilin dili İngilizce ya da Almanca ise o dilde gider. Türkçesini düzenlediyseniz çeviriyi de gözden geçirmeden onay verilemez.',
   },
   {
     key: 'team',
-    nameTr: 'Roller: asistan hazırlar, avukat onaylar',
+    nameTr: 'Ekip: asistan hazırlar, avukat onaylar',
     desk: 'buro',
-    plans: EVERY_PLAN,
+    plans: TEAM_PLANS,
     bodyTr:
-      'Altı kişilik ekibinizde asistan taslağı hazırlar ve düzenler, onayı avukat verir. Kimin neyi, hangi alıcı listesiyle onayladığı kayıtlıdır.',
+      'Büro’da altı kişiye kadar ekip: asistan taslağı hazırlar ve düzenler, onayı avukat verir. Kimin neyi, hangi alıcı listesiyle onayladığı kayıtlıdır. Solo tek kullanıcılıdır.',
   },
 ];
 
@@ -423,7 +436,9 @@ export interface ComparisonGroup {
   rows: readonly { labelTr: string; cells: Record<Plan['key'], ComparisonCell> }[];
 }
 
-const seatsTr = (plan: Plan) => (plan.seats === null ? 'Sınırsız' : String(plan.seats));
+/** Solo has no seats to speak of: it is the lawyer alone, so the table marks it off. */
+const seatsTr = (plan: Plan): ComparisonCell =>
+  plan.seats === null ? 'Sınırsız' : plan.seats === 1 ? false : String(plan.seats);
 const clientsTr = (plan: Plan): ComparisonCell =>
   !plan.clientDelivery ? false : plan.clientLimit === null ? 'Sınırsız' : String(plan.clientLimit);
 
@@ -451,6 +466,7 @@ export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
       },
       capabilityRow('early'),
       { labelTr: 'Sekiz özet stili, ham metin ve provenans', cells: byPlan(() => true) },
+      capabilityRow('languages'),
       { labelTr: 'Alıntı doğrulaması: doğrulanmayan özet çıkmaz', cells: byPlan(() => true) },
       capabilityRow('first-day'),
     ],
@@ -475,8 +491,17 @@ export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
       capabilityRow('import'),
       capabilityRow('cadence'),
       capabilityRow('identity'),
-      capabilityRow('english'),
-      { labelTr: 'Abonelikten çıkma, bastırma listesi, KVKK dışa aktarma ve silme', cells: byPlan((p) => p.clientDelivery) },
+      capabilityRow('client-languages'),
+      // In the words a lawyer would use. "Bastırma listesi" and "KVKK dışa
+      // aktarma" meant nothing to the product's own owner (2026-09-15).
+      {
+        labelTr: 'Müvekkil e-postanızdaki bağlantıyla listeden çıkabilir; çıkana bir daha yazılmaz',
+        cells: byPlan((p) => p.clientDelivery),
+      },
+      {
+        labelTr: 'Müvekkil “verimi verin” ya da “silin” derse tek tıkla (KVKK)',
+        cells: byPlan((p) => p.clientDelivery),
+      },
     ],
   },
   {
@@ -484,6 +509,7 @@ export const PLAN_COMPARISON: readonly ComparisonGroup[] = [
     rows: [
       { labelTr: 'Kullanıcı koltuğu', cells: byPlan(seatsTr) },
       capabilityRow('team'),
+      { labelTr: 'Aboneliği istediğiniz an bitirme, bildirimleri kapatma — taahhüt yok', cells: byPlan(() => true) },
       { labelTr: 'Büronuza özel kaynak ekleme', cells: byPlan((p) => p.customSources) },
       { labelTr: 'Özel özet stili ve şablon', cells: byPlan((p) => p.key === 'partner') },
       { labelTr: 'Öncelikli destek ve devreye alma', cells: byPlan((p) => p.key === 'partner') },

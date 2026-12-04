@@ -50,7 +50,7 @@ const NAV: NavItem[] = [
   { href: '/panel/derleme', label: 'Haftalık derleme', icon: CompilationIcon },
   { href: '/panel/muvekkiller', label: 'Müvekkiller', icon: ClientIcon, feature: 'clients' },
   { href: '/panel/kaynaklar', label: 'Kaynaklar', icon: SourceIcon },
-  { href: '/panel/uyeler', label: 'Ekip', icon: TeamIcon },
+  { href: '/panel/uyeler', label: 'Ekip', icon: TeamIcon, feature: 'team' },
   { href: '/panel/ayarlar', label: 'Ayarlar', icon: SettingsIcon },
 ];
 

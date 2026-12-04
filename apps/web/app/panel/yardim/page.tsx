@@ -190,8 +190,9 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Solo ürünün tamamını taşır: bütün kaynaklar, sekiz özet stili, ham metin, düzenleme, onay ve
-          arşiv. Büro buna müvekkil listesini ve büronuzun e-posta hesabından müvekkile gönderimi ekler; 6 koltuk ve 50
+          Solo ürünün tamamını taşır: bütün kaynaklar, sekiz özet stili, üç dilde özet, ham metin, düzenleme,
+          onay ve arşiv — ve tek kullanıcılıdır, yalnızca siz. Büro buna ekibi (asistan hazırlar, avukat
+          onaylar), müvekkil listesini ve büronuzun e-posta hesabından müvekkile gönderimi ekler; 6 kişi ve 50
           müvekkile kadar. Daha fazlası Partner’da, teklif usulüyle.
         </p>
         <p>

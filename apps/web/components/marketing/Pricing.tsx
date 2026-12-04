@@ -201,8 +201,13 @@ export function Pricing() {
 
                 {/* Features */}
                 <div className="mt-auto border-t border-white/8 p-7 sm:p-8">
+                  {/* Solo is the lawyer alone: no seats to count, so none are named. */}
                   <p className="eyebrow mb-4 text-text-on-ink-muted">
-                    {plan.seats === null ? 'Sınırsız koltuk' : `${plan.seats} kullanıcı koltuğu`}
+                    {plan.seats === 1
+                      ? 'Neler dahil'
+                      : plan.seats === null
+                        ? 'Sınırsız kullanıcı'
+                        : `${plan.seats} kullanıcıya kadar`}
                   </p>
                   <ul className="space-y-2.5">
                     {plan.featuresTr.map((feature) => (
@@ -371,7 +376,9 @@ function Cell({ value }: { value: ComparisonCell }) {
   if (value === false) {
     return (
       <>
-        <span aria-hidden className="text-text-on-ink-muted/60">—</span>
+        <svg className="mx-auto text-text-on-ink-muted/55" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
+          <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
         <span className="sr-only">yok</span>
       </>
     );

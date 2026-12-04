@@ -772,22 +772,42 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
    * The seat limit is a race the application cannot win: two invitations accepted
    * in the same second both read "one seat left". So it lives here.
    */
-  it('stops a Solo firm taking a third seat', async () => {
+  /** Solo is the lawyer who signed up, and nobody else (20260915100000). */
+  it('stops a Solo firm taking a second seat', async () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-solo', 'solo');
-      await lawyer(tx, org);
       await lawyer(tx, org);
 
       const message = await rejects(tx, (sp) => lawyer(sp, org));
       expect(message).toContain('sınırına ulaşıldı');
+      expect(message).toContain('tek kullanıcılıdır');
+    });
+  });
+
+  it('will not let a Solo firm invite anyone', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-solo', 'solo');
+      const owner = await lawyer(tx, org);
+
+      const message = await rejects(
+        tx,
+        (sp) => sp`
+          insert into invitations (org_id, email, role, token_hash, invited_by_user_id, expires_at)
+          values (${org}::uuid, 'davetli@probe.test', 'assistant', ${'a1b2c3d4'.repeat(8)},
+                  ${owner}::uuid, now() + interval '7 days')
+        `,
+      );
+      expect(message).toContain('tek kullanıcılıdır');
     });
   });
 
   /** Pending invitations hold a seat, or the limit is one refresh away from useless. */
   it('counts a pending invitation against the seats', async () => {
     await inRolledBackTx(async (tx) => {
-      const org = await firm(tx, 'probe-solo', 'solo');
+      const org = await firm(tx, 'probe-buro', 'buro');
       const owner = await lawyer(tx, org);
+      for (let i = 0; i < 4; i += 1) await lawyer(tx, org);
+      // Five members and one outstanding invitation: Büro's six seats are taken.
       await tx`
         insert into invitations (org_id, email, role, token_hash, invited_by_user_id, expires_at)
         values (${org}::uuid, 'davetli@probe.test', 'lawyer', ${'a1b2c3d4'.repeat(8)},
@@ -795,7 +815,7 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       `;
 
       const message = await rejects(tx, (sp) => lawyer(sp, org));
-      expect(message).toContain('sınırına ulaşıldı');
+      expect(message).toContain('sınırına ulaşıldı (6 kişi)');
     });
   });
 
