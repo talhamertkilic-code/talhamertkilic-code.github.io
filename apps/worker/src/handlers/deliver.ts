@@ -233,7 +233,6 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
   }
 
   const rendered = renderDigest({
-    recipientName: delivery.recipient_name,
     firmName: delivery.firm_name,
     entries: entries.map(toEntry),
     unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
@@ -257,7 +256,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
 
     const result = await sender.send({
       from: { address: delivery.sender_address, name: delivery.firm_name },
-      to: { address: delivery.recipient_email, name: delivery.recipient_name ?? undefined },
+      to: { address: delivery.recipient_email },
       replyTo: delivery.reply_to_address ? { address: delivery.reply_to_address } : undefined,
       subject: rendered.subjectTr,
       textBody: rendered.textBody,

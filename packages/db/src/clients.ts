@@ -27,7 +27,6 @@ const CONSENT_SOURCES: readonly ConsentSource[] = ['existing_client', 'written',
 export interface ClientRow {
   id: string;
   email: string;
-  fullName: string | null;
   segments: Segment[];
   topicInterests: string[];
   consentSource: ConsentSource;
@@ -39,7 +38,6 @@ export interface ClientRow {
 
 export interface AddClientInput {
   email: string;
-  fullName?: string | undefined;
   segments: readonly Segment[];
   topicInterests?: readonly string[] | undefined;
   /** ETK puts the burden of proving consent on the firm; this is that record. */
@@ -72,9 +70,6 @@ function validate(input: AddClientInput): void {
   }
   if (!CONSENT_SOURCES.includes(input.consentSource)) {
     throw new ValidationError(`Onay kaynağı ${CONSENT_SOURCES.join(' | ')} değerlerinden biri olmalı.`);
-  }
-  if (input.fullName && input.fullName.length > 200) {
-    throw new ValidationError('Ad soyad 200 karakteri aşamaz.');
   }
 }
 
@@ -112,10 +107,10 @@ export async function addClient(
 
     const rows = await tx.execute<Record<string, unknown>>(sql`
       insert into recipients
-        (org_id, email, full_name, segments, topic_interests,
+        (org_id, email, segments, topic_interests,
          consent_source, consent_evidence, unsubscribe_token)
       values (
-        ${orgId}::uuid, ${email}, ${input.fullName?.trim() || null},
+        ${orgId}::uuid, ${email},
         ${sql.param([...input.segments])}::text[],
         ${sql.param([...(input.topicInterests ?? [])])}::text[],
         ${input.consentSource}::consent_source,
@@ -125,12 +120,11 @@ export async function addClient(
       -- Re-adding an existing client updates them rather than failing, except for
       -- an opt-out, which the WHERE below refuses to overwrite.
       on conflict (org_id, email) do update
-        set full_name = excluded.full_name,
-            segments = excluded.segments,
+        set segments = excluded.segments,
             topic_interests = excluded.topic_interests,
             deleted_at = null
         where recipients.opted_out_at is null
-      returning id, email, full_name, segments, topic_interests,
+      returning id, email, segments, topic_interests,
                 consent_source::text as consent_source, consent_at, opted_out_at, created_at
     `);
 
@@ -189,13 +183,13 @@ export async function listClients(
       and r.deleted_at is null
       and r.email not like '%@erased.invalid'
       and (${options.includeOptedOut === true} or r.opted_out_at is null)
-      and (${search}::text is null or r.email ilike ${search} or r.full_name ilike ${search})
+      and (${search}::text is null or r.email ilike ${search})
       and (${options.segment ?? null}::text is null
            or ${options.segment ?? null}::text = any(r.segments))
     `;
 
     const rows = await tx.execute<Record<string, unknown>>(sql`
-      select r.id, r.email, r.full_name, r.segments, r.topic_interests,
+      select r.id, r.email, r.segments, r.topic_interests,
              r.consent_source::text as consent_source, r.consent_at, r.opted_out_at, r.created_at,
              exists (
                select 1 from suppression_list s
@@ -220,7 +214,6 @@ export async function listClients(
 
 export interface UpdateClientInput {
   clientId: string;
-  fullName?: string | null | undefined;
   segments?: readonly Segment[] | undefined;
   topicInterests?: readonly string[] | undefined;
   userId: string;
@@ -246,14 +239,13 @@ export async function updateClient(
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<Record<string, unknown>>(sql`
       update recipients set
-        full_name = coalesce(${input.fullName === undefined ? null : input.fullName}, full_name),
         segments = coalesce(${input.segments ? sql.param([...input.segments]) : null}::text[], segments),
         topic_interests = coalesce(
           ${input.topicInterests ? sql.param([...input.topicInterests]) : null}::text[],
           topic_interests
         )
       where id = ${input.clientId}::uuid and org_id = ${orgId}::uuid and deleted_at is null
-      returning id, email, full_name, segments, topic_interests,
+      returning id, email, segments, topic_interests,
                 consent_source::text as consent_source, consent_at, opted_out_at, created_at
     `);
 
@@ -267,7 +259,6 @@ export async function updateClient(
         ${input.clientId}::uuid,
         ${JSON.stringify({
           fields: [
-            input.fullName !== undefined ? 'fullName' : null,
             input.segments ? 'segments' : null,
             input.topicInterests ? 'topicInterests' : null,
           ].filter(Boolean),
@@ -329,7 +320,6 @@ function toClientRow(row: Record<string, unknown>, suppressed: boolean): ClientR
   return {
     id: String(row.id),
     email: String(row.email),
-    fullName: (row.full_name as string | null) ?? null,
     segments: ((row.segments as string[]) ?? []) as Segment[],
     topicInterests: (row.topic_interests as string[]) ?? [],
     consentSource: String(row.consent_source) as ConsentSource,

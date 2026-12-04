@@ -99,7 +99,6 @@ export interface SubjectExport {
   subject: {
     recipientId: string;
     email: string;
-    fullName: string | null;
     segments: string[];
     topicInterests: string[];
     createdAt: Date;
@@ -147,7 +146,7 @@ export async function exportSubjectData(
     // RLS is the control; this is the backstop that does not depend on a
     // connection string being right.
     const base = await tx.execute<Record<string, unknown>>(sql`
-      select id, email, full_name, segments, topic_interests, created_at,
+      select id, email, segments, topic_interests, created_at,
              opted_out_at, deleted_at, consent_source::text as consent_source,
              consent_at, consent_evidence
       from recipients
@@ -210,7 +209,6 @@ export async function exportSubjectData(
       subject: {
         recipientId: String(r.id),
         email: String(r.email),
-        fullName: (r.full_name as string | null) ?? null,
         segments: (r.segments as string[]) ?? [],
         topicInterests: (r.topic_interests as string[]) ?? [],
         createdAt: new Date(String(r.created_at)),

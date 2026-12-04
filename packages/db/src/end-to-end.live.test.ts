@@ -112,8 +112,8 @@ async function firmWithADraftWaiting(tx: Database, slug: string): Promise<Firm> 
   `);
 
   const client = await tx.execute<{ id: string }>(sql`
-    insert into recipients (org_id, email, full_name, segments, consent_source, unsubscribe_token)
-    values (${orgId}::uuid, ${`muvekkil-${slug}@probe.test`}, 'Deneme Müvekkil',
+    insert into recipients (org_id, email, segments, consent_source, unsubscribe_token)
+    values (${orgId}::uuid, ${`muvekkil-${slug}@probe.test`},
             array['investor'], 'web_form', ${`tok-${slug}`})
     returning id
   `);

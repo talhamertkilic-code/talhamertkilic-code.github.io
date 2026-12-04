@@ -23,7 +23,6 @@ export const recipients = pgTable(
     orgId: orgIdColumn().references(() => organizations.id, { onDelete: 'cascade' }),
 
     email: text('email').notNull(),
-    fullName: text('full_name'),
 
     /**
      * `entrepreneur`, `investor`, or both. This is the gate that decides which

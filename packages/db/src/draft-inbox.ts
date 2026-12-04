@@ -152,7 +152,6 @@ export async function listDrafts(
 export interface DraftRecipient {
   recipientId: string;
   email: string;
-  fullName: string | null;
   segments: string[];
   selection: 'suggested' | 'added_by_lawyer' | 'removed_by_lawyer';
   /** Why the engine proposed them - what the screen shows next to each name. */
@@ -174,7 +173,7 @@ export async function draftRecipients(
 ): Promise<DraftRecipient[]> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<Record<string, unknown>>(sql`
-      select dr.recipient_id, r.email, r.full_name, r.segments,
+      select dr.recipient_id, r.email, r.segments,
              dr.selection::text as selection, dr.match_reason, dr.decided_at
       from draft_recipients dr
       join recipients r on r.id = dr.recipient_id
@@ -185,7 +184,6 @@ export async function draftRecipients(
     return [...rows].map((r) => ({
       recipientId: String(r.recipient_id),
       email: String(r.email),
-      fullName: (r.full_name as string | null) ?? null,
       segments: (r.segments as string[]) ?? [],
       selection: String(r.selection) as DraftRecipient['selection'],
       matchReason: (r.match_reason ?? {}) as Record<string, unknown>,

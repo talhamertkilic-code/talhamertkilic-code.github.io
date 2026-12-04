@@ -27,7 +27,6 @@ export interface DigestEntry {
 
 export interface DigestInput {
   /** Null is normal; plenty of client records carry only an address. */
-  recipientName?: string | null;
   firmName: string;
   entries: readonly DigestEntry[];
   unsubscribeUrl: string;
@@ -117,7 +116,10 @@ export function digestSubject(entries: readonly DigestEntry[], now: Date = new D
 
 export function renderDigest(input: DigestInput): RenderedDigest {
   const now = input.now ?? new Date();
-  const greeting = input.recipientName ? `Sayın ${input.recipientName},` : 'Merhaba,';
+  // No name is held for a client, so the greeting is the same for everyone.
+  // A firm that wants a personal opening writes one into the summary, where
+  // it is their words rather than a field we made them fill in.
+  const greeting = 'Merhaba,';
 
   const intro =
     input.entries.length === 1

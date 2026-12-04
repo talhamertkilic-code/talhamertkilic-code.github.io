@@ -636,7 +636,6 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'created_at',
       'deleted_at',
       'email',
-      'full_name',
       'id',
       'opted_out_at',
       'org_id',
@@ -744,14 +743,13 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
 
       await tx`select app.erase_recipient(${id}::uuid)`;
       const [row] = await tx`
-        select email, full_name, topic_interests, consent_source::text, consent_at,
+        select email, topic_interests, consent_source::text, consent_at,
                unsubscribe_token, deleted_at
           from recipients where id = ${id}::uuid
       `;
 
       expect(String(row?.['email'])).not.toContain('silinecek');
       expect(String(row?.['email'])).toContain('@erased.invalid');
-      expect(row?.['full_name']).toBeNull();
       expect(row?.['topic_interests']).toEqual([]);
       expect(row?.['deleted_at']).not.toBeNull();
       // An unsubscribe link printed in an email already sent must not find them again.

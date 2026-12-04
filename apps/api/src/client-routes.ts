@@ -104,7 +104,6 @@ export async function postClient(
   try {
     const client = await addClient(deps.db, user.orgId, {
       email: input.eposta,
-      fullName: typeof input.adSoyad === 'string' ? input.adSoyad : undefined,
       segments: input.segmentler as Segment[],
       topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
       consentSource: input.onayKaynagi as 'existing_client' | 'written' | 'iys' | 'web_form',
@@ -146,7 +145,6 @@ export async function patchClient(
   try {
     const updated = await updateClient(deps.db, user.orgId, {
       clientId,
-      fullName: input.adSoyad === undefined ? undefined : (input.adSoyad as string | null),
       segments: Array.isArray(input.segmentler) ? (input.segmentler as Segment[]) : undefined,
       topicInterests: Array.isArray(input.konular) ? (input.konular as string[]) : undefined,
       userId: user.userId,

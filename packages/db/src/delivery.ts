@@ -18,7 +18,6 @@ export interface PendingItem extends Record<string, unknown> {
   is_critical: boolean;
 
   recipient_email: string;
-  recipient_name: string | null;
   unsubscribe_token: string;
 
   title: string;
@@ -54,7 +53,6 @@ export async function loadPendingItems(
         di.recipient_id,
         di.is_critical,
         r.email          as recipient_email,
-        r.full_name      as recipient_name,
         r.unsubscribe_token,
         doc.title,
         coalesce(d.body_tr, s.body_tr) as body_tr,
@@ -170,7 +168,6 @@ export interface SendableDelivery extends Record<string, unknown> {
   delivery_id: string;
   subject_tr: string;
   recipient_email: string;
-  recipient_name: string | null;
   unsubscribe_token: string;
   attempt_count: number;
   sender_address: string;
@@ -211,7 +208,6 @@ export async function loadSendableDelivery(
         del.subject_tr,
         del.attempt_count,
         r.email            as recipient_email,
-        r.full_name        as recipient_name,
         r.unsubscribe_token,
         ea.id              as email_account_id,
         ea.email_address   as sender_address,
@@ -264,7 +260,7 @@ export async function loadDeliveryEntries(
     const rows = await tx.execute<PendingItem>(sql`
       select
         di.id as item_id, di.draft_id, di.recipient_id, di.is_critical,
-        r.email as recipient_email, r.full_name as recipient_name, r.unsubscribe_token,
+        r.email as recipient_email, r.unsubscribe_token,
         doc.title, coalesce(d.body_tr, s.body_tr) as body_tr,
         src.name_tr as source_name_tr, doc.source_url, doc.official_ref, doc.published_at
       from delivery_items di

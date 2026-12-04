@@ -12,7 +12,6 @@ const entry: DigestEntry = {
 
 function render(over: Partial<DigestInput> = {}) {
   return renderDigest({
-    recipientName: 'Ayşe Yılmaz',
     firmName: 'Buro Hukuk',
     entries: [entry],
     unsubscribeUrl: 'https://mevzudar.example/abonelik/tok',
@@ -41,9 +40,8 @@ describe('escaping', () => {
     expect(htmlBody).toContain('&lt;img');
   });
 
-  it('escapes the recipient name and the firm name', () => {
-    const { htmlBody } = render({ recipientName: '<b>Ayşe</b>', firmName: '<i>Buro</i>' });
-    expect(htmlBody).not.toContain('<b>');
+  it('escapes the firm name', () => {
+    const { htmlBody } = render({ firmName: '<i>Buro</i>' });
     expect(htmlBody).not.toContain('<i>');
   });
 
@@ -99,9 +97,13 @@ describe('the subject line', () => {
 });
 
 describe('the body', () => {
-  it('greets by name when there is one, and neutrally when there is not', () => {
-    expect(render().textBody).toContain('Sayın Ayşe Yılmaz,');
-    expect(render({ recipientName: null }).textBody).toContain('Merhaba,');
+  /**
+   * The same opening for everybody, because no name is held for a client any
+   * more. A firm that wants a personal greeting writes one into the summary,
+   * where it is their sentence rather than a field we made a client hand over.
+   */
+  it('greets without a name, because there is no name to greet with', () => {
+    expect(render().textBody).toContain('Merhaba,');
   });
 
   /**
