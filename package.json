@@ -1,0 +1,35 @@
+{
+  "name": "mevzuat-radar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turkish regulatory monitoring, AI summarisation and targeted client email for law firms",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "tsc --build --force",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "db:generate": "npm run db:generate -w @mr/db",
+    "db:migrate": "npm run db:migrate -w @mr/db",
+    "api:dev": "npm run dev -w @mr/api",
+    "worker:dev": "npm run dev -w @mr/worker"
+  },
+  "devDependencies": {
+    "@types/node": "26.5.0",
+    "eslint": "10.10.0",
+    "prettier": "3.9.6",
+    "supabase": "2.117.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.70.0",
+    "vitest": "5.0.0"
+  }
+}

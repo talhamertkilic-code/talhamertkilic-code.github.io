@@ -1,0 +1,6 @@
+# Normalise line endings so Windows and Linux checkouts produce identical diffs.
+* text=auto eol=lf
+*.sql text eol=lf
+*.md  text eol=lf
+*.ts  text eol=lf
+*.json text eol=lf

@@ -1,0 +1,83 @@
+import { z } from 'zod';
+import { ConfigError } from './errors.js';
+
+/**
+ * Every environment variable the system reads, validated once at boot.
+ * Nothing downstream touches `process.env` directly.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
+
+  API_PORT: z.coerce.number().int().positive().default(3000),
+  API_HOST: z.string().default('0.0.0.0'),
+  PUBLIC_BASE_URL: z.url(),
+
+  DATABASE_URL: z.string().min(1),
+  DATABASE_URL_APP: z.string().min(1).optional(),
+
+  SUPABASE_JWT_SECRET: z.string().min(1).optional(),
+
+  // The queue is pgmq inside the same Postgres, so there is no separate broker
+  // URL. See docs/specs/kuyruk-mimarisi.md.
+  WORKER_ID: z.string().min(1).default('local-dev'),
+  QUEUE_POLL_INTERVAL_MS: z.coerce.number().int().min(250).default(2000),
+  QUEUE_VISIBILITY_TIMEOUT_S: z.coerce.number().int().min(30).default(120),
+
+  ANTHROPIC_API_KEY: z.string().min(1),
+  ANTHROPIC_MODEL_SUMMARY: z.string().default('claude-opus-5'),
+  ANTHROPIC_MODEL_CLASSIFY: z.string().default('claude-haiku-4-5-20251001'),
+
+  CRAWLER_CONTACT_EMAIL: z.email(),
+  CRAWLER_INFO_URL: z.url(),
+  CRAWLER_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(5000),
+  CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
+
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
+    .optional(),
+});
+
+export type Config = z.infer<typeof envSchema>;
+
+let cached: Config | undefined;
+
+/**
+ * Parse and cache configuration. Throws a readable ConfigError listing every
+ * problem at once, so a misconfigured deploy fails at boot rather than at the
+ * first request that happens to need the missing value.
+ */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  if (cached) return cached;
+  const result = envSchema.safeParse(env);
+  if (!result.success) {
+    const details = result.error.issues
+      .map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`)
+      .join('\n');
+    throw new ConfigError(`Invalid environment configuration:\n${details}`);
+  }
+  cached = result.data;
+  return cached;
+}
+
+/** Test helper: forget the cached config so the next load re-reads the env. */
+export function resetConfigCache(): void {
+  cached = undefined;
+}
+
+/**
+ * The crawler's identity headers.
+ *
+ * Deliberately NOT the User-Agent. Measured on 2026-09-07: appending a bot name
+ * to the UA makes resmigazete.gov.tr's WAF drop the request (timeout), while the
+ * same request with a plain Chrome UA plus these headers returns 200. We are a
+ * real Chromium, so the UA is not a lie; the identity travels here instead.
+ * See CLAUDE.md red line #4.
+ */
+export function crawlerIdentityHeaders(config: Config): Record<string, string> {
+  return {
+    From: config.CRAWLER_CONTACT_EMAIL,
+    'X-Crawler-Info': config.CRAWLER_INFO_URL,
+  };
+}

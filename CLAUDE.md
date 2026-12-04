@@ -1,0 +1,146 @@
+# Mevzuat Radar — Proje Sözleşmesi
+
+Türkiye mevzuat takibi + AI özetleme + hedefli müvekkil e-postası SaaS'ı.
+Hukuk büroları için çok kiracılı (multi-tenant) backend.
+
+Tasarım dokümanı: `docs/specs/2026-09-07-mevzuat-radar-design.md`
+
+---
+
+## Kırmızı Çizgiler
+
+Bunlar tartışmaya kapalıdır. Bir değişiklik bunlardan birini ihlal ediyorsa
+değişiklik yanlıştır — kural değil.
+
+1. **Claude'a asla kişisel veri gönderilmez.** Özetleme ve sınıflandırma girdisi
+   yalnızca kamuya açık mevzuat metnidir. Alıcı adı/e-postası gönderim anında,
+   bizim tarafımızda şablon değişkeni olarak eklenir.
+2. **Hukukçu onayı olmadan hiçbir e-posta gönderilmez.** Onay hem metni hem
+   alıcı listesini kapsar.
+3. **Hiçbir özet hedefleme kontrolünden geçmeden tüm alıcılara gönderilemez.**
+   Yatırımcıyı ilgilendiren yatırımcıya, girişimciyi ilgilendiren girişimciye gider.
+4. **User-Agent'a bot ismi yazılmaz.** Ölçüldü: Resmî Gazete WAF'ı UA içindeki
+   "Bot" ifadesini string-match edip isteği düşürüyor. Kimlik `From` ve
+   `X-Crawler-Info` başlıklarında taşınır. Ayrıntı: `docs/specs/` ve `packages/fetcher`.
+5. **Proxy/IP rotasyonu yapılmaz.** Sabit, ters-DNS'li tek çıkış IP'si kullanılır.
+   Rotasyon kaçınmadır; kurumlarla dürüst ilişki kurma tercihimize aykırıdır.
+6. **Alıcıdan e-posta, ad ve segment dışında veri toplanmaz.** Şemaya da başka
+   alan eklenmez ki sonradan doldurulamasın.
+7. **Gmail okuma ve taslak scope'ları istenmez** — `gmail.readonly`, `gmail.modify`,
+   `gmail.compose`, `https://mail.google.com/`. Sadece `gmail.send` (Google
+   sınıfı: sensitive) ve Microsoft Graph `Mail.Send` kullanılır. `gmail.compose`
+   restricted'tır ve yıllık CASA güvenlik denetimi gerektirir.
+8. **Kullanıcının şahsi e-Devlet/GİB kimliğiyle hiçbir sisteme giriş yapılmaz.**
+9. **Kuyruk mesajları kişisel veri taşımaz, yalnızca kimlik (id) taşır.** pgmq
+   mesajı silmez, **arşivler**; kuyruğa yazılan bir e-posta adresi ait olduğu
+   `recipients` satırından uzun yaşar ve hem saklama politikasını hem silme
+   talebini geçersiz kılar. `pgmq.send` doğrudan çağrılmaz — her zaman
+   `app.enqueue()` kullanılır, o da payload'ı denetleyip reddeder.
+
+---
+
+## Mimari Değişmezler
+
+- **Özet küresel önbelleklenir, kiracı başına üretilmez.** `summaries` tablosu
+  (belge × stil × kitle × prompt sürümü) tüm kiracılar için ortaktır. Kiracı
+  düzenlediğinde copy-on-write ile `drafts` kaydı oluşur. AI maliyeti O(belge)
+  olmalı, O(belge × kiracı) değil.
+- **`packages/fetcher` hiçbir iş mantığı bilmez.** Sadece "bu URL'i nazikçe getir".
+  Kaynak, kiracı, özet kavramlarından haberi yoktur.
+- **`packages/ai` hiçbir kiracı bilmez.** Sadece "bu metni bu stilde özetle".
+- **Kaynaklar koda gömülmez.** `sources` tablosunda veri olarak yaşar; kod tarafında
+  yalnızca adaptörleri bulunur.
+- `org_id` taşıyan her tablo RLS ile kiracıya kilitlidir. Servis rolü yalnızca
+  worker'da ve yalnızca kiracı bağlamı açıkça set edilerek kullanılır.
+
+---
+
+## Nezaket Sözleşmesi (crawler)
+
+`packages/fetcher` bunları zorunlu kılar; adaptörler atlayamaz.
+
+- Domain başına eşzamanlılık **1**, istekler arası **>= 5 sn + jitter**.
+- Domain başına günlük istek tavanı (`sources.daily_request_budget`).
+- 7/24 tarama yok — yalnızca öğrenilmiş yayın penceresinde.
+- `ETag`/`Last-Modified` varsa koşullu istek; yoksa içerik SHA-256 ile karşılaştır.
+  (Resmî Gazete `no-store` döner ve ETag vermez — orada hash zorunlu.)
+- `429`/`503` → `Retry-After`a uy, üstel backoff + jitter.
+- Ardışık N hatada devre kesici domaini 24 saat dondurur ve alarm üretir.
+- `robots.txt` varsa saygı duyulur (24 saat önbellek). **Yokluğu izin sayılmaz.**
+- Her istek `fetch_attempts`'e yazılır — kurum sorarsa cevabımız hazır olmalı.
+- Kill switch: `sources.status = 'suspended'` tek kayıtla kaynağı durdurur.
+
+Kanal önceliği: **IMAP e-bülten > yapısal endpoint > Playwright.**
+Bir kaynağı tarayıcıyla kazımadan önce diğer ikisinin mümkün olmadığı gösterilmelidir.
+
+---
+
+## Taşınabilirlik (KVKK: TR'ye taşınabilmeliyiz)
+
+Supabase ile başlıyoruz ama kişisel veri TR'ye taşınabilmeli.
+
+- Veri katmanı **saf PostgreSQL + Drizzle**. Supabase'e özgü API'ler (PostgREST,
+  `supabase-js` sorguları) iş mantığında kullanılmaz.
+- Auth, kendi `AuthProvider` arayüzümüzün arkasında durur.
+- Dosya depolama S3-uyumlu arayüz arkasında.
+- RLS zaten Postgres native — olduğu gibi taşınır.
+
+---
+
+## Test Kuralları
+
+- **Testler canlı siteye istek atmaz.** Her kaynak adaptörü kaydedilmiş HTML/PDF
+  fixture'ıyla test edilir (`packages/sources/**/fixtures/`).
+- Her kaynak için en az bir "site HTML'i değişti" regresyon fixture'ı bulunur.
+- Nezaket katmanı sahte HTTP sunucusuna karşı test edilir.
+- Hedefleme (§7.2) için zorunlu regresyon testi: yatırımcı belgesi girişimci
+  alıcının listesinde çıkmamalı.
+- Alıntı doğrulaması başarısız olan özet üretime çıkamaz.
+
+---
+
+## Konvansiyonlar
+
+- **Dil:** kod, tanımlayıcılar, kod yorumları ve commit mesajları **İngilizce**.
+  Kullanıcıya görünen metinler, prompt çıktıları ve `docs/` **Türkçe**.
+- TypeScript `strict`. `any` yasak; kaçış gerekiyorsa `unknown` + zod ile daralt.
+- Dış dünyadan gelen her veri (HTTP yanıtı, webhook, AI çıktısı, env) **zod ile
+  doğrulanır**. Doğrulanmamış veri iş mantığına girmez.
+- Para birimi tam sayı kuruş olarak tutulur, asla float değil.
+- Tüm zaman damgaları `timestamptz`, UTC saklanır; sunum katmanında TR saatine çevrilir.
+- Log: `pino`, yapılandırılmış. Kişisel veri log'lanmaz (e-posta adresi dahil —
+  gerekirse hash'lenir).
+- Sırlar repoda tutulmaz; `.env.example` şablondur, `.env` git'e girmez.
+
+## Komutlar
+
+```
+npm run build       # tüm workspace'leri derle
+npm run typecheck   # tip kontrolü
+npm run test        # vitest
+npm run lint        # eslint
+npm run db:generate # drizzle migration üret
+npm run db:migrate  # migration uygula
+```
+
+---
+
+## Proje Agent'ları
+
+`.claude/agents/` altında 15 agent tanımlı. Bu projede en çok işe yarayanlar:
+
+| Agent | Ne zaman |
+|---|---|
+| `backend-architect` | Servis sınırları, kuyruk topolojisi, API tasarımı |
+| `supabase-schema-architect`, `postgres-pro` | Şema, indeks, RLS politikaları |
+| `typescript-pro` | Tip tasarımı, zod şemaları, karmaşık generic'ler |
+| `prompt-engineer` | Özet stilleri ve sınıflandırıcı prompt'ları (§6) |
+| `legal-advisor` | KVKK aydınlatma metni, DPA, ETK/İYS dokümanları |
+| `security-auditor` | Kiracı izolasyonu, token saklama, webhook doğrulama |
+| `code-reviewer` | PR incelemesi |
+| `task-decomposition-expert`, `agent-organizer` | Büyük fazları parçalama |
+
+`impeccable-*` agent'ları frontend/tasarım akışı içindir — backend fazlarında kullanılmaz.
+
+**Yeni agent yazılmıyor.** Projeye özgü kurallar bu dosyada yaşar; agent'lar genel
+mühendislik uzmanlığı sağlar.

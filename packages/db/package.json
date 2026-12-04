@@ -1,0 +1,25 @@
+{
+  "name": "@mr/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./schema": "./dist/schema/index.js"
+  },
+  "scripts": {
+    "build": "tsc --build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node dist/bin/migrate.js"
+  },
+  "dependencies": {
+    "@mr/core": "0.1.0",
+    "drizzle-orm": "0.45.2",
+    "postgres": "3.4.9"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.10"
+  }
+}
