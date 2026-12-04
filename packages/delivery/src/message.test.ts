@@ -122,6 +122,13 @@ describe('one-click unsubscribe', () => {
     expect(build()).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
   });
 
+  it('does not declare one-click for a URL that is only a settings page', () => {
+    // Gmail's button would say "unsubscribed" and nothing would change.
+    const message = build({ oneClickUnsubscribe: false });
+    expect(message).toContain('List-Unsubscribe: <https://mevzudar.example/abonelik/tok123>');
+    expect(message).not.toContain('List-Unsubscribe-Post');
+  });
+
   it('works with the URL alone', () => {
     const message = build({ unsubscribeMailto: undefined });
     expect(message).toContain('List-Unsubscribe: <https://mevzudar.example/abonelik/tok123>');

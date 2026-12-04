@@ -32,9 +32,9 @@ const PROVIDERS: {
   },
   {
     name: 'Google LLC',
-    role: 'Google ile giriş; Büro paketinde Gmail üzerinden gönderim',
+    role: 'Google ile giriş; hizmet bildirimi e-postaları (Google Workspace); Büro paketinde Gmail üzerinden gönderim',
     region: 'ABD ve Google’ın küresel altyapısı',
-    data: 'Girişte kimliğinizi doğrular. Büro Gmail bağladıysa gönderim büronun kendi Gmail hesabından yapılır; iletinin alıcı adresi ve içeriği Google’a bu yolla ulaşır.',
+    data: 'Girişte kimliğinizi doğrular. Size gönderdiğimiz hizmet bildirimleri (incelemenizi bekleyen yayınlar, uyum takvimi hatırlatmaları) Google Workspace üzerinden çıkar; bu yolla e-posta adresiniz ve iletinin içeriği Google’a ulaşır. Bu iletilerde yalnızca sayılar ve kamuya açık mevzuat başlıkları bulunur, müvekkil bilgisi bulunmaz. Büro Gmail bağladıysa müvekkil gönderimi büronun kendi Gmail hesabından yapılır; iletinin alıcı adresi ve içeriği Google’a bu yolla ulaşır.',
   },
   {
     name: 'Microsoft Corporation',
@@ -68,7 +68,6 @@ const PROVIDERS: {
 
 const PENDING = [
   { role: 'Uygulama barındırma (web, API ve arka plan işleri)', note: 'sağlayıcı seçildiğinde' },
-  { role: 'Hizmet bildirimi e-postaları (incelemenizi bekleyen yayınlar)', note: 'sağlayıcı seçildiğinde' },
   { role: 'Ödeme ve faturalandırma (lisanslı ödeme kuruluşu; kart ve fatura bilgileri yalnızca onda durur)', note: 'ücretli abonelik başladığında' },
 ];
 

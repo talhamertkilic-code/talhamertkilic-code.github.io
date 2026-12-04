@@ -9,6 +9,7 @@ import {
   notificationLines,
   raiseAlert,
   recordDeadlineReminders,
+  resolveAlert,
   type Database,
   type DueNotification,
   type DueReminder,
@@ -84,6 +85,11 @@ export function createNotifyHandler(deps: NotifyDeps): Handler {
       return { ok: true };
     }
 
+    // Closed by the first pass that has a sender. Nothing else would close it:
+    // raised 2026-09-09, it would have sat on the board after SMTP was set up,
+    // saying the one thing that was no longer true.
+    await resolveAlert(deps.db, 'notify:not-configured', 'SMTP yapılandırıldı; bildirimler gönderilebiliyor.');
+
     if (parsed.data.job === 'deadline-reminders') {
       return remindDeadlines(deps, deps.sender);
     }
@@ -110,6 +116,10 @@ export function createNotifyHandler(deps: NotifyDeps): Handler {
           `${failed} hukukçu bildirimi gönderilemedi. Taslaklar bekliyor ama ` +
           'ilgili kişiler haberdar edilmiyor — SMTP sağlayıcısını kontrol edin.',
       });
+    } else if (sent > 0) {
+      // Only a pass that actually delivered proves the fault gone; one with
+      // nobody due says nothing about the provider.
+      await resolveAlert(deps.db, 'notify:send-failures', 'Bildirimler yeniden gönderilebiliyor.');
     }
 
     // The queue job succeeded even when individual sends did not: retrying the
@@ -149,8 +159,11 @@ async function notifyOne(
       textBody: rendered.textBody,
       htmlBody: rendered.htmlBody,
       // A service message still owes the reader a switch, and the mail providers
-      // want the header regardless of whether the message is commercial.
+      // want the header regardless of whether the message is commercial. Not
+      // one-click: the URL is a settings page behind sign-in and a POST to it
+      // changes nothing, so the client's button would report a lie.
       unsubscribeUrl: `${base}/ayarlar/bildirimler`,
+      oneClickUnsubscribe: false,
     });
 
     // Recorded after a successful send and also after a failure below, because a
@@ -240,6 +253,7 @@ async function remindDeadlines(deps: NotifyDeps, sender: EmailSender): Promise<{
         textBody: rendered.textBody,
         htmlBody: rendered.htmlBody,
         unsubscribeUrl: `${base}/ayarlar/bildirimler`,
+        oneClickUnsubscribe: false,
       });
       await recordDeadlineReminders(deps.db, first.orgId, reminders);
       sent += 1;
@@ -267,6 +281,8 @@ async function remindDeadlines(deps: NotifyDeps, sender: EmailSender): Promise<{
         `${failed} uyum takvimi hatırlatması gönderilemedi. İlgili hukukçular yaklaşan ` +
         'yürürlük ve son tarihlerden haberdar edilmedi — SMTP sağlayıcısını kontrol edin.',
     });
+  } else if (sent > 0) {
+    await resolveAlert(deps.db, 'notify:deadline-reminder-failures', 'Hatırlatmalar yeniden gönderilebiliyor.');
   }
   return { ok: true };
 }

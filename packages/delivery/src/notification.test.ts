@@ -157,6 +157,15 @@ describe('the SMTP connection string', () => {
     });
   });
 
+  it('refuses to log in unencrypted when a server does not offer STARTTLS', () => {
+    // Opportunistic STARTTLS sends the password in the clear to whoever strips
+    // the offer from the greeting.
+    expect(transportOptions('smtp://u:p@smtp-relay.gmail.com:587').requireTLS).toBe(true);
+    expect(transportOptions('smtps://u:p@smtp.gmail.com:465').requireTLS).toBe(false);
+    // Only a test's server on this machine is spared.
+    expect(transportOptions('smtp://u:p@127.0.0.1:2525').requireTLS).toBe(false);
+  });
+
   it('defaults the port from the scheme rather than guessing one', () => {
     expect(transportOptions('smtps://u:p@host').port).toBe(465);
     expect(transportOptions('smtp://u:p@host').port).toBe(587);

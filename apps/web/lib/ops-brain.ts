@@ -157,12 +157,16 @@ function explainAlert(key: string, messageTr: string, nameOf: Names): Explained 
     return {
       area: 'yapılandırma',
       titleTr: 'Avukatlara e-posta bildirimi henüz kurulmadı',
-      whatTr: 'Onay bekleyen taslak, süre hatırlatması ve davet e-postaları gönderilemiyor.',
-      todoTr: 'Bildirim fazında kurulacak; şimdilik bir şey yapmanız gerekmiyor.',
+      whatTr: 'Onay bekleyen taslak ve uyum takvimi hatırlatması e-postaları gönderilemiyor.',
+      todoTr:
+        'Google Workspace adresi alınınca kurulacak (docs/bildirim-e-postasi-kurulumu.md); o zamana kadar bir şey yapmanız gerekmiyor.',
       runbook: {
         meaningTr:
-          'Avukatlara giden bildirimler için e-posta sunucusu (SMTP) tanımlı değil. Bildirim fazına kadar bilinçli olarak böyle.',
-        firstChecksTr: ['SMTP_URL ve NOTIFY_FROM_ADDRESS .env’de dolu mu? Türkiye’de bir sağlayıcı seçilmesi bekleniyor.'],
+          'Avukatlara giden bildirimler için e-posta sunucusu (SMTP) tanımlı değil. Google Workspace adresi alınana kadar bilinçli olarak böyle. Kurulunca bu alarm ilk bildirim geçişinde kendiliğinden kapanır.',
+        firstChecksTr: [
+          'SMTP_URL ve NOTIFY_FROM_ADDRESS .env’de dolu mu?',
+          'npm run bildirim:kur — ayarları ve girişi dener; --dene <adres> ile gerçek bir deneme e-postası gönderir.',
+        ],
         actions: [],
       },
     };

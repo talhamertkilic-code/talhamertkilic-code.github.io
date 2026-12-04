@@ -12,7 +12,8 @@
     "probe:channels": "node --use-system-ca --env-file=../../.env dist/bin/probe-channels.js",
     "probe:rendered": "node --use-system-ca --env-file=../../.env dist/bin/probe-rendered.js",
     "run-announcements": "node --use-system-ca --env-file=../../.env dist/bin/run-announcements.js",
-    "telegram:kur": "node --env-file=../../.env dist/bin/telegram-kur.js"
+    "telegram:kur": "node --env-file=../../.env dist/bin/telegram-kur.js",
+    "bildirim:kur": "node --use-system-ca --env-file=../../.env dist/bin/bildirim-kur.js"
   },
   "dependencies": {
     "@mr/ai": "0.1.0",

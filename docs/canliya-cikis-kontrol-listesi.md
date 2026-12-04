@@ -3,7 +3,7 @@
 Geliştirme ortamında çalışan ama üretimde **sessizce** bozulan şeylerin listesi.
 Buradaki maddelerin çoğu unutulduğunda hata vermez — sadece çalışmaz.
 
-Son güncelleme: 2026-09-20.
+Son güncelleme: 2026-09-22.
 
 ---
 
@@ -259,8 +259,8 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 | Ne | Neden bilerek eksik | Ne zaman |
 |---|---|---|
 | **Ödeme (PayTR / iyzico)** | Fiyat kararı verilmedi ve önce ürünün canlıda çalıştığını görmek gerekiyor | Canlıya çıktıktan sonra |
-| **SMTP — hukukçu bildirimi** | Kullanılacak relay kişisel veriyi yurt dışına taşıyordu; KVKK riski alınmadı | TR'de bir sağlayıcı seçilince. O zamana kadar bildirim kodu kapalı ve **tek bir alarm** üretiyor |
-| **Davet e-postası** | Aynı sebep. Davet **bağlantı** olarak üretiliyor, büro sahibi kendi kanalıyla iletiyor | SMTP kararıyla birlikte |
+| **SMTP — hukukçu bildirimi** | Yeni bir yurt dışı relay KVKK gerekçesiyle reddedilmişti. **2026-09-22 kararı:** Google Workspace (Google zaten alt işleyen). Kod, kurulum komutu ve testler hazır (§6R) | Kullanıcı `mevzudar.com` Workspace adresini alınca: `docs/bildirim-e-postasi-kurulumu.md`. O zamana kadar bildirim kodu kapalı ve **tek bir alarm** üretiyor |
+| **Davet e-postası** | Davet **bağlantı** olarak üretiliyor, büro sahibi kendi kanalıyla iletiyor | SMTP kararı verildi (§6R); gönderimi henüz yazılmadı |
 | **Microsoft Graph gönderici** | `EmailSender` arayüzü hazır, Gmail çalışıyor | Talep gelince |
 | **Playwright kaynakları** | Yukarıdaki karar | Sen karar verince |
 | **Panel ↔ API** | Panel bugün `panel-data.ts` içindeki temsili veriyle çalışıyor; hiçbir ekran API'ye bağlı değil | Ödeme kararıyla birlikte |
@@ -269,8 +269,9 @@ panikleyip aceleyle eklenmemesi için burada duruyorlar.
 
 ## 6D. Hesap kapatma — yazıldı, panele bağlanmadı
 
-`DELETE /hesap` çalışıyor (2026-09-18). Sahibi değilseniz yalnızca bürodan
-ayrılırsınız; sahipseniz büro kapanır. Geri alma ve bekleme süresi yok, bu
+`DELETE /hesap` çalışıyor (2026-09-18). Son yönetici değilseniz yalnızca
+bürodan ayrılırsınız; son yöneticiyseniz büro kapanır. (2026-09-22'ye kadar
+**her** yönetici büroyu kapatıyordu, iki yöneticili büroda da; bkz. §6R.) Geri alma ve bekleme süresi yok, bu
 yüzden onay yazılarak verilir (`{"onay": "HESABIMI KAPAT"}`). Aboneliği bitmiş
 büro da çağırabilir — silme talebi ödemeye bağlanamaz (KVKK m.7).
 
@@ -1051,6 +1052,85 @@ kaldırıyor.
 **Paneli açmak:** `npm run api:dev`, `npm run worker:dev`, sitede
 `/operasyon` → API adresi (yerelde `http://localhost:3000`) ve `.env`'deki
 `OPS_TOKEN`.
+
+---
+
+## 6R. Bildirim e-postası ve hesap kapatma (2026-09-22)
+
+### Bildirim e-postası — iskelet hazır, posta kutusu bekleniyor
+
+**Karar:** hukukçu bildirimleri `mevzudar.com` üzerindeki bir **Google
+Workspace** hesabından çıkacak. Kullanıcı adresi alınca bağlanacak. Yurt dışı
+relay itirazı (§6A) burada geçerli değil: Google zaten alt işleyen ve avukatın
+adresini girişte zaten görüyor. Alt işleyenler sayfası ve KVKK aydınlatma
+metni güncellendi, "sağlayıcı seçildiğinde" satırı kalktı.
+
+**Bağlamak için kalan tek iş:** `docs/bildirim-e-postasi-kurulumu.md`. Adımlar:
+uygulama şifresi → `.env`'de iki satır → SPF/DKIM/DMARC →
+`npm run bildirim:kur -- --dene <adres>` → başlıklarda üçü de PASS → worker'ı
+yeniden başlat.
+
+**Yazılanlar:**
+- `npm run bildirim:kur`: ayarları okur, girişi dener (ileti göndermeden), sık
+  yapılan hataları söyler (465/587 ile şema uyuşmazlığı, boşluklu uygulama
+  şifresi, Gmail'in gönderen adresini değiştireceği durum, `localhost`'a giden
+  bağlantılar). `--dene` iki gerçek şablonu işaretli örnek içerikle gönderir.
+  Şifreyi yazdırmaz, veritabanına yazmaz.
+- `smtp-sink.ts`: bu bilgisayarda çalışan test SMTP sunucusu. Gerçek istemci
+  onunla konuşur; dışarı bir şey çıkmaz.
+- `notify.live.test.ts`: veritabanından SMTP'ye uçtan uca. Gerçek sorgular
+  kime gideceğini seçer, gerçek işleyici gönderir. Doğrulananlar: müvekkil
+  adresi iletiye girmiyor; değişmeyen durum yeniden gönderilmiyor; yeni taslak
+  yeniden bildiriliyor; günlük saat ve "kapalı" tercihi uygulanıyor; yanlış
+  şifrede tek alarm açılıyor ve ileti her saat yeniden denenmiyor; 7 gün önce
+  hatırlatma gidiyor ve tekrarlanmıyor.
+
+**Bulunan ve düzeltilen dört kusur (hiçbiri sahte gönderici ile görünmüyordu):**
+1. **Message-ID uydurmaydı.** Nodemailer ham iletinin başlığını okumuyor ve
+   kendi ürettiği, iletide hiç bulunmayan bir kimliği döndürüyordu. Artık
+   dönen kimlik iletideki kimlik.
+2. **Tek tıkla abonelikten çıkma iddiası boştu.** Bildirim `List-Unsubscribe-Post`
+   taşıyordu ama adres giriş gerektiren bir ayar sayfası. Gmail'in düğmesi
+   "çıkarıldınız" der, iletiler gelmeye devam ederdi. Bildirimlerde artık yalnızca
+   bağlantı var (müvekkil bülteninde tek tık gerçek, o değişmedi).
+3. **587 portunda şifre açık metin gidebiliyordu.** STARTTLS isteğe bağlıydı;
+   sunucu önermezse (ya da aradaki biri öneriyi silerse) giriş şifrelenmeden
+   yapılıyordu. Artık zorunlu (`requireTLS`). Yalnızca yerel test sunucusu
+   bundan muaf.
+4. **"SMTP yapılandırılmamış" alarmı hiç kapanmıyordu.** 2026-09-09'dan beri
+   açık. Kurulumdan sonra da açık kalırdı. Artık gönderici olan ilk geçişte,
+   gönderim hatası alarmları da ilk başarılı gönderimde kendiliğinden kapanıyor.
+
+**Hâlâ bildirim fazına bağlı olanlar (bu turda yapılmadı):** davet e-postası
+(davet bugün bağlantı olarak elden iletiliyor, §6L) ve takip listesindeki
+kanunun konsolide metni değiştiğinde bildirim gönderimi (§6H). İkisi de aynı
+SMTP'yi kullanacak.
+
+### Hesap kapatma — panelde düğme var, gerçekte bir şey yapmıyor
+
+- Düğme **Ayarlar**'da değil, **Hesabım** sayfasında (`/panel/hesap`,
+  sol alttaki kullanıcı menüsünden; Paket sayfası da oraya bağlanıyor).
+- Panel örnek veriyle çalıştığı için düğme API'ye gitmiyor. Onay yazılıp
+  basılınca "Önizleme: hesap kapatılmadı" diyor. Gerçekten çalışması
+  panel ↔ API + giriş bağlantısına bağlı (§6D, §6A).
+- API tarafı (`DELETE /hesap`) çalışıyor: route testi + veritabanında
+  `mr_app` rolüyle canlı testler.
+
+**Bulunan ve düzeltilen:**
+1. **İki yöneticili büroda biri hesabını kapatınca bütün büro kapanıyordu.**
+   `mr_app` olarak, geri alınan işlemde ölçüldü: A, B'yi yönetici yapıyor, B
+   kendi hesabını kapatıyor → büro kapandı, kurucu A'nın ve asistanın
+   kimlikleri silindi, abonelik iptal oldu. Artık yanında başka yönetici olan
+   yönetici yalnızca ayrılıyor, büroyu yalnızca son yönetici kapatıyor. İki
+   yönetici aynı anda kapatırsa yöneticisiz büro kalmaması için karar kilit
+   altında veriliyor (`20260922110000`, test: `red-lines.live.test.ts` → "one of
+   two owners").
+2. **Panel penceresi yanlış şeyler söylüyordu:** son yöneticiye "kapatamazsınız,
+   bize yazın" diyordu, oysa API büroyu kapatıyor. Silmeyi "en geç 30 gün
+   içinde" diye anlatıyordu, oysa silme anında yapılıyor. Pencere artık
+   veritabanının yaptığını söylüyor: son yöneticiye büronun da kapanacağını,
+   neyin silinip neyin kaldığını ve ekipte kaç kişinin erişimini kaybedeceğini
+   gösteriyor; büroyu devretme yolunu da gösteriyor.
 
 ---
 

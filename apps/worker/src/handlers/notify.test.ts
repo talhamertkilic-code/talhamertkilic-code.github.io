@@ -30,6 +30,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     alreadySent: vi.fn(),
     markNotified: vi.fn(),
     raiseAlert: vi.fn(),
+    resolveAlert: vi.fn(),
     dueDeadlineReminders: vi.fn(),
     recordDeadlineReminders: vi.fn(),
   };
@@ -179,6 +180,30 @@ describe('notifying a lawyer', () => {
       dedupeKey: 'notify:not-configured',
     });
     expect(s['dueNotifications']).not.toHaveBeenCalled();
+    expect(s['resolveAlert']).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The not-configured alert was raised on 2026-09-09 and nothing closed it: it
+   * would have stayed on the board after SMTP was set up, and an operator who
+   * learns the board lies stops reading it.
+   */
+  it('closes the not-configured alert once there is a sender, and a failure alert once a send gets through', async () => {
+    const s = await stubs();
+
+    await notify()(message({ job: 'pending-drafts' }));
+
+    const closed = s['resolveAlert']?.mock.calls.map((c) => c[1]);
+    expect(closed).toEqual(['notify:not-configured', 'notify:send-failures']);
+  });
+
+  it('does not call a failure fixed on a pass that sent nothing', async () => {
+    const s = await stubs();
+    s['dueNotifications']?.mockResolvedValue([]);
+
+    await notify()(message({ job: 'pending-drafts' }));
+
+    expect(s['resolveAlert']?.mock.calls.map((c) => c[1])).toEqual(['notify:not-configured']);
   });
 
   /**
@@ -197,6 +222,7 @@ describe('notifying a lawyer', () => {
     expect(s['raiseAlert']).toHaveBeenCalledWith({}, expect.objectContaining({
       dedupeKey: 'notify:send-failures',
     }));
+    expect(s['resolveAlert']?.mock.calls.map((c) => c[1])).not.toContain('notify:send-failures');
   });
 
   /** A transient failure must stay retryable, or one bad minute skips a digest. */
@@ -225,6 +251,12 @@ describe('notifying a lawyer', () => {
     await notify()(message({ job: 'pending-drafts' }));
     expect(posted[0]?.textBody).toContain('https://mevzudar.test/panel');
     expect(posted[0]?.textBody).not.toContain('/taslaklar');
+  });
+
+  it('offers the settings page as a link, not as a one-click unsubscribe it cannot honour', async () => {
+    await notify()(message({ job: 'pending-drafts' }));
+    expect(posted[0]?.unsubscribeUrl).toBe('https://mevzudar.test/ayarlar/bildirimler');
+    expect(posted[0]?.oneClickUnsubscribe).toBe(false);
   });
 });
 
@@ -267,6 +299,7 @@ describe('reminding a lawyer of a date on the calendar', () => {
       expect.objectContaining({ documentId: 'doc-1', daysBefore: 7 }),
       expect.objectContaining({ documentId: 'doc-2', daysBefore: 1 }),
     ]));
+    expect(s['resolveAlert']?.mock.calls.map((c) => c[1])).toContain('notify:deadline-reminder-failures');
   });
 
   it('does not record a reminder a busy provider did not take, and records one it refused for good', async () => {

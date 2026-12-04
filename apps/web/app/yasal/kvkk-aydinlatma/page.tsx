@@ -203,7 +203,8 @@ export default function KvkkNoticePage() {
               <p>
                 <strong>Yurt dışında:</strong> Hizmeti sunmak için yararlandığımız sağlayıcılara — veritabanı ve
                 kimlik doğrulama için Supabase (verilerin tutulduğu bölge: Avrupa Birliği, Frankfurt), Google ile
-                giriş ve Gmail üzerinden gönderim için Google, büro Outlook / Microsoft 365 bağladıysa gönderim
+                giriş, size gönderdiğimiz hizmet bildirimleri (Google Workspace) ve Gmail üzerinden gönderim için
+                Google, büro Outlook / Microsoft 365 bağladıysa gönderim
                 için Microsoft. Bu aktarımlar KVKK m.9 uyarınca, Kurulca ilan
                 edilen standart sözleşmeler akdedilerek ve Kurula bildirilerek yapılır. Güncel liste, her
                 sağlayıcıya hangi verinin gittiğiyle birlikte{' '}

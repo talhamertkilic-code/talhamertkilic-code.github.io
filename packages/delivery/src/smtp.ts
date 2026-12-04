@@ -28,8 +28,17 @@ export interface SmtpOptions {
   now?: () => Date;
 }
 
+/**
+ * The real connection, for a caller that has to check it or close it: the
+ * setup command verifies the login before sending anything, and a one-off
+ * process must close the pool or it never exits.
+ */
+export function createSmtpTransport(url: string): Transporter {
+  return nodemailer.createTransport(transportOptions(url));
+}
+
 export function createSmtpSender(options: SmtpOptions): EmailSender {
-  const transport = options.transport ?? nodemailer.createTransport(transportOptions(options.url));
+  const transport = options.transport ?? createSmtpTransport(options.url);
 
   const now = options.now ?? (() => new Date());
 
@@ -41,13 +50,19 @@ export function createSmtpSender(options: SmtpOptions): EmailSender {
       // keeps a newline from becoming a Bcc - apply here too.
       const raw = buildMimeMessage({ ...email, from: options.from }, { now: now() });
 
+      // Nodemailer does not read the headers of a raw message: left to itself it
+      // invents a Message-ID for its reply that appears nowhere in the message
+      // we sent, so the id we reported could not be found in any mailbox.
+      const messageId = /^Message-ID: (<[^>\r\n]+>)/m.exec(raw)?.[1];
+
       try {
         const result = await transport.sendMail({
           envelope: { from: options.from.address, to: [email.to.address] },
           raw,
+          ...(messageId ? { messageId } : {}),
         });
 
-        const id = (result as { messageId?: string }).messageId;
+        const id = messageId ?? (result as { messageId?: string }).messageId;
         if (!id) {
           // Accepted but unidentifiable. Not retried: a retry would deliver a
           // second copy, and a duplicate is what the recipient notices.
@@ -83,6 +98,7 @@ export function transportOptions(url: string): {
   host: string;
   port: number;
   secure: boolean;
+  requireTLS: boolean;
   auth?: { user: string; pass: string };
   connectionTimeout: number;
   greetingTimeout: number;
@@ -99,6 +115,10 @@ export function transportOptions(url: string): {
     // handshake that never completes or credentials sent in the clear.
     port: Number(parsed.port) || (secure ? 465 : 587),
     secure,
+    // STARTTLS is otherwise opportunistic: a server - or anything between us
+    // and it - that simply does not offer it gets the login in the clear. Only
+    // a server on this machine (a test's) is spared.
+    requireTLS: !secure && !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname),
     ...(parsed.username
       ? {
           auth: {
@@ -137,4 +157,103 @@ function isRetryable(error: unknown): boolean {
 function isAuthFailure(error: unknown): boolean {
   const code = (error as { responseCode?: number })?.responseCode;
   return code === 535 || code === 530 || (error as { code?: string })?.code === 'EAUTH';
+}
+
+/**
+ * What is wrong with a connection string before any socket is opened.
+ *
+ * Every one of these is a setting that does not fail loudly: the wrong port
+ * hangs until the timeout, a From the account does not own is quietly rewritten
+ * by Gmail, and a link to localhost reaches the lawyer as a dead link.
+ */
+export function smtpSettingsWarnings(input: {
+  url: string;
+  fromAddress: string;
+  publicBaseUrl: string;
+}): string[] {
+  const warnings: string[] = [];
+  let parsed: URL;
+  try {
+    parsed = new URL(input.url);
+  } catch {
+    return ['SMTP_URL okunamadı. Biçim: smtps://kullanici:sifre@sunucu:465'];
+  }
+
+  if (parsed.protocol !== 'smtp:' && parsed.protocol !== 'smtps:') {
+    warnings.push(`SMTP_URL "${parsed.protocol}//" ile başlıyor; smtps:// (465) ya da smtp:// (587) olmalı.`);
+  }
+  const options = transportOptions(input.url);
+  if (options.port === 465 && !options.secure) {
+    warnings.push('Port 465 doğrudan TLS ister: adres smtp:// değil smtps:// ile başlamalı.');
+  }
+  if (options.port === 587 && options.secure) {
+    warnings.push('Port 587 STARTTLS kullanır: adres smtps:// değil smtp:// ile başlamalı.');
+  }
+
+  const user = options.auth?.user ?? '';
+  if (/\s/.test(options.auth?.pass ?? '')) {
+    warnings.push('Şifrede boşluk var. Google uygulama şifresini dörtlü gruplar hâlinde gösterir; boşlukları silip yazın.');
+  }
+
+  const gmail = /(^|\.)gmail\.com$/i.test(options.host) || /(^|\.)googlemail\.com$/i.test(options.host);
+  if (gmail && options.host !== 'smtp-relay.gmail.com' && user && user.toLowerCase() !== input.fromAddress.toLowerCase()) {
+    warnings.push(
+      `Gönderen (${input.fromAddress}) oturum açan hesaptan (${user}) farklı. Gmail, hesapta "farklı adresten gönder" ` +
+        'olarak tanımlı değilse gönderen adresini sessizce oturum açan hesapla değiştirir.',
+    );
+  }
+
+  try {
+    const base = new URL(input.publicBaseUrl);
+    if (['localhost', '127.0.0.1', '::1'].includes(base.hostname)) {
+      warnings.push(
+        `PUBLIC_BASE_URL ${input.publicBaseUrl}: e-postadaki "panele git" ve "bildirim ayarları" bağlantıları ` +
+          'yalnızca bu bilgisayarda açılır. Canlıda alan adı yazılmalı.',
+      );
+    }
+  } catch {
+    warnings.push('PUBLIC_BASE_URL okunamadı: e-postadaki bağlantılar bozuk çıkar.');
+  }
+
+  return warnings;
+}
+
+/**
+ * A failed connection, said in the terms of the thing to go and fix.
+ *
+ * Nodemailer's own messages name the protocol step ("Invalid login: 535-5.7.8")
+ * and not the setting behind it; the person reading this is standing in front
+ * of an admin console, not an SMTP transcript.
+ */
+export function describeSmtpFailure(error: unknown): string {
+  const code = (error as { code?: string })?.code ?? '';
+  const responseCode = (error as { responseCode?: number })?.responseCode;
+  const message = error instanceof Error ? error.message : String(error);
+
+  if (isAuthFailure(error)) {
+    return (
+      'Sunucu kullanıcı adını ya da şifreyi kabul etmedi. Google Workspace için: kullanıcı adı tam adres ' +
+      '(ör. bildirim@mevzudar.com), şifre hesabın kendi şifresi değil 16 harfli uygulama şifresi olmalı; ' +
+      'uygulama şifresi yalnızca 2 adımlı doğrulama açık hesapta oluşturulabilir.'
+    );
+  }
+  if (code === 'EDNS' || /ENOTFOUND|EAI_AGAIN/.test(message)) {
+    return 'Sunucu adı bulunamadı. SMTP_URL içindeki sunucu adını kontrol edin (Google Workspace: smtp.gmail.com).';
+  }
+  if (code === 'ETIMEDOUT' || code === 'ECONNREFUSED' || /timeout/i.test(message)) {
+    return (
+      'Sunucuya bağlanılamadı ya da cevap gelmedi. Port yanlış olabilir (465 → smtps://, 587 → smtp://) ' +
+      'ya da bu ağ giden SMTP bağlantısını engelliyor olabilir.'
+    );
+  }
+  if (/wrong version number|ssl3_get_record|unknown protocol/i.test(message)) {
+    return 'Şifreleme türü porta uymuyor: 465 için smtps://, 587 için smtp:// kullanın.';
+  }
+  if (/certificate|self.signed|UNABLE_TO_VERIFY/i.test(message)) {
+    return 'Sunucunun TLS sertifikası doğrulanamadı. Komut --use-system-ca ile çalıştırılmalı; sorun sürerse sağlayıcıya bakın.';
+  }
+  if (typeof responseCode === 'number' && responseCode >= 500) {
+    return `Sunucu iletiyi kalıcı olarak reddetti (${responseCode}). Ayrıntı: ${message}`;
+  }
+  return `Gönderim başarısız: ${message}`;
 }

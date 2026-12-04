@@ -33,6 +33,13 @@ export interface OutboundEmail {
    */
   unsubscribeUrl: string;
   unsubscribeMailto?: string | undefined;
+  /**
+   * Whether a bare POST to `unsubscribeUrl` unsubscribes (RFC 8058). True unless
+   * said otherwise, because the client digest's URL does exactly that. Our own
+   * notifications link to a settings page behind sign-in: declaring one-click
+   * there makes Gmail tell the lawyer "unsubscribed" while the mail keeps coming.
+   */
+  oneClickUnsubscribe?: boolean | undefined;
   /** For the Message-ID domain; falls back to the sender's own domain. */
   messageIdDomain?: string | undefined;
 }
@@ -145,7 +152,7 @@ export function buildMimeMessage(email: OutboundEmail, options: BuildOptions = {
     // link rather than an unsubscribe button, and the reader reaches for the
     // spam button instead - which costs the firm's own domain reputation.
     `List-Unsubscribe: ${unsubscribeTargets}`,
-    'List-Unsubscribe-Post: List-Unsubscribe=One-Click',
+    ...(email.oneClickUnsubscribe === false ? [] : ['List-Unsubscribe-Post: List-Unsubscribe=One-Click']),
     // Says plainly that this is a bulk message. Hiding it is what gets a sender
     // classified as one that hides things.
     'Precedence: bulk',
