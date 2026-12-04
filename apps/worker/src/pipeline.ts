@@ -219,6 +219,13 @@ async function robotsVerdictFor(
   };
 }
 
+/** How to ask, when a GET is not how the institution publishes. */
+export interface FetchRequest {
+  method: 'GET' | 'POST';
+  body?: string;
+  contentType?: string;
+}
+
 export type PoliteResult<T> =
   | { ok: true; value: T }
   | { ok: false; reason: PoliteFailure };
@@ -350,6 +357,12 @@ async function runFetch<T>(
   strategy: 'structured' | 'browser' = 'structured',
   /** What proves the list arrived, for the browser channel. Ignored otherwise. */
   browserWait?: { selector?: string; settleMs?: number } | undefined,
+  /**
+   * A POST, for institutions whose public data is the answer to a search rather
+   * than a page. Same lease, same budget, same robots verdict: the method does
+   * not change what a request costs the institution.
+   */
+  request?: FetchRequest | undefined,
 ): Promise<PoliteIndexResult<T>> {
   const domain = domainOf(url);
 
@@ -458,6 +471,9 @@ async function runFetch<T>(
       return fetchOnce(url, {
         identity: deps.identity,
         timeoutMs: 30_000,
+        ...(request?.method ? { method: request.method } : {}),
+        ...(request?.body !== undefined ? { body: request.body } : {}),
+        ...(request?.contentType ? { contentType: request.contentType } : {}),
         ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
         ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
         ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
@@ -654,8 +670,13 @@ export async function politeFetch<T>(
   crawlRunId: string | null,
   parse: (body: Uint8Array) => T | null | Promise<T | null>,
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
+  strategy: 'structured' | 'browser' = 'structured',
+  request?: FetchRequest | undefined,
+  browserWait?: { selector?: string; settleMs?: number } | undefined,
 ): Promise<PoliteResult<T>> {
-  const result = await runFetch(deps, url, sourceId, crawlRunId, parse, plan, false);
+  const result = await runFetch(
+    deps, url, sourceId, crawlRunId, parse, plan, false, strategy, browserWait, request,
+  );
   if (!result.ok) return result;
   // Unreachable with `conditional` false, and narrowing the type here is
   // cheaper than making every document call site handle an outcome it cannot
@@ -679,8 +700,11 @@ export async function politeFetchIndex<T>(
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
   strategy: 'structured' | 'browser' = 'structured',
   browserWait?: { selector?: string; settleMs?: number } | undefined,
+  request?: FetchRequest | undefined,
 ): Promise<PoliteIndexResult<T>> {
-  return runFetch(deps, url, sourceId, crawlRunId, parse, plan, true, strategy, browserWait);
+  return runFetch(
+    deps, url, sourceId, crawlRunId, parse, plan, true, strategy, browserWait, request,
+  );
 }
 
 export interface ProcessedItem {

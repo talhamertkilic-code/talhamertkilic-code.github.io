@@ -21,6 +21,7 @@ import {
   politeFetch,
   politeFetchIndex,
   PROMPT_VERSION,
+  type FetchRequest,
   type PipelineDeps,
   type PoliteFailure,
   type StoredSummary,
@@ -97,6 +98,21 @@ export interface AnnouncementSourceSpec {
   channel?: 'structured' | 'browser';
   /** What proves the rendered list arrived. Browser channel only. */
   browserWait?: { selector?: string; settleMs?: number };
+  /**
+   * How to ask for a list, when a GET of its URL is not how the institution
+   * publishes it. The Anayasa Mahkemesi's list is the answer to a POST.
+   */
+  indexRequest?: (index: AnnouncementIndex) => FetchRequest & { url?: string };
+  /**
+   * How to ask for one item, and how to read the answer.
+   *
+   * Both or neither. Without them an item is fetched with a GET of its URL and
+   * read as a page or a PDF; with them the item's URL stays the citable one a
+   * lawyer opens, and the request that actually carries its text can go
+   * somewhere else entirely.
+   */
+  itemRequest?: (item: AnnouncementItem) => (FetchRequest & { url: string }) | null;
+  readItem?: (body: Uint8Array) => { title: string | null; bodyText: string } | null;
 }
 
 export interface AnnouncementItemOutcome {
@@ -160,9 +176,10 @@ export async function runAnnouncementSource(
   let anyIndexRead = false;
 
   for (const index of spec.indexes) {
+    const listRequest = spec.indexRequest?.(index);
     const indexResult = await politeFetchIndex(
       deps,
-      index.url,
+      listRequest?.url ?? index.url,
       sourceId,
       crawlRunId,
       (body) => {
@@ -176,6 +193,7 @@ export async function runAnnouncementSource(
       'a',
       spec.channel ?? 'structured',
       spec.browserWait,
+      listRequest,
     );
 
     if (!indexResult.ok) {
@@ -251,6 +269,43 @@ export async function runAnnouncementSource(
       const pdf = await extractPdf(body);
       return pdf.outcome === 'unreadable' ? null : { ...pdf, pdfBytes: body };
     };
+
+    // An institution whose item text is the answer to a request somewhere other
+    // than the item's own URL. The URL stays what a lawyer opens and what we
+    // deduplicate on; the request goes where the text actually is.
+    const itemRequest = spec.itemRequest?.(item) ?? null;
+    if (itemRequest && spec.readItem) {
+      const readItem = spec.readItem;
+      const answered = await politeFetch(
+        deps, itemRequest.url, sourceId, crawlRunId,
+        (body) => readItem(body),
+        'a', 'structured', itemRequest,
+      );
+      if (!answered.ok) {
+        const notes: Record<PoliteFailure, string> = {
+          politeness: 'Nezaket katmanı izin vermedi',
+          fetch: 'Çekilemedi',
+          empty_parse: 'Yanıt geldi ama karar metni yok',
+          robots_excluded: 'robots.txt bu yolu kapatmış — istek yapılmadı',
+        };
+        result.outcomes.push({
+          item, noteTr: notes[answered.reason], summaries: 0, draftIds: [], costUsd: 0,
+        });
+        continue;
+      }
+      const unit = {
+        url: item.url,
+        title: item.title || answered.value.title || '(başlıksız)',
+        text: answered.value.bodyText,
+      };
+      const unitOutcome = await processUnit(deps, spec, {
+        item, unit, sourceId, styles, classifier, anthropic, bodySource: 'published',
+      });
+      result.totalCostUsd += unitOutcome.costUsd;
+      result.documentsStored += unitOutcome.stored;
+      result.outcomes.push(unitOutcome.outcome);
+      continue;
+    }
 
     let fetched = item.isPdf
       ? await politeFetch(deps, item.url, sourceId, crawlRunId, readPdf)
@@ -524,6 +579,44 @@ async function processUnit(
   const classifyCost = estimateClassify(deps.classifyModel, classifyUsage);
 
   if (classification.audience === 'none' || classification.topics.length === 0) {
+    // Stored, even though nobody is told about it.
+    //
+    // Not storing it was a loop. Everything upstream recognises an already-seen
+    // item by finding it in `documents`; an item classified as irrelevant and
+    // then discarded was never found, so the next pass fetched it again,
+    // classified it again and discarded it again - every pass, for ever, for
+    // exactly the documents least worth a request. Measured on BTK's
+    // institutional news and on the Constitutional Court's pension and
+    // criminal-code decisions, all of which came back as "0 new documents" after
+    // a full fetch and a classifier call.
+    //
+    // The retention policy already expects this: irrelevant documents lose their
+    // body at once and keep their content hash, precisely so the same document
+    // is never processed or paid for twice.
+    let stored = 0;
+    if (!deps.dryRun && sourceId) {
+      const doc = await upsertDocument(deps.db, {
+        sourceId,
+        sourceUrl: unit.url,
+        fetchedFromUrl: item.url,
+        title: unit.title,
+        officialRef: item.officialRef,
+        publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+        retrievedVia: 'structured/a',
+        bodyText: unit.text,
+        bodySource,
+      });
+      if (!doc.alreadyKnown) stored = 1;
+      await upsertTags(deps.db, {
+        documentId: doc.id,
+        audience: classification.audience,
+        topics: classification.topics,
+        urgency: classification.urgency,
+        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
+        confidence: classification.confidence,
+        classifierVersion: deps.classifyModel,
+      });
+    }
     return {
       outcome: {
         ...blank,
@@ -531,7 +624,7 @@ async function processUnit(
         costUsd: classifyCost,
       },
       costUsd: classifyCost,
-      stored: 0,
+      stored,
     };
   }
 

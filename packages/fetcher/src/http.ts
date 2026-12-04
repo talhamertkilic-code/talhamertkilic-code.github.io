@@ -76,6 +76,19 @@ export interface FetchOutcome {
 export interface PoliteFetchOptions {
   identity: CrawlerIdentity;
   timeoutMs?: number;
+  /**
+   * POST, for institutions whose public data sits behind a search endpoint
+   * rather than a page.
+   *
+   * Still "fetch this politely" and nothing more: this module does not know
+   * what the body means. Measured 2026-09-12 on the Anayasa Mahkemesi's decision
+   * database - its list and its decision texts are both answers to a POST, and
+   * the alternative was a headless browser that, loading one decision page, fired
+   * ten API calls in a few seconds and was rate limited on the spot.
+   */
+  method?: 'GET' | 'POST';
+  body?: string;
+  contentType?: string;
   /** Conditional request headers, when the source supports them. */
   ifNoneMatch?: string | undefined;
   ifModifiedSince?: string | undefined;
@@ -98,10 +111,20 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
   const headers = buildHeaders(options.identity, {
     ...(options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : {}),
     ...(options.ifModifiedSince ? { 'If-Modified-Since': options.ifModifiedSince } : {}),
+    ...(options.contentType ? { 'Content-Type': options.contentType } : {}),
+    // A JSON endpoint asked for with an HTML Accept header sometimes answers with
+    // an error page. Say what we want when we know.
+    ...(options.contentType?.includes('json') ? { Accept: 'application/json' } : {}),
   });
 
   try {
-    const response = await doFetch(url, { headers, signal: controller.signal, redirect: 'follow' });
+    const response = await doFetch(url, {
+      method: options.method ?? 'GET',
+      headers,
+      ...(options.body !== undefined ? { body: options.body } : {}),
+      signal: controller.signal,
+      redirect: 'follow',
+    });
     const durationMs = Date.now() - started;
 
     // 304 means nothing changed: a success that carries no body and costs the

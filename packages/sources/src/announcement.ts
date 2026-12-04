@@ -36,8 +36,46 @@ export interface AnnouncementItem {
  * Shared text handling
  * ------------------------------------------------------------------ */
 
+/**
+ * Named entities, as these institutions actually emit them.
+ *
+ * The first version knew six - amp, lt, gt, quot, apos, nbsp - which is the set
+ * every tutorial lists and almost none of what a Turkish government CMS writes.
+ * Measured 2026-09-12 across the recorded fixtures: `&uuml;` ninety-nine times,
+ * `&rsquo;` sixty-five, then `&hellip;`, `&ldquo;`, `&rdquo;`, `&ouml;`,
+ * `&ccedil;`, all passed through undecoded.
+ *
+ * That is not cosmetic. It put "T&uuml;rkiye Cumhuriyeti Emekli Sandığı
+ * Kanunu&rsquo;nun" in front of the classifier, and every citation check is a
+ * verbatim search: a summary quoting "Türkiye" does not match a body that says
+ * "T&uuml;rkiye", so correct summaries fail verification and it looks like the
+ * model's fault.
+ *
+ * So the table covers Latin-1, the typographic punctuation, and the Turkish
+ * letters that have HTML5 names of their own.
+ */
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+
+  // Turkish letters with names of their own (HTML5).
+  gbreve: 'ğ', Gbreve: 'Ğ', scedil: 'ş', Scedil: 'Ş', inodot: 'ı', imath: 'ı', Idot: 'İ',
+
+  // Latin-1, which is where ç, ö and ü live.
+  ccedil: 'ç', Ccedil: 'Ç', ouml: 'ö', Ouml: 'Ö', uuml: 'ü', Uuml: 'Ü',
+  acirc: 'â', Acirc: 'Â', icirc: 'î', Icirc: 'Î', ucirc: 'û', Ucirc: 'Û',
+  ecirc: 'ê', ocirc: 'ô', agrave: 'à', aacute: 'á', eacute: 'é', egrave: 'è',
+  iacute: 'í', oacute: 'ó', uacute: 'ú', auml: 'ä', Auml: 'Ä', euml: 'ë',
+  iuml: 'ï', atilde: 'ã', ntilde: 'ñ', aring: 'å', szlig: 'ß',
+  times: '×', divide: '÷', deg: '°', plusmn: '±', micro: 'µ', para: '¶',
+  sect: '§', copy: '©', reg: '®', laquo: '«', raquo: '»', middot: '·',
+  frac12: '½', frac14: '¼', frac34: '¾', sup1: '¹', sup2: '²', sup3: '³',
+  ordf: 'ª', ordm: 'º', cent: '¢', pound: '£', euro: '€', yen: '¥', shy: '',
+
+  // Typographic punctuation - the quotes and dashes legal text is full of.
+  lsquo: '‘', rsquo: '’', sbquo: '‚', ldquo: '“', rdquo: '”', bdquo: '„',
+  ndash: '–', mdash: '—', hellip: '…', bull: '•', prime: '′', Prime: '″',
+  lsaquo: '‹', rsaquo: '›', trade: '™', dagger: '†', Dagger: '‡', permil: '‰',
+  ensp: ' ', emsp: ' ', thinsp: ' ', zwnj: '', zwj: '', lrm: '', rlm: '',
 };
 
 /**
@@ -52,7 +90,15 @@ export function decodeEntities(input: string): string {
   return input
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number(dec)))
-    .replace(/&([a-z]+);/gi, (whole, name: string) => ENTITIES[name.toLowerCase()] ?? whole);
+    // Exact case first. Entity names are case-sensitive - `&Uuml;` is Ü and
+    // `&uuml;` is ü - and the first version lowercased every name before looking
+    // it up, which would have printed every capital Ü, Ç and Ö in a title as its
+    // small letter. The lowercase fallback stays only for sites that write
+    // `&NBSP;` and mean the obvious thing.
+    .replace(
+      /&([a-zA-Z][a-zA-Z0-9]{1,9});/g,
+      (whole, name: string) => ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? whole,
+    );
 }
 
 /** Strip tags, decode entities, collapse whitespace. The order matters. */

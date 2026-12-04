@@ -24,6 +24,31 @@ describe('shared announcement helpers', () => {
     expect(decodeEntities('&quot;Veri&quot; &amp; Sicil')).toBe('"Veri" & Sicil');
   });
 
+  it('decodes the named entities a Turkish government CMS actually writes', () => {
+    // Measured across the recorded fixtures: &uuml; ninety-nine times, &rsquo;
+    // sixty-five, none of them decoded by the first version. A summary quoting
+    // "Türkiye" does not verbatim-match a body that says "T&uuml;rkiye", so
+    // correct summaries failed verification and it looked like the model's fault.
+    expect(decodeEntities('T&uuml;rkiye Cumhuriyeti Emekli Sandığı Kanunu&rsquo;nun'))
+      .toBe('Türkiye Cumhuriyeti Emekli Sandığı Kanunu’nun');
+    expect(decodeEntities('&ldquo;Kurul&rdquo; &hellip; &ccedil;&ouml;z&uuml;m'))
+      .toBe('“Kurul” … çözüm');
+    expect(decodeEntities('&gbreve;&scedil;&inodot; &Idot;stanbul')).toBe('ğşı İstanbul');
+  });
+
+  it('keeps capital letters capital', () => {
+    // Entity names are case-sensitive. The first version lowercased them before
+    // the lookup, which would have turned every Ü, Ç and Ö in a title small.
+    expect(decodeEntities('&Uuml;NİVERSİTE &Ccedil;ALIŞMA &Ouml;ZEL')).toBe('ÜNİVERSİTE ÇALIŞMA ÖZEL');
+    expect(decodeEntities('&uuml; &Uuml;')).toBe('ü Ü');
+  });
+
+  it('leaves an entity it does not know exactly as it was', () => {
+    // Guessing would be worse than passing it through: a wrong character inside
+    // a quote fails the verbatim check with no clue as to why.
+    expect(decodeEntities('A &bilinmeyen; B')).toBe('A &bilinmeyen; B');
+  });
+
   it('reads all three date shapes and refuses the ones it cannot', () => {
     expect(parseTurkishDate('22.07.2026 Tarihli')).toBe('2026-07-22');
     expect(parseTurkishDate('Yayımlanma : 09 Eylül 2026 Çarşamba')).toBe('2026-09-09');

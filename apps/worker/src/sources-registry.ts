@@ -1,4 +1,11 @@
 import {
+  AYM_API,
+  aymDetailRequestBody,
+  aymIdFromUrl,
+  aymListRequestBody,
+  looksLikeAymList,
+  parseAymList,
+  readAymDecision,
   looksLikeBtkHaberler,
   looksLikeKosgebDuyurular,
   looksLikeTicaretDuyurular,
@@ -114,6 +121,42 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://www.turkpatent.gov.tr/duyurular', labelTr: 'Duyurular' }],
     parse: parseTurkpatentDuyurular,
     looksLikeIndex: looksLikeTurkpatentDuyurular,
+  },
+  {
+    key: 'aym-kararlar',
+    nameTr: 'Anayasa Mahkemesi',
+    // Norm review: the decisions that strike down or uphold a provision of a law.
+    // When the Court annuls an article, every contract and every client position
+    // built on it changes the day the annulment takes effect.
+    //
+    // On the structured channel, and the reason is worth keeping. The decision
+    // pages are an application shell, and the browser was pointed at them first
+    // - which is how it was found that the app reads everything from one public
+    // endpoint that answers a plain POST, and that loading a single decision the
+    // app fired ten calls in a few seconds and got `429 Too Many Requests`. The
+    // browser would have had us throttled by the Constitutional Court's database
+    // on the first page. One request at a time, five seconds apart, does not.
+    indexes: [{ url: AYM_API, labelTr: 'Norm Denetimi Kararları' }],
+    indexRequest: () => ({
+      url: AYM_API,
+      method: 'POST',
+      body: aymListRequestBody('NormDenetimi'),
+      contentType: 'application/json',
+    }),
+    parse: (json) => parseAymList(json, 'NormDenetimi'),
+    looksLikeIndex: looksLikeAymList,
+    itemRequest: (item) => {
+      const id = aymIdFromUrl(item.url);
+      return id
+        ? {
+            url: AYM_API,
+            method: 'POST',
+            body: aymDetailRequestBody(id, 'NormDenetimi'),
+            contentType: 'application/json',
+          }
+        : null;
+    },
+    readItem: (body) => readAymDecision(new TextDecoder('utf-8').decode(body)),
   },
   {
     key: 'tcmb',
