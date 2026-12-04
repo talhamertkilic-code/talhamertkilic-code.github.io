@@ -63,8 +63,30 @@ const envSchema = z.object({
   OPENAI_API_KEY: z.string().min(1),
   OPENAI_MODEL_CLASSIFY: z.string().default('gpt-5.6-luna'),
 
+  /**
+   * The address institutions reach us at, sent on every crawler request.
+   *
+   * It has to be an address that actually receives mail. The whole reason the
+   * identity travels in `From` and `X-Crawler-Info` rather than in a bot name -
+   * measured: a bot name in the User-Agent gets dropped by the Gazette's WAF -
+   * is so an institution that wants us to stop has somebody to tell. A `From`
+   * pointing at a domain we have not registered yet bounces, which is worse than
+   * no header at all: it looks like an address and answers nobody.
+   */
   CRAWLER_CONTACT_EMAIL: z.email(),
   CRAWLER_INFO_URL: z.url(),
+  /**
+   * Where a firm asking about Partner reaches a person.
+   *
+   * Partner is priced by conversation (`plans.pricing_mode = 'contact'`), so
+   * these are not decoration - they are the mechanism of the top tier. Two
+   * channels because a firm that has not signed anything yet will use whichever
+   * it already has open, and a single address that goes unwatched for a day is
+   * how a commercial conversation dies before it starts.
+   */
+  CONTACT_EMAIL: z.email(),
+  /** Optional: absent simply means the panel offers one channel instead of two. */
+  CONTACT_INSTAGRAM_URL: z.url().optional(),
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(5000),
   CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
 

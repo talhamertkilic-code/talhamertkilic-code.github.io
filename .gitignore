@@ -26,3 +26,9 @@ Thumbs.db
 *.pem
 *.key
 service-account*.json
+
+# Screenshots and pasted images land in the repo root by accident; they are not
+# part of the project and a stray one in a commit is noise nobody removes.
+*.png
+*.jpg
+*.jpeg

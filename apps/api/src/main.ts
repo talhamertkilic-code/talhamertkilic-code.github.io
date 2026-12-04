@@ -46,7 +46,18 @@ import {
   patchNotificationSettings,
 } from './notification-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
-import { getMe, postSignUp } from './onboarding-routes.js';
+import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
+import {
+  deleteInvitation,
+  deleteMember,
+  getMembers,
+  getPartnerInquiries,
+  patchMemberRole,
+  postAcceptInvitation,
+  postInvite,
+  postPartnerInquiry,
+  type MemberDeps,
+} from './member-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -191,8 +202,16 @@ function limited(
  * list. Both need the same thing the KVKK routes do - a verified token and an
  * RLS-bound connection - so they share the configuration.
  */
-const product: (DraftDeps & ClientDeps) | null = auth
-  ? { db: db.app, auth, log: (event) => logger.info(event) }
+const product: (DraftDeps & ClientDeps & OnboardingDeps) | null = auth
+  ? {
+      db: db.app,
+      auth,
+      contact: {
+        email: config.CONTACT_EMAIL,
+        instagram: config.CONTACT_INSTAGRAM_URL,
+      },
+      log: (event) => logger.info(event),
+    }
   : null;
 
 /**
@@ -208,6 +227,32 @@ const domainSettings: DomainDeps | null = product
       auth: product.auth,
       cnameTarget: `abonelik.${new URL(config.PUBLIC_BASE_URL).hostname}`,
       ourHost: new URL(config.PUBLIC_BASE_URL).hostname,
+      log: (event) => logger.info(event),
+    }
+  : null;
+
+/**
+ * The people in a firm.
+ *
+ * `publicBaseUrl` is where an invitation link points, and the panel's own
+ * origin: the owner receives the link and passes it on themselves, because our
+ * outbound mail is deliberately off.
+ *
+ * Accepting runs on the owner connection rather than `db.app`. The person
+ * accepting has no membership yet, so there is no tenant context to set and the
+ * invitation row is invisible to any policy-scoped query; every check lives
+ * inside `app.accept_invitation`, which is SECURITY DEFINER for that reason.
+ */
+const members: MemberDeps | null = auth
+  ? {
+      db: db.app,
+      acceptDb: db.owner,
+      auth,
+      publicBaseUrl: config.PUBLIC_BASE_URL,
+      contact: {
+        email: config.CONTACT_EMAIL,
+        instagram: config.CONTACT_INSTAGRAM_URL,
+      },
       log: (event) => logger.info(event),
     }
   : null;
@@ -348,7 +393,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   // The front door. The only endpoints a valid token with no firm behind it may
   // reach: everything below resolves a membership and refuses without one, which
   // is a closed loop for somebody who has just created an account.
-  if (url.pathname === '/baslangic' || url.pathname === '/ben') {
+  if (url.pathname === '/baslangic' || url.pathname === '/ben' || url.pathname === '/davet/kabul') {
     if (!product) {
       send(res, {
         status: 501,
@@ -370,6 +415,14 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         send(res, await postSignUp(product, req.headers.authorization, await readJsonBody(req)));
         return;
       }
+      // Joining an existing firm: a valid token and no membership, which is the
+      // same state as signing up and the same reason it lives out here.
+      if (url.pathname === '/davet/kabul' && method === 'POST' && members) {
+        send(res, await postAcceptInvitation(
+          members, req.headers.authorization, await readJsonBody(req),
+        ));
+        return;
+      }
     } catch (error) {
       const response = bodyErrorResponse(error) ?? authErrorResponse(error);
       if (response) { send(res, response); return; }
@@ -381,6 +434,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     url.pathname.startsWith('/taslaklar') ||
     url.pathname.startsWith('/muvekkiller') ||
     url.pathname.startsWith('/mevzuat/') ||
+    url.pathname.startsWith('/uyeler') ||
     url.pathname.startsWith('/ayarlar/')
   ) {
     if (!product) {
@@ -464,6 +518,50 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       if (url.pathname === '/mevzuat/guncellenenler' && method === 'GET') {
         send(res, await getLegislationUpdates(product, req.headers.authorization, url.searchParams));
         return;
+      }
+
+      if (members) {
+        if (url.pathname === '/uyeler' && method === 'GET') {
+          send(res, await getMembers(members, req.headers.authorization));
+          return;
+        }
+        // Partner is priced by conversation, so this is the tier's mechanism
+        // rather than a form. Matched before the :id routes, since "partner-talep"
+        // is not a uuid but the reader should not have to work that out.
+        if (url.pathname === '/uyeler/partner-talep') {
+          if (method === 'POST') {
+            send(res, await postPartnerInquiry(
+              members, req.headers.authorization, await readJsonBody(req),
+            ));
+            return;
+          }
+          if (method === 'GET') {
+            send(res, await getPartnerInquiries(members, req.headers.authorization));
+            return;
+          }
+        }
+        if (url.pathname === '/uyeler/davet' && method === 'POST') {
+          send(res, await postInvite(members, req.headers.authorization, await readJsonBody(req)));
+          return;
+        }
+        const invitePath = /^\/uyeler\/davet\/([0-9a-f-]{36})$/.exec(url.pathname);
+        if (invitePath?.[1] && method === 'DELETE') {
+          send(res, await deleteInvitation(members, req.headers.authorization, invitePath[1]));
+          return;
+        }
+        const memberPath = /^\/uyeler\/([0-9a-f-]{36})$/.exec(url.pathname);
+        if (memberPath?.[1]) {
+          if (method === 'DELETE') {
+            send(res, await deleteMember(members, req.headers.authorization, memberPath[1]));
+            return;
+          }
+          if (method === 'PATCH') {
+            send(res, await patchMemberRole(
+              members, req.headers.authorization, memberPath[1], await readJsonBody(req),
+            ));
+            return;
+          }
+        }
       }
 
       const clientPath = /^\/muvekkiller(?:\/([0-9a-f-]{36}))?$/.exec(url.pathname);

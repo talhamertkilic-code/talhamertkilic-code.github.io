@@ -171,6 +171,10 @@ export interface CurrentContext {
   /** How many sources are switched on, and how many exist to switch on. */
   activeSourceCount: number;
   availableSourceCount: number;
+  /** Seats the plan allows. Null means negotiated - Partner. */
+  seatLimit: number | null;
+  /** Members plus outstanding invitations. */
+  seatsUsed: number;
 }
 
 /**
@@ -201,6 +205,8 @@ export async function currentContext(
     dpa_accepted_at: Date | null;
     active_sources: number;
     available_sources: number;
+    seat_limit: number | null;
+    seats_used: number;
   }>(sql`
     select
       u.id as user_id, u.email, u.full_name,
@@ -215,7 +221,12 @@ export async function currentContext(
         join sources src on src.id = os.source_id
         where os.org_id = o.id and os.is_enabled and src.status = 'active'
       ) as active_sources,
-      (select count(*)::int from sources where status = 'active') as available_sources
+      (select count(*)::int from sources where status = 'active') as available_sources,
+      -- From app.seat_limit rather than from the plan key, because it does one
+      -- thing the key alone cannot: a firm with no live subscription falls back
+      -- to the Solo ceiling rather than to unlimited.
+      app.seat_limit(o.id) as seat_limit,
+      app.seats_in_use(o.id) as seats_used
     from users u
     join memberships m on m.user_id = u.id
     join organizations o on o.id = m.org_id
@@ -245,6 +256,8 @@ export async function currentContext(
     dpaAcceptedAt: row.dpa_accepted_at,
     activeSourceCount: Number(row.active_sources),
     availableSourceCount: Number(row.available_sources),
+    seatLimit: row.seat_limit ?? null,
+    seatsUsed: Number(row.seats_used),
   };
 }
 

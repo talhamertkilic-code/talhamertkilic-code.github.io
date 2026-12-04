@@ -20,6 +20,12 @@ import type { HttpResponse } from './unsubscribe.js';
 export interface OnboardingDeps {
   db: Database;
   auth: AuthProvider;
+  /**
+   * How a firm reaches a person about Partner. Carried here so the panel's first
+   * request has everything it needs to draw the plan card - including the top
+   * tier, whose whole content is "talk to us".
+   */
+  contact?: { email: string; instagram?: string | undefined } | undefined;
   log?: (event: Record<string, unknown>) => void;
 }
 
@@ -145,6 +151,21 @@ export async function getMe(
       // panel uses it to decide what to draw and never to decide what is allowed.
       muvekkileGonderim: context.clientDeliveryEnabled,
     },
+    koltuklar: {
+      // Null means negotiated rather than infinite. Partner's seat count is part
+      // of the same conversation as its price.
+      sinir: context.seatLimit,
+      kullanilan: context.seatsUsed,
+      kalan: context.seatLimit === null ? null : Math.max(0, context.seatLimit - context.seatsUsed),
+    },
+    ...(deps.contact
+      ? {
+          iletisim: {
+            eposta: deps.contact.email,
+            ...(deps.contact.instagram ? { instagram: deps.contact.instagram } : {}),
+          },
+        }
+      : {}),
     kaynaklar: {
       acik: context.activeSourceCount,
       toplam: context.availableSourceCount,

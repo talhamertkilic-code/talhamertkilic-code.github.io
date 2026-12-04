@@ -158,6 +158,38 @@ async function run(databaseUrl: string): Promise<number> {
     `) {
       record('unindexed-fk', `${row.tbl}.${row.conname}`);
     }
+
+    /*
+     * A touch trigger on a table that has no `updated_at`.
+     *
+     * `app.touch_updated_at` assigns `NEW.updated_at`, and plpgsql resolves that
+     * when the trigger fires rather than when it is created. So CREATE TRIGGER
+     * succeeds, the migration applies, the schema looks right, tests that never
+     * update the table pass - and the first real UPDATE fails with
+     * `column "updated_at" of relation "..." does not exist`.
+     *
+     * Measured on `invitations`: created with the trigger and without the column,
+     * and it took a live revoke to find. Exactly the class this audit exists for -
+     * something no compiler and no test sees, because the truth is in the database.
+     */
+    for (const row of await sql<{ tbl: string; tgname: string }[]>`
+      select c.relname as tbl, t.tgname
+      from pg_trigger t
+      join pg_class c on c.oid = t.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      join pg_proc p on p.oid = t.tgfoid
+      where not t.tgisinternal
+        and n.nspname = 'public'
+        and p.proname = 'touch_updated_at'
+        and not exists (
+          select 1 from pg_attribute a
+          where a.attrelid = c.oid and a.attname = 'updated_at' and a.attnum > 0
+            and not a.attisdropped
+        )
+      order by 1, 2
+    `) {
+      record('touch-trigger-without-column', `${row.tbl}.${row.tgname}`);
+    }
   } finally {
     await sql.end({ timeout: 5 });
   }
