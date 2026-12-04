@@ -10,6 +10,8 @@ import {
   type RateLimitRule,
 } from '@mr/core';
 import { assertRlsIsEnforced, createDatabase, honourUnsubscribe } from '@mr/db';
+import { CRAWLER_UA } from '@mr/fetcher';
+import { botPage } from './bot-page.js';
 import pino from 'pino';
 import {
   authErrorResponse,
@@ -330,6 +332,28 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Watched externally: an alerting system inside the thing it monitors cannot
     // report its own death.
     send(res, { status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    return;
+  }
+
+  /**
+   * The page every request we make points at, in X-Crawler-Info.
+   *
+   * Public and unauthenticated because the reader is somebody in an
+   * institution's IT unit who has just found our traffic in a log. Requiring
+   * anything of them would defeat the purpose: this exists so they can check who
+   * we are without having to ask us.
+   */
+  if (url.pathname === '/bot' && (method === 'GET' || method === 'HEAD')) {
+    const refused = limited(req, RATE_LIMITS.unsubscribe, 'bot');
+    if (refused) { send(res, refused); return; }
+    send(res, await botPage({
+      db: db.app,
+      contactEmail: config.CRAWLER_CONTACT_EMAIL,
+      infoUrl: config.CRAWLER_INFO_URL,
+      userAgent: CRAWLER_UA,
+      minDelayMs: config.CRAWLER_MIN_DELAY_MS,
+      maxConcurrencyPerDomain: config.CRAWLER_MAX_CONCURRENCY_PER_DOMAIN,
+    }));
     return;
   }
 

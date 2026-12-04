@@ -174,6 +174,7 @@ function routedSegments(source: string): string[] {
 /** Reachable without a bearer token, each for a stated reason. */
 const PUBLIC: Record<string, string> = {
   abonelik: 'one-click unsubscribe from an email; the token in the link is the credential',
+  bot: "the crawler identity page, which every request we make names in X-Crawler-Info; requiring anything of the reader would defeat it",
   baslangic: 'sign-up, which runs before there is a membership to check',
   davet: 'accepting an invitation, same',
   kvkk: 'the data-subject request form is for people who are not users',

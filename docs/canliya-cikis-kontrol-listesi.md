@@ -47,8 +47,10 @@ eksikse crawler dürüst değil, sadece dürüst görünüyor demektir.
 
 | # | Yapılacak | Not |
 |---|---|---|
-| 2.1 | `CRAWLER_INFO_URL` adresi **gerçekten yayında olmalı** | Her istekte bu adresi gönderiyoruz; açılmıyorsa kimlik iddiamız boş. **Şu an açılmıyor:** `https://mevzudar.com/bot` kayıtlı olmayan bir alan adına bakıyor (madde 0.1) |
-| 2.2 | `/bot` sayfası: kim olduğumuz, hangi IP, hangi sıklık, iletişim, durdurma talebi formu | Kurum oraya bakacak |
+| 2.1 | `CRAWLER_INFO_URL` adresi **gerçekten yayında olmalı** | Her istekte bu adresi gönderiyoruz; açılmıyorsa kimlik iddiamız boş. **Sayfa yazıldı** (2026-09-11, `GET /bot`), ama hâlâ `https://mevzudar.com/bot`'a bakıyor ve o alan adı kayıtlı değil (madde 0.1). Alan adı alınıp API yayına girdiği anda çalışır |
+| 2.2 | ~~`/bot` sayfası~~ **yazıldı** | `apps/api/src/bot-page.ts`. Sayıları elle yazılmadı: gecikme, eşzamanlılık, User-Agent ve kaynak listesi çalışan sistemden üretiliyor — hızı değiştirirsen sayfa da değişiyor. User-Agent'ı ve neden "bot" yazmadığını açıkça yayımlıyor, çünkü kimliği taşıyan başlıklar ancak istek düşürülmezse ulaşır |
+| 2.2b | **IP hâlâ yazılmıyor** — sabit çıkış IP'si yok (madde 2.4) | Sayfaya olmayan bir IP yazmak, kimlik sayfasının tek işini bozar. IP sabitlendiğinde sayfaya eklenmeli |
+| 2.2c | Sayfadaki söz: durdurma talebi **aynı iş günü** içinde uygulanır | Bu bir taahhüt ve madde 2.3'e bağlı: kutu izlenmiyorsa söz tutulamaz |
 | 2.3 | `CRAWLER_CONTACT_EMAIL` kutusu **izlenmeli** | İtiraz gelirse görmemiz gerekiyor. Şu an `infomevzudar@gmail.com` — gerçekten posta alan bir adres. Önceki değer `bot@mevzudar.com` idi ve o alan adı kayıtlı değil: cevap yazan kuruma bounce dönerdi, yani kimlik başlığı cevapsız bir adres gösteriyordu |
 | 2.4 | Sabit çıkış IP'si + ters DNS (`crawler.<alanadi>`) | Kurumun whitelist'lemesi için |
 | 2.5 | Kurumların BİM birimlerine yazılı bildirim | Kim olduğumuz, IP, istek profili |
@@ -66,7 +68,7 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 |---|---|---|
 | Resmî Gazete | ✅ aktif | Fihrist + HTML kalem + PDF. Taranmış görüntü PDF'ler `image_only` olarak kaydedilir, özetlenmez |
 | Mevzuat Bilgi Sistemi | ✅ aktif | "BUGÜN GÜNCELLENENLER" — hangi konsolide metnin değiştiği |
-| TÜİK | ⛔ hesap gerekiyor | **Yapılacak:** `nsiws.tuik.gov.tr` SDMX servisi gerçek ama 401 dönüyor; TÜİK hesabı/API kimliği alınmalı. Öncelik TÜFE (kira artış tavanı, TBK m.344) |
+| TÜİK | ⛔ SDMX servisi kapalı | `nsiws.tuik.gov.tr` gerçek bir SDMX servisi ama 401 dönüyor. **Önceki satır "hesap alınmalı" diyordu; bu bir çıkarımdı, ölçüm değil** — o servisin kurum dışına kimlik verip vermediği bilinmiyor. Ölçülmemiş asıl yol: TÜFE haber bülteni açık ve ilan edilmiş takvimle yayımlanıyor, yapısal olarak çekilebilir mi? Öncelik TÜFE, çünkü kira artış tavanı 12 aylık ortalamaya bağlı (TBK m.344) |
 | TCMB | ⛔ tarayıcı gerekir | Duyuru listesi JS ile geliyor, RSS ve sitemap yok |
 | GİB | ⛔ tarayıcı gerekir | Next.js SPA; robots.txt'teki sitemap iç pod adına işaret ediyor |
 | Diğer 18 kaynak | ⛔ adaptör yok | Çoğu SPA olma ihtimali yüksek |
