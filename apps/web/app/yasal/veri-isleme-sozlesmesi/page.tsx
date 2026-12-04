@@ -129,8 +129,8 @@ export default function DpaPage() {
               <li>Kiracı ayrımı veritabanında satır düzeyinde uygulanır; bir büro başka bir büronun kaydını göremez.</li>
               <li>Uygulama veritabanına yetkisi kısıtlı bir rolle bağlanır; bu kısıtın açık olduğu her açılışta doğrulanır.</li>
               <li>Aktarımda TLS; durağan hâlde disk düzeyinde şifreleme.</li>
-              <li>Gmail erişim anahtarları ayrıca alan düzeyinde AES-256-GCM ile şifrelenir; anahtar veritabanından ayrı tutulur.</li>
-              <li>Gmail’de yalnızca gönderme izni istenir; posta kutusu okunamaz.</li>
+              <li>Posta kutusu erişim anahtarları ayrıca alan düzeyinde AES-256-GCM ile şifrelenir; anahtar veritabanından ayrı tutulur.</li>
+              <li>Gmail’de ve Outlook / Microsoft 365’te yalnızca gönderme izni istenir; posta kutusu okunamaz.</li>
               <li>Kim, ne zaman, hangi kayda ne yaptı: değiştirilemez denetim kaydı, 3 yıl.</li>
               <li>Uygulama kayıtlarına e-posta adresi yazılmaz; gerekiyorsa takma ad kullanılır.</li>
               <li>Kuyruk mesajları kişisel veri taşımaz, yalnızca kimlik taşır.</li>
@@ -156,8 +156,9 @@ export default function DpaPage() {
             <p>
               Müvekkil verisi, veritabanı sağlayıcısının Avrupa Birliği’ndeki (Frankfurt) sunucularında tutulur.
               Bu aktarım KVKK m.9 uyarınca Kurulca ilan edilen standart sözleşme akdedilerek ve Kurula bildirilerek
-              yapılır. Veri yapay zekâ sağlayıcısına aktarılmaz. Büro’nun Gmail hesabı üzerinden yapılan gönderimde
-              ileti, Büro’nun kendi Google hesabından çıkar.
+              yapılır. Veri yapay zekâ sağlayıcısına aktarılmaz. Gönderimde ileti Büro’nun kendi posta kutusundan
+              çıkar: Gmail bağlandıysa Büro’nun Google hesabından, Outlook / Microsoft 365 bağlandıysa Büro’nun
+              Microsoft hesabından.
             </p>
           ),
         },

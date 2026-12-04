@@ -34,6 +34,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     markDeliverySent: vi.fn(),
     markDeliveryFailed: vi.fn(),
     cancelDelivery: vi.fn(),
+    storeRotatedRefreshToken: vi.fn(),
   };
 });
 
@@ -57,6 +58,9 @@ const config = {
   TOKEN_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
   GOOGLE_OAUTH_CLIENT_ID: 'client',
   GOOGLE_OAUTH_CLIENT_SECRET: 'secret',
+  MICROSOFT_OAUTH_CLIENT_ID: 'ms-client',
+  MICROSOFT_OAUTH_CLIENT_SECRET: 'ms-secret',
+  MICROSOFT_OAUTH_TENANT_ID: 'common',
   PUBLIC_BASE_URL: 'https://example.test',
 } as unknown as Config;
 
@@ -70,6 +74,7 @@ const sendable = {
   unsubscribe_token: 'tok-1',
   email_account_id: 'acc-1',
   sender_address: 'buro@example.com',
+  provider: 'gmail',
   refresh_token_ciphertext: 'sealed',
   token_key_version: 1,
   scopes_granted: ['https://www.googleapis.com/auth/gmail.send'],
@@ -130,7 +135,9 @@ vi.mock('@mr/delivery', async (importOriginal) => {
   return {
     ...actual,
     refreshAccessToken: vi.fn().mockResolvedValue({ accessToken: 'token' }),
+    refreshMicrosoftToken: vi.fn().mockResolvedValue({ accessToken: 'ms-token', rotatedRefreshToken: 'rotated' }),
     createGmailSender: vi.fn(),
+    createMicrosoftSender: vi.fn(),
   };
 });
 
@@ -281,6 +288,63 @@ describe('sending one delivery', () => {
     expect(written).not.toContain('muvekkil@example.com');
     expect(written).not.toContain('Ayşe');
     expect(written).toContain('msg-1');
+  });
+
+  /**
+   * Outlook and Microsoft 365: the same gates, the other provider's scope,
+   * token endpoint and sender - and the refresh token Microsoft rotates to is
+   * sealed and stored before anything is sent.
+   */
+  it('sends through Microsoft for a Microsoft account, keeping the rotated refresh token first', async () => {
+    const s = await stubs();
+    s['loadSendableDelivery']?.mockResolvedValue({
+      ...sendable,
+      provider: 'microsoft',
+      scopes_granted: ['https://graph.microsoft.com/Mail.Send', 'openid', 'email'],
+    });
+    const order: string[] = [];
+    s['storeRotatedRefreshToken']?.mockImplementation(async () => {
+      order.push('store');
+      return true;
+    });
+    const providers: string[] = [];
+    const handler = deliver({
+      senderFor: (_token, provider) => {
+        providers.push(provider);
+        return {
+          provider,
+          send: async () => {
+            order.push('send');
+            return { providerMessageId: '<id@buro.example.com>' };
+          },
+        };
+      },
+    });
+
+    const result = await handler(message({ orgId: ORG, deliveryId: DELIVERY }));
+
+    expect(result).toEqual({ ok: true });
+    expect(providers).toEqual(['microsoft']);
+    expect(order).toEqual(['store', 'send']);
+    const stored = s['storeRotatedRefreshToken']?.mock.calls[0]?.[2] as { refreshTokenCiphertext: string };
+    // Sealed, never the token itself.
+    expect(stored.refreshTokenCiphertext).not.toContain('rotated');
+    expect(s['markDeliverySent']).toHaveBeenCalledWith({}, ORG, DELIVERY, '<id@buro.example.com>');
+  });
+
+  it('refuses a Microsoft account whose grant lacks Mail.Send, and one the deployment cannot serve', async () => {
+    const s = await stubs();
+    s['loadSendableDelivery']?.mockResolvedValue({ ...sendable, provider: 'microsoft' });
+    expect(await deliver()(message({ orgId: ORG, deliveryId: DELIVERY }))).toMatchObject({ ok: false, permanent: true });
+
+    s['loadSendableDelivery']?.mockResolvedValue({
+      ...sendable,
+      provider: 'microsoft',
+      scopes_granted: ['https://graph.microsoft.com/Mail.Send'],
+    });
+    const unconfigured = deliver({ config: { ...config, MICROSOFT_OAUTH_CLIENT_ID: undefined } as unknown as Config });
+    const result = await unconfigured(message({ orgId: ORG, deliveryId: DELIVERY }));
+    expect(result).toMatchObject({ ok: false, permanent: true, error: expect.stringContaining('microsoft') });
   });
 
   it('rejects a payload it does not understand, without retrying it forever', async () => {

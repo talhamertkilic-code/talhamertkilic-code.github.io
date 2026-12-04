@@ -118,7 +118,7 @@ export default function KvkkNoticePage() {
                     </tr>
                     <tr>
                       <td>Gönderim hesabı (Büro)</td>
-                      <td>Bağlanan Gmail adresi, Google’ın verdiği erişim anahtarı (alan düzeyinde şifreli), verilen izin kapsamı</td>
+                      <td>Bağlanan posta kutusunun adresi (Gmail ya da Outlook / Microsoft 365), sağlayıcının verdiği erişim anahtarı (alan düzeyinde şifreli), verilen izin kapsamı</td>
                       <td>Onayladığınız iletilerin büronuzun adresinden gönderilmesi</td>
                       <td>m.5/2-c</td>
                     </tr>
@@ -183,8 +183,8 @@ export default function KvkkNoticePage() {
           content: (
             <p>
               Elektronik ortamda ve otomatik yollarla: Google ile giriş yaptığınızda doğrulanan e-posta
-              adresinizden; panelde yaptığınız işlemlerden; Gmail hesabınızı bağladığınızda Google’ın verdiği
-              izinden; çerezlerden; ve bize yazdığınız e-postalardan.
+              adresinizden; panelde yaptığınız işlemlerden; posta kutunuzu bağladığınızda Google’ın ya da
+              Microsoft’un verdiği izinden; çerezlerden; ve bize yazdığınız e-postalardan.
             </p>
           ),
         },
@@ -201,7 +201,8 @@ export default function KvkkNoticePage() {
               <p>
                 <strong>Yurt dışında:</strong> Hizmeti sunmak için yararlandığımız sağlayıcılara — veritabanı ve
                 kimlik doğrulama için Supabase (verilerin tutulduğu bölge: Avrupa Birliği, Frankfurt), Google ile
-                giriş ve Gmail üzerinden gönderim için Google. Bu aktarımlar KVKK m.9 uyarınca, Kurulca ilan
+                giriş ve Gmail üzerinden gönderim için Google, büro Outlook / Microsoft 365 bağladıysa gönderim
+                için Microsoft. Bu aktarımlar KVKK m.9 uyarınca, Kurulca ilan
                 edilen standart sözleşmeler akdedilerek ve Kurula bildirilerek yapılır. Güncel liste, her
                 sağlayıcıya hangi verinin gittiğiyle birlikte{' '}
                 <Link href="/yasal/alt-isleyenler">Alt Veri İşleyenler</Link> sayfasındadır.
@@ -249,7 +250,7 @@ export default function KvkkNoticePage() {
                       <td>3 yıl</td>
                     </tr>
                     <tr>
-                      <td>Gmail erişim anahtarı</td>
+                      <td>Posta kutusu erişim anahtarı</td>
                       <td>Bağlantı kaldırılana kadar; kaldırıldığında iptal edilir</td>
                     </tr>
                     <tr>

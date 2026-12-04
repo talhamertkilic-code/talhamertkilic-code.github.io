@@ -94,8 +94,8 @@ export default function CookiePolicyPage() {
           title: 'Üçüncü taraf siteler',
           content: (
             <p>
-              “Google ile giriş” ya da Gmail bağlantısı sırasında Google’ın kendi sayfalarına geçersiniz; orada
-              Google’ın çerezleri Google’ın politikasına tabidir. Yazı tiplerimizi kendi sunucumuzdan veririz; bu
+              “Google ile giriş”, Gmail ya da Outlook / Microsoft 365 bağlantısı sırasında sağlayıcının kendi
+              sayfalarına geçersiniz; oradaki çerezler o sağlayıcının politikasına tabidir. Yazı tiplerimizi kendi sunucumuzdan veririz; bu
               yüzden sayfalarımız bir yazı tipi hizmetine istek göndermez.
             </p>
           ),

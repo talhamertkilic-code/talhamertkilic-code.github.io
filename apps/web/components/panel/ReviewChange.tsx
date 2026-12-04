@@ -444,7 +444,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               </p>
               <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
                 Bu değişikliği hangi müvekkillerinizin ilgilendirdiğini sistem önerir ve onayınızla
-                büronuzun Gmail hesabından onlara gönderir.
+                büronuzun kendi posta kutusundan (Gmail ya da Outlook) onlara gönderir.
               </p>
               <p className="mt-2 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
                 Solo’da özetin tamamı sizde: düzenler, onaylar, arşivlersiniz. Müvekkile gönderim
@@ -479,7 +479,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                   onClick={panel.openMailbox}
                   className="mt-3 text-[13px] font-semibold text-seal-600 underline underline-offset-4"
                 >
-                  Gmail hesabını bağla
+                  Posta kutusunu bağla
                 </button>
               )}
               <p className="mt-3 text-[12px] leading-[1.6] text-text-on-paper-muted">
@@ -491,7 +491,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             <section className="rounded-card border border-seal-500/25 bg-white p-5">
               {delivers && !panel.mailbox && (
                 <div className="mb-4 rounded-xl border border-brass-400/35 bg-brass-400/[0.07] px-3.5 py-3 text-[12.5px] leading-[1.6] text-text-on-paper">
-                  Gmail hesabınız bağlı değil. Onaylarsanız ileti kuyrukta bekler, hesap bağlandığında
+                  Posta kutunuz bağlı değil. Onaylarsanız ileti kuyrukta bekler, hesap bağlandığında
                   çıkar.{' '}
                   <button type="button" onClick={panel.openMailbox} className="font-semibold text-seal-600 underline underline-offset-4">
                     Şimdi bağla
@@ -595,7 +595,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
             <p className="mt-3 text-[12.5px] leading-[1.6] text-text-on-paper-muted">
               {panel.mailbox
                 ? `İletiler ${panel.mailbox.email} adresinden çıkar. Her iletide abonelikten çıkma bağlantısı bulunur.`
-                : 'Gmail hesabınız bağlı değil: iletiler kuyrukta bekler ve hesap bağlandığında çıkar.'}
+                : 'Posta kutunuz bağlı değil: iletiler kuyrukta bekler ve hesap bağlandığında çıkar.'}
             </p>
           </Dialog>
         )}

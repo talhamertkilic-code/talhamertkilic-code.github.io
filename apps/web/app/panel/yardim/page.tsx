@@ -23,7 +23,8 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
           yayınlar <Link href="/panel">Yayımlananlar</Link> kutusuna flaş bültenle birlikte düşer.
         </p>
         <p>
-          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, Gmail hesabınızı bağlayın,
+          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, posta kutunuzu (Gmail ya da
+          Outlook / Microsoft 365) bağlayın,
           müvekkillerinizi onay kaynaklarıyla ekleyin. Bu adımlar Yayımlananlar sayfasının üstündeki
           kurulum kartında da durur.
         </p>
@@ -69,17 +70,35 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
   },
   {
     id: 'gmail',
-    title: 'Gmail bağlarken Google hangi izni istiyor?',
+    title: 'Posta kutusunu bağlarken hangi izni istiyorsunuz?',
     body: (
       <>
         <p>
-          Yalnızca <span className="cite">gmail.send</span>: sizin adınıza e-posta gönderme izni. Posta
-          kutunuzu okuma, taslak oluşturma ya da silme izni istemeyiz. Google’ın verdiği erişim anahtarı
-          veritabanımızda ayrıca şifrelenerek saklanır.
+          Yalnızca gönderme izni: Gmail’de <span className="cite">gmail.send</span>, Outlook / Microsoft
+          365’te <span className="cite">Mail.Send</span>. Posta kutunuzu okuma, taslak oluşturma ya da silme
+          izni istemeyiz. Sağlayıcının verdiği erişim anahtarı veritabanımızda ayrıca şifrelenerek saklanır.
         </p>
         <p>
-          Bağlantıyı Ayarlar’dan ya da Google hesabınızın “Üçüncü taraf erişimi” sayfasından istediğiniz an
-          kaldırabilirsiniz. Bağlamak gönderim başlatmaz; hiçbir ileti onayınız olmadan çıkmaz.
+          Bağlantıyı Ayarlar’dan ya da hesabınızın güvenlik sayfasından (Google’da “Üçüncü taraf erişimi”,
+          Microsoft’ta “Uygulamalar ve hizmetler”) istediğiniz an kaldırabilirsiniz. Bağlamak gönderim
+          başlatmaz; hiçbir ileti onayınız olmadan çıkmaz.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'microsoft-365',
+    title: 'Microsoft 365’te “yönetici onayı gerekli” uyarısı çıkıyor',
+    body: (
+      <>
+        <p>
+          Bazı büroların Microsoft 365 yöneticisi, çalışanların üçüncü taraf uygulamalara kendi başına izin
+          vermesini kapatır. Bu durumda oturum ekranı yönetici onayı ister. Yöneticiniz Microsoft Entra
+          yönetim merkezinde Mevzudar’a bir kez onay verdiğinde bağlantıyı tamamlayabilirsiniz.
+        </p>
+        <p>
+          Onay yalnızca <span className="cite">Mail.Send</span> ve oturum bilgisini kapsar; yöneticiniz onay
+          ekranında bunu görür. Posta kutularını okuma izni istenmez.
         </p>
       </>
     ),

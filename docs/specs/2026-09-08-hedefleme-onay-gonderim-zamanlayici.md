@@ -575,7 +575,11 @@ nezaket katmanını gerçek bir HTTP sunucusuna karşı çalıştırıyor.
   ayırt edilemez. `app.assert_delivery_is_permitted` artık hem alıcının onaylı
   listede olmasını hem de listenin onaydan beri değişmemiş olmasını arıyor
   (migration `20260910180000`).
-- **Microsoft Graph adaptörü yazılmadı.** `EmailSender` arayüzü hazır; Gmail
+- ~~**Microsoft Graph adaptörü yazılmadı.**~~ **Kapatıldı 2026-09-14:**
+  `packages/delivery/src/microsoft.ts` — yalnızca temsilci `Mail.Send`, MIME
+  gönderim (abonelikten çıkma başlıkları korunur), dönen yenileme belirtecinin
+  gönderimden önce saklanması. Kurulum: `docs/microsoft-365-kurulumu.md`.
+  Eski not: `EmailSender` arayüzü hazır; Gmail
   çalışıyor.
 - **Kimlik doğrulama `SUPABASE_PROJECT_REF` ile çalışır** (ES256/JWKS; gizli
   anahtar gerekmez). `SUPABASE_JWT_SECRET` yalnızca asimetrik anahtara geçmemiş

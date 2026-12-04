@@ -238,7 +238,7 @@ export const PLANS: readonly Plan[] = [
     featuresTr: [
       'Solo’daki her şey',
       '50 müvekkile kadar liste ve gönderim',
-      'Büronun kendi Gmail hesabından gönderim',
+      'Büronun kendi Gmail ya da Outlook / Microsoft 365 hesabından gönderim',
       'Onay alıcı listesini de kapsar — liste değişirse gönderim durur',
       'Otomatik abonelikten çıkma ve bastırma listesi',
       'KVKK: veri sahibi dışa aktarma ve silme',

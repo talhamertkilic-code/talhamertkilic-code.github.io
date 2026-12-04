@@ -52,8 +52,8 @@ const SECURITY_HEADERS = [
  *
  * `PUBLIC_BASE_URL` is one origin for both halves: the crawler's X-Crawler-Info
  * header points at `/bot`, every client email's unsubscribe link at
- * `/abonelik/<token>`, and Google returns from consent to
- * `/auth/google/callback`. Those are answered by apps/api, so when the site
+ * `/abonelik/<token>`, and Google and Microsoft return from consent to
+ * `/auth/google/callback` and `/auth/microsoft/callback`. Those are answered by apps/api, so when the site
  * serves that origin it hands them over - otherwise the identity page an
  * institution checks, and the opt-out a client clicks, are 404s.
  *
@@ -101,6 +101,7 @@ const nextConfig: NextConfig = {
             { source: '/bot', destination: `${API_ORIGIN}/bot` },
             { source: '/abonelik/:token', destination: `${API_ORIGIN}/abonelik/:token` },
             { source: '/auth/google/callback', destination: `${API_ORIGIN}/auth/google/callback` },
+            { source: '/auth/microsoft/callback', destination: `${API_ORIGIN}/auth/microsoft/callback` },
           ];
         },
       }),

@@ -23,8 +23,12 @@ import { ConnectMailboxDialog } from './ConnectMailboxDialog';
  * them should show the same agreement.
  */
 
+export type MailProvider = 'gmail' | 'microsoft';
+
 export interface Mailbox {
   email: string;
+  /** Which provider the firm connected: Gmail / Google Workspace or Outlook / Microsoft 365. */
+  provider: MailProvider;
   connectedAt: string;
 }
 
@@ -132,8 +136,8 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       {mailboxOpen && (
         <ConnectMailboxDialog
           onClose={() => setMailboxOpen(false)}
-          onConnected={(email) => {
-            setMailbox({ email, connectedAt: new Date().toISOString() });
+          onConnected={(email, provider) => {
+            setMailbox({ email, provider, connectedAt: new Date().toISOString() });
           }}
           suggestedEmail={CURRENT_USER.email}
         />

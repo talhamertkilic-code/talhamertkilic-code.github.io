@@ -31,13 +31,13 @@ export function SettingsScreen() {
     <div className="mx-auto max-w-[860px] space-y-5">
       {returned === 'baglandi' && (
         <p role="status" className="rounded-card border border-verdict-500/30 bg-verdict-500/[0.06] px-5 py-3.5 text-[13.5px] text-text-on-paper">
-          Gmail hesabınız bağlandı. Onayladığınız iletiler artık büronuzun adresinden çıkacak.
+          Posta kutunuz bağlandı. Onayladığınız iletiler artık büronuzun adresinden çıkacak.
         </p>
       )}
       {returned === 'hata' && (
         <p role="alert" className="rounded-card border border-seal-500/30 bg-seal-500/[0.06] px-5 py-3.5 text-[13.5px] text-text-on-paper">
-          Gmail bağlantısı tamamlanamadı. İzin ekranında “İzin ver” seçilmediyse ya da süre dolduysa tekrar
-          deneyin; sorun sürerse bize yazın.
+          Posta kutusu bağlantısı tamamlanamadı. İzin ekranında onay verilmediyse, süre dolduysa ya da
+          Microsoft 365 yöneticinizin onayı gerekiyorsa tekrar deneyin; sorun sürerse bize yazın.
         </p>
       )}
 
@@ -50,9 +50,9 @@ export function SettingsScreen() {
               {!delivers && <PlanChip label="Büro" />}
             </h2>
             <p className="mt-1.5 max-w-[52ch] text-[13.5px] leading-[1.65] text-text-on-paper-muted">
-              Müvekkil e-postaları büronuzun kendi adresinden çıkar. Yalnızca{' '}
-              <span className="cite">gmail.send</span> izni isteriz — posta kutunuzu okuma ya da taslak
-              oluşturma izni istemeyiz.
+              Müvekkil e-postaları büronuzun kendi adresinden çıkar — Gmail / Google Workspace ya da Outlook /
+              Microsoft 365. Yalnızca gönderme izni isteriz (<span className="cite">gmail.send</span> ya da{' '}
+              <span className="cite">Mail.Send</span>); posta kutunuzu okuma izni istemeyiz.
             </p>
           </div>
           {delivers ? (
@@ -70,7 +70,7 @@ export function SettingsScreen() {
                 onClick={panel.openMailbox}
                 className="shrink-0 rounded-full border border-black/15 px-4 py-2.5 text-[13.5px] text-text-on-paper transition-colors duration-200 hover:border-black/30 hover:bg-black/[0.03]"
               >
-                Gmail hesabı bağla
+                Posta kutusu bağla
               </button>
             )
           ) : (
@@ -79,7 +79,7 @@ export function SettingsScreen() {
               onClick={() => panel.openUpgrade('mailbox')}
               className="shrink-0 rounded-full border border-dashed border-black/20 px-4 py-2.5 text-[13.5px] text-text-on-paper-muted transition-colors duration-200 hover:border-black/35 hover:text-text-on-paper"
             >
-              Gmail hesabı bağla
+              Posta kutusu bağla
             </button>
           )}
         </div>
@@ -88,7 +88,9 @@ export function SettingsScreen() {
           <div className="mt-5 flex items-center gap-3 rounded-xl border border-verdict-500/25 bg-verdict-500/[0.05] px-4 py-3">
             <span aria-hidden className="text-verdict-600">✓</span>
             <p className="text-[13px] leading-[1.6] text-text-on-paper">
-              <span className="cite">{panel.mailbox.email}</span> bağlı · {formatDate(panel.mailbox.connectedAt)}
+              <span className="cite">{panel.mailbox.email}</span> bağlı ·{' '}
+              {panel.mailbox.provider === 'microsoft' ? 'Outlook / Microsoft 365' : 'Gmail'} ·{' '}
+              {formatDate(panel.mailbox.connectedAt)}
             </p>
           </div>
         )}

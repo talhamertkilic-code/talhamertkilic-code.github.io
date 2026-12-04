@@ -47,12 +47,6 @@ const PLANNED: Record<string, string> = {
   INTAKE_IMAP_USER: 'IMAP intake channel is designed but unbuilt',
   INTAKE_IMAP_PASSWORD: 'IMAP intake channel is designed but unbuilt',
 
-  // The EmailSender interface is ready and Gmail runs through it. Waiting on a
-  // firm that actually uses Microsoft.
-  MICROSOFT_OAUTH_CLIENT_ID: 'Microsoft Graph sender not written; Gmail works',
-  MICROSOFT_OAUTH_CLIENT_SECRET: 'Microsoft Graph sender not written; Gmail works',
-  MICROSOFT_OAUTH_TENANT_ID: 'Microsoft Graph sender not written; Gmail works',
-
   // Firms send through their own mailbox by design, which is what makes the
   // sender identity honest. A shared ESP is a different product decision.
   ESP_API_KEY: 'no ESP: firms send through their own mailbox',

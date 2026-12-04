@@ -17,7 +17,7 @@ yapar ve hiçbir şey göremez.
 | 0.1 | **Alan adı alınmalı** (`mevzudar.com`) ve DNS'i yönetiliyor olmalı | Aşağıdaki maddelerin çoğu buna bağlı: `PUBLIC_BASE_URL`, OAuth redirect, ret linki, `CRAWLER_INFO_URL`, SPF/DKIM/DMARC, davet bağlantısı |
 | 0.2 | `SUPABASE_PROJECT_REF` dolu ve JWKS erişilebilir | Boşsa bütün ürün uçları 501 döner. Kimlik doğrulama bu projede ES256/JWKS ile çalışıyor; **gizli anahtar gerekmiyor** |
 | 0.3 | `DATABASE_URL_APP` dolu ve `mr_app` rolüne bakıyor | Boş kalırsa `createDatabase` sessizce owner bağlantısına düşer, owner'da `BYPASSRLS` var ve **bütün kiracı izolasyonu etkisiz** olur. `apps/api` açılışta bunu kontrol edip üretimde başlamayı reddeder — yani hata verir, ama açılmaz |
-| 0.4 | `TOKEN_ENCRYPTION_KEY` üretilmiş ve **yedeklenmiş** | Kaybolursa kayıtlı Gmail token'ları bir daha çözülemez |
+| 0.4 | `TOKEN_ENCRYPTION_KEY` üretilmiş ve **yedeklenmiş** | Kaybolursa kayıtlı Gmail ve Microsoft token'ları bir daha çözülemez |
 
 ---
 
@@ -37,6 +37,20 @@ Geliştirmede `http://localhost:3000` ile kuruldu. Üretimde değişmesi gereken
 > **Birebir eşleşme:** Sondaki `/`, `http` yerine `https`, farklı port — hepsi
 > `redirect_uri_mismatch` hatası verir ve Google hangisinin yanlış olduğunu
 > söylemez. Kopyala-yapıştır yap.
+
+---
+
+## 1M. Microsoft OAuth (Outlook / Microsoft 365)
+
+Adım adım kurulum: `docs/microsoft-365-kurulumu.md`. Üretimde değişmesi gerekenler:
+
+| # | Yapılacak | Nerede | Not |
+|---|---|---|---|
+| 1M.1 | Üretim redirect URI'sini **ekle**: `https://<alanadi>/auth/microsoft/callback` (platform: Web) | Entra → Uygulama kayıtları → Kimlik doğrulama | Localhost URI'si kalır. Yol koddaki `MICROSOFT_CALLBACK_PATH` ile aynı olmalı |
+| 1M.2 | Kimlik belirtecine isteğe bağlı `email` talebini ekle | Belirteç yapılandırması | Yoksa bağlanan adres oturum adından okunur; Microsoft 365'te bu, posta kutusunun adresi olmayabilir ve Exchange gönderimi `ErrorSendAsDenied` ile reddeder |
+| 1M.3 | Yayımcı etki alanı ve mümkünse doğrulanmış yayımcı | Markalama ve özellikler | Doğrulanmamış yayımcıda kurumsal büroların çoğu yönetici onayına düşer |
+| 1M.4 | İstemci gizli dizisinin **son kullanma tarihini takvime yaz** | Sertifikalar ve gizli diziler | Süresi dolduğu gün bütün Microsoft bağlantıları gönderimi durdurur (`AADSTS7000222`). Yenisini önce ekle, `.env`'i güncelle, eskisini sonra sil |
+| 1M.5 | Yalnızca **temsilci** `Mail.Send`; uygulama izni **eklenmez** | API izinleri | Uygulama izni olarak `Mail.Send`, kiracıdaki herkesin adına oturum açmadan göndermek demektir |
 
 ---
 
@@ -169,7 +183,7 @@ ihtiyacı vardır.
 | | Kimden | Kime | Kayıt gereksinimi |
 |---|---|---|---|
 | **Hukukçu bildirimi** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
-| **Müvekkil bülteni** | büronun kendi Gmail'i | müvekkile | **Büronun** kayıtları; Google zaten DKIM imzalar |
+| **Müvekkil bülteni** | büronun kendi Gmail'i ya da Outlook / Microsoft 365'i | müvekkile | **Büronun** kayıtları; Google ve Microsoft zaten DKIM imzalar |
 
 `mevzudar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
 spam klasörüne düşer. Sonucu sessizdir ve en kötü şekilde ortaya çıkar: taslak
@@ -236,7 +250,7 @@ gevşetilmeyecek olanlar:
 - Hukukçu onayı olmadan e-posta gönderimi **açılmaz**
 - Alıntı doğrulaması **atlanmaz**
 - Crawler nezaket limitleri **yükseltilmez**
-- `gmail.compose` veya okuma scope'ları **eklenmez**
+- `gmail.compose` veya okuma scope'ları **eklenmez**; Microsoft'ta `Mail.Read`, `Mail.ReadWrite`, `Mail.Send.Shared` ve uygulama izinleri de **eklenmez**
 - Kuyruk mesajlarına kişisel veri **konmaz**
 - Pre-commit sır koruması `--no-verify` ile **atlanmaz**
 - Uygulanmış migration'a **dokunulmaz** — yorum satırına bile. Toplu yeniden

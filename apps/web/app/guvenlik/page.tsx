@@ -43,8 +43,9 @@ export default function SecurityPage() {
                 <strong>Yapay zekâya kişisel veri gitmez.</strong> Modele yalnızca kamuya açık mevzuat metni gider.
               </li>
               <li>
-                <strong>Posta kutunuz okunmaz.</strong> Gmail’de yalnızca gönderme izni (gmail.send) isteriz;
-                okuma ve taslak izinleri istenmez.
+                <strong>Posta kutunuz okunmaz.</strong> Gmail’de yalnızca gmail.send, Outlook / Microsoft 365’te
+                yalnızca Mail.Send isteriz; okuma ve taslak izinleri istenmez. Veritabanı da okuma izni taşıyan
+                bir bağlantıyı kaydetmeyi reddeder.
               </li>
               <li>
                 <strong>Müvekkilden yalnızca gerekeni tutarız.</strong> E-posta, segment, sabit listelerden
@@ -66,7 +67,7 @@ export default function SecurityPage() {
               </li>
               <li>Her istekteki kimlik, sorguda ayrıca büroya karşı doğrulanır.</li>
               <li>Aktarımda TLS ve HSTS; durağan hâlde disk düzeyinde şifreleme.</li>
-              <li>Gmail erişim anahtarları alan düzeyinde AES-256-GCM ile şifrelenir; anahtar veritabanından ayrı tutulur.</li>
+              <li>Posta kutusu erişim anahtarları alan düzeyinde AES-256-GCM ile şifrelenir; anahtar veritabanından ayrı tutulur.</li>
               <li>Dışarıdan gelen her veri şemayla doğrulanır; sorgular parametrelidir.</li>
               <li>Hız sınırlama; güvenlik başlıkları (CSP çerçeve koruması, X-Frame-Options, nosniff, Referrer-Policy).</li>
               <li>Tarayıcımızın iç ağ adreslerine yönlendirilmesi, bağlantı anında adres denetimiyle engellenir.</li>

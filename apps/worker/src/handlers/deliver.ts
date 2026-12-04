@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { decodeEncryptionKey, openToken, type Config } from '@mr/core';
+import { decodeEncryptionKey, openToken, sealToken, type Config } from '@mr/core';
 import {
   activeEmailAccountId,
   cancelDelivery,
@@ -12,17 +12,23 @@ import {
   loadSendableDelivery,
   markDeliveryFailed,
   markDeliverySent,
+  storeRotatedRefreshToken,
   type Database,
   type PendingItem,
+  type SendableDelivery,
 } from '@mr/db';
 import {
   EmailSendError,
   GMAIL_SEND_SCOPE,
+  MICROSOFT_SEND_SCOPE,
   createGmailSender,
+  createMicrosoftSender,
   digestSubject,
   refreshAccessToken,
+  refreshMicrosoftToken,
   renderDigest,
   type DigestEntry,
+  type EmailProvider,
   type EmailSender,
 } from '@mr/delivery';
 import type { Handler } from '../consumer.js';
@@ -46,9 +52,28 @@ export interface DeliverDeps {
   db: Database;
   config: Config;
   log: (event: Record<string, unknown>) => void;
-  /** Injected in tests so nothing here ever reaches Gmail. */
-  senderFor?: (accessToken: string) => EmailSender;
+  /** Injected in tests so nothing here ever reaches Gmail or Microsoft. */
+  senderFor?: (accessToken: string, provider: EmailProvider) => EmailSender;
+  /** Injected in tests for the same reason: the token endpoint is a provider too. */
+  accessTokenFor?: (provider: EmailProvider, refreshToken: string) => Promise<{ accessToken: string; rotatedRefreshToken?: string | undefined }>;
 }
+
+/** The OAuth client for a provider, or null when the deployment has not been given one. */
+function clientFor(config: Config, provider: EmailProvider): { clientId: string; clientSecret: string } | null {
+  if (provider === 'microsoft') {
+    return config.MICROSOFT_OAUTH_CLIENT_ID && config.MICROSOFT_OAUTH_CLIENT_SECRET
+      ? { clientId: config.MICROSOFT_OAUTH_CLIENT_ID, clientSecret: config.MICROSOFT_OAUTH_CLIENT_SECRET }
+      : null;
+  }
+  return config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET
+    ? { clientId: config.GOOGLE_OAUTH_CLIENT_ID, clientSecret: config.GOOGLE_OAUTH_CLIENT_SECRET }
+    : null;
+}
+
+const SEND_SCOPE: Record<EmailProvider, string> = {
+  gmail: GMAIL_SEND_SCOPE,
+  microsoft: MICROSOFT_SEND_SCOPE,
+};
 
 export function createDeliverHandler(deps: DeliverDeps): Handler {
   return async (message) => {
@@ -187,7 +212,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     return { ok: true };
   }
 
-  if (!delivery.scopes_granted.includes(GMAIL_SEND_SCOPE)) {
+  if (!delivery.scopes_granted.includes(SEND_SCOPE[delivery.provider])) {
     await markDeliveryFailed(
       deps.db,
       orgId,
@@ -195,7 +220,7 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
       'Bağlı hesabın gönderim izni yok; yeniden bağlanması gerekiyor.',
       { permanent: true },
     );
-    return { ok: false, permanent: true, error: 'connected account lacks gmail.send' };
+    return { ok: false, permanent: true, error: `connected account lacks the ${delivery.provider} send scope` };
   }
 
   // Our ceiling sits below the provider's. Gmail locks an account for 24 hours
@@ -207,13 +232,12 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
   }
 
   const keyBase64 = deps.config.TOKEN_ENCRYPTION_KEY;
-  const clientId = deps.config.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = deps.config.GOOGLE_OAUTH_CLIENT_SECRET;
-  if (!keyBase64 || !clientId || !clientSecret) {
+  const client = clientFor(deps.config, delivery.provider);
+  if (!keyBase64 || !client) {
     return {
       ok: false,
       permanent: true,
-      error: 'sending is not configured: TOKEN_ENCRYPTION_KEY and the Google OAuth client are required',
+      error: `sending is not configured: TOKEN_ENCRYPTION_KEY and the ${delivery.provider} OAuth client are required`,
     };
   }
 
@@ -242,16 +266,24 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
   try {
     // The refresh token is sealed against this firm's id, so a ciphertext moved
     // to another firm's row fails to open rather than letting them send as this one.
-    const refreshToken = openToken(
-      delivery.refresh_token_ciphertext,
-      decodeEncryptionKey(keyBase64),
-      { aad: orgId },
-    );
+    const key = decodeEncryptionKey(keyBase64);
+    const refreshToken = openToken(delivery.refresh_token_ciphertext, key, { aad: orgId });
 
-    const token = await refreshAccessToken({ clientId, clientSecret, refreshToken });
+    const token: { accessToken: string; rotatedRefreshToken?: string | undefined } = deps.accessTokenFor
+      ? await deps.accessTokenFor(delivery.provider, refreshToken)
+      : delivery.provider === 'microsoft'
+        ? await refreshMicrosoftToken({ ...client, tenant: deps.config.MICROSOFT_OAUTH_TENANT_ID, refreshToken })
+        : await refreshAccessToken({ ...client, refreshToken });
+
+    if (token.rotatedRefreshToken) {
+      await keepRotatedToken(deps, orgId, delivery, key, token.rotatedRefreshToken);
+    }
+
     const sender = deps.senderFor
-      ? deps.senderFor(token.accessToken)
-      : createGmailSender({ accessToken: token.accessToken });
+      ? deps.senderFor(token.accessToken, delivery.provider)
+      : delivery.provider === 'microsoft'
+        ? createMicrosoftSender({ accessToken: token.accessToken })
+        : createGmailSender({ accessToken: token.accessToken });
 
     const result = await sender.send({
       // No display name: none is stored, and the address is the firm's own.
@@ -277,4 +309,26 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     await markDeliveryFailed(deps.db, orgId, deliveryId, reason, { permanent });
     return { ok: false, permanent, error: reason };
   }
+}
+
+/**
+ * Seal and store the refresh token a provider rotated to, before the send.
+ *
+ * Before, because the old token may already be spent: a crash between the
+ * refresh and the store would leave the account holding a token Microsoft no
+ * longer honours, and the firm would find out from a client who heard nothing.
+ */
+async function keepRotatedToken(
+  deps: DeliverDeps,
+  orgId: string,
+  delivery: SendableDelivery,
+  key: Buffer,
+  rotated: string,
+): Promise<void> {
+  const stored = await storeRotatedRefreshToken(deps.db, orgId, {
+    emailAccountId: delivery.email_account_id,
+    refreshTokenCiphertext: sealToken(rotated, key, { aad: orgId, keyVersion: delivery.token_key_version }),
+    tokenKeyVersion: delivery.token_key_version,
+  });
+  deps.log({ event: 'refresh_token_rotated', orgId, emailAccountId: delivery.email_account_id, stored });
 }

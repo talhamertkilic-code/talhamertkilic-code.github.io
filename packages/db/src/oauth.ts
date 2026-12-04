@@ -175,6 +175,35 @@ export async function connectMailbox(
 }
 
 /**
+ * Keep the refresh token a provider rotated to.
+ *
+ * Microsoft may hand back a new refresh token on every refresh. Keeping the old
+ * one works until it ages out, and then the mailbox stops sending ninety days
+ * after it was connected, on no particular day anybody would think to check.
+ * The new token arrives already sealed against the firm, and replaces the old
+ * one only on the live account it was issued for.
+ */
+export async function storeRotatedRefreshToken(
+  db: Database,
+  orgId: string,
+  input: { emailAccountId: string; refreshTokenCiphertext: string; tokenKeyVersion: number },
+): Promise<boolean> {
+  return withTenant(db, orgId, async (tx) => {
+    const rows = await tx.execute<{ id: string }>(sql`
+      update email_accounts
+         set refresh_token_ciphertext = ${input.refreshTokenCiphertext},
+             token_key_version = ${input.tokenKeyVersion},
+             updated_at = now()
+       where id = ${input.emailAccountId}::uuid
+         and org_id = ${orgId}::uuid
+         and revoked_at is null
+      returning id
+    `);
+    return rows.length > 0;
+  });
+}
+
+/**
  * Disconnect the firm's mailbox.
  *
  * Revoking here stops us sending; it does not withdraw the grant at Google. The

@@ -10,7 +10,7 @@ import { usePanel } from './PanelContext';
  *
  * It is also the answer to "how do we ask the firm for permission": each
  * permission is its own step, asked for when it becomes necessary and not
- * before - the agreement when the firm is about to hold client data, the Gmail
+ * before - the agreement when the firm is about to hold client data, the mailbox
  * permission when it is about to send, the consent record when it adds a
  * person. Nothing is bundled into signup, where it would be clicked through.
  *
@@ -54,8 +54,8 @@ export function Onboarding() {
     },
     {
       key: 'mailbox',
-      title: 'Gmail hesabını bağla',
-      body: 'Yalnızca gönderme izni (gmail.send). Posta kutunuzu okuyamayız; iletiler büronuzun adresinden çıkar.',
+      title: 'Posta kutunu bağla',
+      body: 'Gmail ya da Outlook / Microsoft 365; yalnızca gönderme izni. Posta kutunuzu okuyamayız; iletiler büronuzun adresinden çıkar.',
       done: panel.mailbox !== null,
       locked: !delivers,
       action: delivers

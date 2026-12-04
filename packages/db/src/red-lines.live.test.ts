@@ -742,17 +742,21 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
     await inRolledBackTx(async (tx) => {
       const org = await firm(tx, 'probe-a', 'buro');
 
-      for (const scope of [
-        'https://www.googleapis.com/auth/gmail.compose',
-        'https://www.googleapis.com/auth/gmail.readonly',
-        'https://mail.google.com/',
-      ]) {
+      for (const [provider, scope] of [
+        ['gmail', 'https://www.googleapis.com/auth/gmail.compose'],
+        ['gmail', 'https://www.googleapis.com/auth/gmail.readonly'],
+        ['gmail', 'https://mail.google.com/'],
+        // Outlook and Microsoft 365 (2026-09-14): the same line, in Graph's words.
+        ['microsoft', 'https://graph.microsoft.com/Mail.Read'],
+        ['microsoft', 'https://graph.microsoft.com/Mail.ReadWrite'],
+        ['microsoft', 'https://graph.microsoft.com/Mail.Send.Shared'],
+      ] as const) {
         const message = await rejects(
           tx,
           (sp) => sp`
             insert into email_accounts (org_id, provider, email_address, scopes_granted,
                                         refresh_token_ciphertext, token_key_version)
-            values (${org}::uuid, 'gmail', ${`x-${scope}@probe.test`},
+            values (${org}::uuid, ${provider}::email_provider, ${`x-${scope}@probe.test`},
                     array[${scope}]::text[], 'x', 1)
           `,
         );

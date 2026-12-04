@@ -16,7 +16,14 @@ import {
   revokeMailbox,
   type Database,
 } from '@mr/db';
-import { buildConsentUrl, createFlowSecrets, exchangeCode, sha256 } from '@mr/delivery';
+import {
+  buildConsentUrl,
+  buildMicrosoftConsentUrl,
+  createFlowSecrets,
+  exchangeCode,
+  exchangeMicrosoftCode,
+  sha256,
+} from '@mr/delivery';
 import type { HttpResponse } from './unsubscribe.js';
 
 /**
@@ -47,6 +54,12 @@ export interface OAuthDeps {
   encryptionKey: Buffer;
   tokenKeyVersion?: number;
   log?: (event: Record<string, unknown>) => void;
+}
+
+/** The same, for the Microsoft app registration, which also names a tenant. */
+export interface MicrosoftOAuthDeps extends OAuthDeps {
+  /** `common`, `organizations`, `consumers`, a tenant id or a verified domain. */
+  tenant: string;
 }
 
 /**
@@ -168,8 +181,10 @@ export async function completeGoogleFlow(
   // Redeeming the state is what establishes which firm this belongs to, and it
   // happens before anything else. A replayed or expired callback stops here.
   const flow = await consumeOAuthState(deps.db, sha256(params.state));
-  if (!flow) {
-    deps.log?.({ event: 'oauth_callback_rejected', reason: 'state_not_redeemable' });
+  // A state minted for the other provider is spent and refused, not honoured:
+  // each callback exchanges codes at one token endpoint only.
+  if (!flow || flow.provider !== 'gmail') {
+    deps.log?.({ event: 'oauth_callback_rejected', reason: flow ? 'provider_mismatch' : 'state_not_redeemable' });
     return failureRedirect(deps);
   }
 
@@ -235,9 +250,108 @@ export async function disconnectMailbox(
     revoked,
     // Said plainly, because it is the half we do not control.
     notTr:
-      'Gönderim durduruldu. Google tarafındaki izni tamamen kaldırmak için ' +
-      'myaccount.google.com/permissions adresinden de kaldırmanız gerekir.',
+      'Gönderim durduruldu. İzni sağlayıcı tarafında da tamamen kaldırmak için: Google hesaplarında ' +
+      'myaccount.google.com/permissions; Microsoft kişisel hesaplarında account.live.com/consent/Manage, ' +
+      'iş hesaplarında myapplications.microsoft.com.',
   });
+}
+
+/**
+ * Begin the Microsoft flow. The same contract as Google's: an owner, a state
+ * stored only as its hash, PKCE, and a URL handed back rather than a redirect.
+ */
+export async function startMicrosoftFlow(
+  deps: MicrosoftOAuthDeps,
+  authorization: string | undefined,
+): Promise<HttpResponse> {
+  const user = await authenticate(deps, authorization);
+  requireRole(user, MAILBOX_ADMIN_ROLES, 'posta kutusu bağlama');
+
+  const secrets = createFlowSecrets();
+  await beginOAuthFlow(deps.db, {
+    stateHash: secrets.stateHash,
+    orgId: user.orgId,
+    userId: user.userId,
+    provider: 'microsoft',
+    pkceVerifier: secrets.codeVerifier,
+  });
+
+  deps.log?.({ event: 'oauth_started', orgId: user.orgId, provider: 'microsoft' });
+
+  return json(200, {
+    consentUrl: buildMicrosoftConsentUrl({
+      tenant: deps.tenant,
+      clientId: deps.clientId,
+      redirectUri: deps.redirectUri,
+      state: secrets.state,
+      codeChallenge: secrets.codeChallenge,
+      loginHint: user.email,
+    }),
+  });
+}
+
+/** Finish the Microsoft flow. Every failure lands on the same page, as Google's do. */
+export async function completeMicrosoftFlow(
+  deps: MicrosoftOAuthDeps,
+  params: CallbackParams,
+): Promise<HttpResponse> {
+  if (params.error || !params.code || !params.state) {
+    deps.log?.({ event: 'oauth_callback_rejected', provider: 'microsoft', reason: params.error ?? 'missing_parameters' });
+    return failureRedirect(deps);
+  }
+
+  const flow = await consumeOAuthState(deps.db, sha256(params.state));
+  if (!flow || flow.provider !== 'microsoft') {
+    deps.log?.({
+      event: 'oauth_callback_rejected',
+      provider: 'microsoft',
+      reason: flow ? 'provider_mismatch' : 'state_not_redeemable',
+    });
+    return failureRedirect(deps);
+  }
+
+  try {
+    const grant = await exchangeMicrosoftCode({
+      tenant: deps.tenant,
+      clientId: deps.clientId,
+      clientSecret: deps.clientSecret,
+      redirectUri: deps.redirectUri,
+      code: params.code,
+      codeVerifier: flow.pkceVerifier,
+    });
+
+    const ciphertext = sealToken(grant.refreshToken, deps.encryptionKey, {
+      aad: flow.orgId,
+      keyVersion: deps.tokenKeyVersion ?? 1,
+    });
+
+    const result = await connectMailbox(deps.db, flow.orgId, {
+      userId: flow.userId,
+      provider: 'microsoft',
+      emailAddress: grant.emailAddress,
+      refreshTokenCiphertext: ciphertext,
+      tokenKeyVersion: deps.tokenKeyVersion ?? 1,
+      scopesGranted: grant.grantedScopes,
+    });
+
+    deps.log?.({
+      event: 'oauth_connected',
+      provider: 'microsoft',
+      orgId: flow.orgId,
+      emailAccountId: result.emailAccountId,
+      replacedPrevious: result.replaced,
+    });
+
+    return redirect(`${deps.appUrl.replace(/\/+$/, '')}/ayarlar/posta?durum=baglandi`);
+  } catch (error) {
+    deps.log?.({
+      event: 'oauth_exchange_failed',
+      provider: 'microsoft',
+      orgId: flow.orgId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return failureRedirect(deps);
+  }
 }
 
 /**

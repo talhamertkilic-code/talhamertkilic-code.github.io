@@ -16,8 +16,11 @@ import pino from 'pino';
 import {
   authErrorResponse,
   completeGoogleFlow,
+  completeMicrosoftFlow,
   disconnectMailbox,
   startGoogleFlow,
+  startMicrosoftFlow,
+  type MicrosoftOAuthDeps,
   type OAuthDeps,
 } from './oauth-routes.js';
 import { createDsrRequest, eraseSubject, exportSubject, type DsrDeps } from './dsr-routes.js';
@@ -125,6 +128,13 @@ const auth = config.SUPABASE_PROJECT_REF
 const GOOGLE_CALLBACK_PATH = '/auth/google/callback';
 
 /**
+ * Microsoft's redirect URI, registered in the Azure app registration under
+ * "Web" (docs/microsoft-365-kurulumu.md). Same shape as Google's so the site's
+ * rewrite list stays one pattern.
+ */
+const MICROSOFT_CALLBACK_PATH = '/auth/microsoft/callback';
+
+/**
  * Sending configuration, resolved once at boot.
  *
  * Null when a deployment has not been given the Google client or the encryption
@@ -152,8 +162,32 @@ const oauth: OAuthDeps | null =
 
 if (!oauth) {
   logger.warn(
-    'mailbox connection is disabled: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, ' +
+    'Gmail connection is disabled: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, ' +
       'TOKEN_ENCRYPTION_KEY and a Supabase project ref are all required',
+  );
+}
+
+/** Outlook and Microsoft 365. Independent of Google's: a deployment may offer either, or both. */
+const microsoftOauth: MicrosoftOAuthDeps | null =
+  config.MICROSOFT_OAUTH_CLIENT_ID && config.MICROSOFT_OAUTH_CLIENT_SECRET &&
+  config.TOKEN_ENCRYPTION_KEY && auth
+    ? {
+        db: db.app,
+        auth,
+        tenant: config.MICROSOFT_OAUTH_TENANT_ID,
+        clientId: config.MICROSOFT_OAUTH_CLIENT_ID,
+        clientSecret: config.MICROSOFT_OAUTH_CLIENT_SECRET,
+        redirectUri: `${config.PUBLIC_BASE_URL.replace(/\/+$/, '')}${MICROSOFT_CALLBACK_PATH}`,
+        appUrl: config.PUBLIC_BASE_URL,
+        encryptionKey: decodeEncryptionKey(config.TOKEN_ENCRYPTION_KEY),
+        log: (event) => logger.info(event),
+      }
+    : null;
+
+if (!microsoftOauth) {
+  logger.warn(
+    'Outlook / Microsoft 365 connection is disabled: MICROSOFT_OAUTH_CLIENT_ID, ' +
+      'MICROSOFT_OAUTH_CLIENT_SECRET and TOKEN_ENCRYPTION_KEY are required',
   );
 }
 
@@ -397,6 +431,55 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     send(res, await unsubscribe(method, token));
     return;
+  }
+
+  if (url.pathname.startsWith('/oauth/microsoft') || url.pathname === MICROSOFT_CALLBACK_PATH) {
+    if (!microsoftOauth) {
+      send(res, {
+        status: 501,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'Outlook / Microsoft 365 bağlantısı bu kurulumda yapılandırılmamış.' }),
+      });
+      return;
+    }
+
+    try {
+      if (url.pathname === '/oauth/microsoft/start' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-start');
+        if (refused) { send(res, refused); return; }
+        send(res, await startMicrosoftFlow(microsoftOauth, req.headers.authorization));
+        return;
+      }
+      if (url.pathname === MICROSOFT_CALLBACK_PATH && method === 'GET') {
+        const refused = limited(req, RATE_LIMITS.oauthCallback, 'oauth-callback');
+        if (refused) { send(res, refused); return; }
+        send(
+          res,
+          await completeMicrosoftFlow(microsoftOauth, {
+            code: url.searchParams.get('code') ?? undefined,
+            state: url.searchParams.get('state') ?? undefined,
+            error: url.searchParams.get('error') ?? undefined,
+          }),
+        );
+        return;
+      }
+      // Disconnecting is provider-neutral - one live account per firm - so it
+      // shares Google's route; this path exists so a Microsoft-only deployment
+      // has one too.
+      if (url.pathname === '/oauth/microsoft/disconnect' && method === 'POST') {
+        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-disconnect');
+        if (refused) { send(res, refused); return; }
+        send(res, await disconnectMailbox(microsoftOauth, req.headers.authorization));
+        return;
+      }
+    } catch (error) {
+      const response = authErrorResponse(error);
+      if (response) {
+        send(res, response);
+        return;
+      }
+      throw error;
+    }
   }
 
   if (url.pathname.startsWith('/oauth/google') || url.pathname === GOOGLE_CALLBACK_PATH) {

@@ -63,7 +63,7 @@ export function PackageScreen() {
             <>
               Sıradaki adım: müvekkile gönderim için{' '}
               <button type="button" onClick={panel.openMailbox} className="font-semibold text-seal-600 underline underline-offset-4">
-                Gmail hesabınızı bağlayın
+                posta kutunuzu bağlayın
               </button>{' '}
               ve{' '}
               <Link href="/panel/muvekkiller" className="font-semibold text-seal-600 underline underline-offset-4">
@@ -305,7 +305,7 @@ export function PackageScreen() {
             <ul className="space-y-2 text-[13.5px] leading-[1.6] text-text-on-paper-muted">
               <li>• Bekleyen müvekkil gönderimleri durur; onaylanmış ama çıkmamış iletiler gönderilmez.</li>
               <li>• Müvekkil listeniz silinmez, dondurulur: 180 gün içinde Büro’ya dönerseniz olduğu gibi geri gelir, sonra silinir.</li>
-              <li>• Gmail bağlantınızdan hiçbir ileti çıkmaz; bağlantıyı Ayarlar’dan kaldırabilirsiniz.</li>
+              <li>• Bağlı posta kutunuzdan hiçbir ileti çıkmaz; bağlantıyı Ayarlar’dan kaldırabilirsiniz.</li>
               <li>• Koltuk sınırı {downgrade.seats} olur; fazlası için önce üyeleri azaltın.</li>
             </ul>
           )}

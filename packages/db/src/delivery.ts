@@ -172,6 +172,8 @@ export interface SendableDelivery extends Record<string, unknown> {
   unsubscribe_token: string;
   attempt_count: number;
   sender_address: string;
+  /** Which provider's token endpoint and sender this account goes through. */
+  provider: 'gmail' | 'microsoft';
   refresh_token_ciphertext: string;
   token_key_version: number;
   scopes_granted: string[];
@@ -211,6 +213,7 @@ export async function loadSendableDelivery(
         r.unsubscribe_token,
         ea.id              as email_account_id,
         ea.email_address   as sender_address,
+        ea.provider::text  as provider,
         ea.refresh_token_ciphertext,
         ea.token_key_version,
         ea.scopes_granted,
@@ -235,6 +238,9 @@ export async function loadSendableDelivery(
       join email_accounts ea on ea.id = del.email_account_id and ea.revoked_at is null
       left join org_delivery_settings ods on ods.org_id = del.org_id
       where del.id = ${deliveryId}::uuid
+        -- The worker's connection ignores row-level security; the pair on the
+        -- queue has to agree with the row, not just with itself.
+        and del.org_id = ${orgId}::uuid
         and del.status in ('pending', 'sending')
         -- Re-checked, not inherited from the bundler.
         and r.opted_out_at is null

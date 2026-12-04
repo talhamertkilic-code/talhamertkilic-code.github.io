@@ -37,7 +37,7 @@ export default function PrivacyPage() {
               <li>Hesabınız için yalnızca e-posta adresinizi kaydederiz. Adınızı, büronuzun adını, adres ya da fatura bilgisi istemeyiz; şifre de tutmayız.</li>
               <li>Müvekkillerinizin yalnızca e-posta adresini, segmentini ve sabit listelerden seçtiğiniz profil etiketlerini (konu, sektör, lisans, dil) tutarız; adlarını tutmayız.</li>
               <li>Yapay zekâya kişisel veri göndermeyiz. Modele giden tek şey kamuya açık mevzuat metnidir.</li>
-              <li>Gmail’inizi bağlarsanız yalnızca gönderme izni isteriz. Posta kutunuzu okuyamayız.</li>
+              <li>Gmail ya da Outlook / Microsoft 365 hesabınızı bağlarsanız yalnızca gönderme izni isteriz. Posta kutunuzu okuyamayız.</li>
               <li>Veri satmayız, reklam için paylaşmayız, sizi başka sitelerde izlemeyiz.</li>
               <li>Hiçbir e-posta, siz metni ve alıcı listesini onaylamadan gönderilmez.</li>
               <li>Saklama süreleri sistemde tanımlıdır; süresi dolan veri kendiliğinden silinir.</li>
@@ -67,8 +67,9 @@ export default function PrivacyPage() {
                 kaydı olduğu için tutulur. IP adresiniz kaydedilmez.
               </p>
               <p>
-                <strong>Gönderim (Büro paketi):</strong> bağladığınız Gmail adresi ve Google’ın verdiği erişim
-                anahtarı. Anahtar veritabanında ayrıca şifrelenir.
+                <strong>Gönderim (Büro paketi):</strong> bağladığınız posta kutusunun adresi (Gmail ya da
+                Outlook / Microsoft 365) ve sağlayıcının verdiği erişim anahtarı. Anahtar veritabanında ayrıca
+                şifrelenir.
               </p>
               <p>
                 <strong>Deneme:</strong> ücretsiz denemenin bir kez kullanıldığını bilmek için e-posta adresinizden

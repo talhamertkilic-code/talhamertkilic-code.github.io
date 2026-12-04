@@ -28,13 +28,19 @@ const PROVIDERS: {
     name: 'Supabase Inc.',
     role: 'Veritabanı ve kimlik doğrulama',
     region: 'Avrupa Birliği (Frankfurt, Almanya)',
-    data: 'Kullanıcı e-posta adresleri ve oturum kayıtları; Büro paketinde müvekkil e-posta adresleri, segmentleri, profil etiketleri (konu, sektör, lisans, dil), onay ve gönderim kayıtları. Gmail erişim anahtarları burada alan düzeyinde şifreli tutulur.',
+    data: 'Kullanıcı e-posta adresleri ve oturum kayıtları; Büro paketinde müvekkil e-posta adresleri, segmentleri, profil etiketleri (konu, sektör, lisans, dil), onay ve gönderim kayıtları. Posta kutusu erişim anahtarları burada alan düzeyinde şifreli tutulur.',
   },
   {
     name: 'Google LLC',
     role: 'Google ile giriş; Büro paketinde Gmail üzerinden gönderim',
     region: 'ABD ve Google’ın küresel altyapısı',
-    data: 'Girişte kimliğinizi doğrular. Gönderim, büronuzun kendi Gmail hesabından yapılır; iletinin alıcı adresi ve içeriği Google’a bu yolla ulaşır.',
+    data: 'Girişte kimliğinizi doğrular. Büro Gmail bağladıysa gönderim büronun kendi Gmail hesabından yapılır; iletinin alıcı adresi ve içeriği Google’a bu yolla ulaşır.',
+  },
+  {
+    name: 'Microsoft Corporation',
+    role: 'Büro paketinde, büro Outlook / Microsoft 365 bağladıysa gönderim',
+    region: 'Büronun Microsoft 365 kiracısının bölgesi; kişisel Outlook.com hesaplarında Microsoft’un küresel altyapısı',
+    data: 'Gönderim, büronun kendi Microsoft hesabından yapılır; iletinin alıcı adresi ve içeriği Microsoft’a bu yolla ulaşır. Büro Gmail kullanıyorsa Microsoft’a hiçbir veri gitmez.',
   },
   {
     name: 'Anthropic PBC',

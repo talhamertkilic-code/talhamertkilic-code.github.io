@@ -117,6 +117,28 @@ const envSchema = z.object({
   GOOGLE_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   /**
+   * The Microsoft app registration a firm on Outlook or Microsoft 365 connects
+   * through - `Mail.Send` only (docs/microsoft-365-kurulumu.md). Optional for
+   * the same reason as Google's; a deployment with neither offers no mailbox.
+   *
+   * The tenant is `common` so a firm's Microsoft 365 account and a lawyer's
+   * personal Outlook.com address can both connect; a single-firm deployment
+   * can pin it to the firm's own tenant id.
+   */
+  MICROSOFT_OAUTH_CLIENT_ID: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  MICROSOFT_OAUTH_CLIENT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
+  MICROSOFT_OAUTH_TENANT_ID: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .regex(
+        /^(common|organizations|consumers|[0-9a-f-]{36}|[a-z0-9.-]+\.[a-z]{2,})$/i,
+        'MICROSOFT_OAUTH_TENANT_ID must be common, organizations, consumers, a tenant id or a verified domain',
+      )
+      .default('common'),
+  ),
+
+  /**
    * Our own outbound mail, for notifying lawyers. Distinct from the firm's
    * connected Gmail, which sends *client* email from the firm's own mailbox.
    *

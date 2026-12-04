@@ -27,7 +27,7 @@ import { getNotificationSettings, patchNotificationSettings } from './notificati
 import { getLegislationUpdates } from './legislation-routes.js';
 import { exportSubject, eraseSubject } from './dsr-routes.js';
 import { getMe } from './onboarding-routes.js';
-import { disconnectMailbox, startGoogleFlow } from './oauth-routes.js';
+import { disconnectMailbox, startGoogleFlow, startMicrosoftFlow } from './oauth-routes.js';
 
 /**
  * Every product endpoint, called with no credentials.
@@ -125,6 +125,7 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'DELETE /kvkk/ilgili-kisi/:id/sil': () => eraseSubject(deps, NOTHING, ID, {}),
 
   'POST /oauth/google/start': () => startGoogleFlow(deps, NOTHING),
+  'POST /oauth/microsoft/start': () => startMicrosoftFlow(deps, NOTHING),
   'POST /oauth/google/disconnect': () => disconnectMailbox(deps, NOTHING),
 };
 
@@ -142,7 +143,7 @@ describe('every product endpoint refuses an anonymous caller', () => {
    * one line.
    */
   it('covers every product endpoint the router exposes', () => {
-    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(29);
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(30);
   });
 });
 

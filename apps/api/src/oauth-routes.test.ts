@@ -7,8 +7,11 @@ import { sha256 } from '@mr/delivery';
 import {
   authErrorResponse,
   completeGoogleFlow,
+  completeMicrosoftFlow,
   disconnectMailbox,
   startGoogleFlow,
+  startMicrosoftFlow,
+  type MicrosoftOAuthDeps,
   type OAuthDeps,
 } from './oauth-routes.js';
 
@@ -26,7 +29,7 @@ vi.mock('@mr/db', async (importOriginal) => {
 
 vi.mock('@mr/delivery', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, exchangeCode: vi.fn() };
+  return { ...actual, exchangeCode: vi.fn(), exchangeMicrosoftCode: vi.fn() };
 });
 
 type Mock = ReturnType<typeof vi.fn>;
@@ -44,7 +47,7 @@ async function stubs(): Promise<{
     connectMailbox: Mock;
     revokeMailbox: Mock;
   };
-  delivery: { exchangeCode: Mock };
+  delivery: { exchangeCode: Mock; exchangeMicrosoftCode: Mock };
 }> {
   const db = (await import('@mr/db')) as unknown as {
     resolveMembership: Mock;
@@ -53,7 +56,10 @@ async function stubs(): Promise<{
     connectMailbox: Mock;
     revokeMailbox: Mock;
   };
-  const delivery = (await import('@mr/delivery')) as unknown as { exchangeCode: Mock };
+  const delivery = (await import('@mr/delivery')) as unknown as {
+    exchangeCode: Mock;
+    exchangeMicrosoftCode: Mock;
+  };
   return { db, delivery };
 }
 
@@ -320,6 +326,79 @@ describe('the callback', () => {
   });
 });
 
+/**
+ * Outlook and Microsoft 365: the same contract, and one more thing to hold -
+ * a state is redeemable only at the callback of the provider it was minted for.
+ */
+describe('the Microsoft flow', () => {
+  const msDeps = (): MicrosoftOAuthDeps => ({
+    ...deps({ redirectUri: 'https://api.example/auth/microsoft/callback' }),
+    tenant: 'common',
+  });
+  const grant = {
+    refreshToken: 'M.R3_BAY.the-refresh-token',
+    accessToken: 'access',
+    grantedScopes: ['https://graph.microsoft.com/Mail.Send', 'openid', 'email'],
+    emailAddress: 'sahip@buro.av.tr',
+  };
+
+  it('gives an owner a Microsoft consent URL that asks to send and nothing else', async () => {
+    const { db } = await stubs();
+    db.resolveMembership.mockResolvedValue(owner);
+    db.beginOAuthFlow.mockResolvedValue('flow-1');
+
+    const response = await startMicrosoftFlow(msDeps(), await bearer());
+    const { consentUrl } = JSON.parse(response.body) as { consentUrl: string };
+    const url = new URL(consentUrl);
+
+    expect(url.hostname).toBe('login.microsoftonline.com');
+    expect(url.searchParams.get('scope')).toContain('Mail.Send');
+    expect(url.searchParams.get('scope')).not.toMatch(/Mail\.Read/);
+    expect(db.beginOAuthFlow.mock.calls[0]?.[1]).toMatchObject({ provider: 'microsoft', orgId: ORG_A });
+  });
+
+  it('refuses a lawyer, as Google’s does', async () => {
+    const { db } = await stubs();
+    db.resolveMembership.mockResolvedValue({ ...owner, role: 'lawyer' });
+    await expect(startMicrosoftFlow(msDeps(), await bearer())).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('stores a Microsoft grant, sealed, against the firm that began the flow', async () => {
+    const { db, delivery } = await stubs();
+    db.consumeOAuthState.mockResolvedValue({ orgId: ORG_A, userId: 'u1', provider: 'microsoft', pkceVerifier: 'v' });
+    delivery.exchangeMicrosoftCode.mockResolvedValue(grant);
+    db.connectMailbox.mockResolvedValue({ emailAccountId: 'acct-1', replaced: true });
+
+    const response = await completeMicrosoftFlow(msDeps(), { code: 'c', state: 's' });
+
+    expect(response.headers?.Location).toContain('durum=baglandi');
+    const stored = db.connectMailbox.mock.calls[0]?.[2] as { provider: string; refreshTokenCiphertext: string };
+    expect(stored.provider).toBe('microsoft');
+    expect(openToken(stored.refreshTokenCiphertext, encryptionKey, { aad: ORG_A })).toBe(grant.refreshToken);
+    expect(delivery.exchangeCode).not.toHaveBeenCalled();
+  });
+
+  /**
+   * A state minted when a firm started connecting Gmail, arriving at the
+   * Microsoft callback, is spent and refused: honouring it would exchange a
+   * code at a token endpoint the flow never began with.
+   */
+  it('refuses a state minted for the other provider, in both directions', async () => {
+    const { db, delivery } = await stubs();
+    db.consumeOAuthState.mockResolvedValue({ orgId: ORG_A, userId: 'u1', provider: 'gmail', pkceVerifier: 'v' });
+    const atMicrosoft = await completeMicrosoftFlow(msDeps(), { code: 'c', state: 's' });
+    expect(atMicrosoft.headers?.Location).toContain('durum=hata');
+
+    db.consumeOAuthState.mockResolvedValue({ orgId: ORG_A, userId: 'u1', provider: 'microsoft', pkceVerifier: 'v' });
+    const atGoogle = await completeGoogleFlow(deps(), { code: 'c', state: 's' });
+    expect(atGoogle.headers?.Location).toContain('durum=hata');
+
+    expect(delivery.exchangeCode).not.toHaveBeenCalled();
+    expect(delivery.exchangeMicrosoftCode).not.toHaveBeenCalled();
+    expect(db.connectMailbox).not.toHaveBeenCalled();
+  });
+});
+
 describe('disconnecting', () => {
   it('lets an owner disconnect and says what we cannot do for them', async () => {
     const { db } = await stubs();
@@ -334,6 +413,7 @@ describe('disconnecting', () => {
     // and pretending otherwise would leave a firm believing a switch was flipped
     // that was not.
     expect(body.notTr).toContain('myaccount.google.com');
+    expect(body.notTr).toContain('microsoft.com');
   });
 
   it('refuses a lawyer', async () => {
