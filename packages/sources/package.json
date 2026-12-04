@@ -1,0 +1,19 @@
+{
+  "name": "@mr/sources",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@mr/core": "0.1.0",
+    "@mr/fetcher": "0.1.0",
+    "cheerio": "1.2.0"
+  }
+}

@@ -12,6 +12,9 @@
     },
     {
       "path": "./packages/alerts"
+    },
+    {
+      "path": "./packages/sources"
     }
   ]
 }
