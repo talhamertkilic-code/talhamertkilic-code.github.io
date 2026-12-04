@@ -14,3 +14,4 @@ export * from './util/rate-limit.js';
 export * from './auth/provider.js';
 export * from './auth/supabase.js';
 export * from './domain/slug.js';
+export * from './domain/trial-email.js';

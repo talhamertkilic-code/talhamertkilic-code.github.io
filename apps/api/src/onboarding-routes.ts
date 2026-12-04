@@ -95,6 +95,16 @@ export async function postSignUp(
     },
     rol: membership.role,
     paket: membership.planKey,
+    // Stated rather than implied. A firm that quietly gets no trial and finds
+    // an empty product has no way to tell a refusal from a fault, and the
+    // reason - this mailbox has had its five days - is one only we can give.
+    deneme: {
+      verildi: membership.trialGranted,
+      bitis: membership.trialEndsAt?.toISOString() ?? null,
+      notTr: membership.trialGranted
+        ? 'Deneme süreniz başladı. Kart bilgisi almadık; süre dolduğunda otomatik ücret alınmaz.'
+        : 'Bu e-posta adresi deneme hakkını daha önce kullanmış. Deneme her posta kutusu için bir kezdir; devam etmek için abonelik başlatmanız gerekiyor.',
+    },
     notTr:
       'Büronuz Solo paketiyle açıldı. Müvekkil listesi ve müvekkile e-posta gönderimi ' +
       'Büro paketinde; onu açtığınızda büro kendi müvekkillerinin kişisel verisi ' +

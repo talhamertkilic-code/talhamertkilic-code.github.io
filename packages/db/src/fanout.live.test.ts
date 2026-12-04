@@ -74,8 +74,11 @@ async function firm(tx: Database, slug: string): Promise<string> {
   `);
   const orgId = String(org[0]?.id);
   await tx.execute(sql`
-    insert into subscriptions (org_id, plan_id)
-    select ${orgId}::uuid, id from plans where key = 'buro'
+    insert into subscriptions (org_id, plan_id, status)
+  -- Explicitly active. The column defaults to 'trialing', and a trial only
+  -- grants while its period is running, so a fixture that took the default
+  -- would be a firm whose entitlements depend on a date nobody set.
+    select ${orgId}::uuid, id, 'active' from plans where key = 'buro'
   `);
   return orgId;
 }

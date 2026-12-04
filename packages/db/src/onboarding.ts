@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { uniqueSlug, type MembershipRole } from '@mr/core';
+import { trialMailboxKey, uniqueSlug, type MembershipRole } from '@mr/core';
 import type { Database } from './client.js';
 
 /**
@@ -33,7 +33,20 @@ export interface Membership {
   orgSlug: string;
   role: MembershipRole;
   planKey: string;
+  /**
+   * Whether this signup got the trial.
+   *
+   * False when the mailbox has claimed one before - including for an account
+   * that has since been deleted. The firm is still created; it just starts
+   * needing a subscription, and the caller has to be able to say so.
+   */
+  trialGranted: boolean;
+  /** Null when no trial was granted. */
+  trialEndsAt: Date | null;
 }
+
+/** Five days, stated once. */
+export const TRIAL_DAYS = 5;
 
 /**
  * Everything a firm needs to exist, in one transaction.
@@ -86,7 +99,17 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     `);
     const already = existing[0];
     if (already) {
+      // A double-submitted form, not a second firm. Whatever trial they have is
+      // the one they already had; claiming again here would consume a mailbox's
+      // one shot on a form they pressed twice.
+      const trialRows = await tx.execute<{ ends_at: Date | null }>(sql`
+        select current_period_end as ends_at from subscriptions
+         where org_id = ${already.org_id}::uuid and status = 'trialing'
+      `);
+      const endsAt = trialRows[0]?.ends_at ?? null;
       return {
+        trialGranted: endsAt !== null && endsAt > new Date(),
+        trialEndsAt: endsAt,
         userId,
         orgId: already.org_id,
         orgName: already.name,
@@ -120,15 +143,44 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
       values (${orgId}::uuid, ${userId}::uuid, 'owner')
     `);
 
-    // Solo, trialing. Not Büro: client delivery makes the firm a data controller
-    // over other people's personal data, and that is a decision they have to make
-    // deliberately rather than one we make for them at signup.
+    // The trial, claimed against the mailbox rather than against the address.
+    //
+    // One per mailbox, permanently - a deleted account does not return it, which
+    // is the only version of the rule that means anything. The claim is made on
+    // the normalised form, because `a.h.m.e.t+deneme@gmail.com` and
+    // `ahmet@gmail.com` are one inbox and a guard that cannot see that stops
+    // nobody.
+    //
+    // An address we cannot normalise gets no trial rather than a free one: the
+    // only way to reach this is a provider that verified something that is not
+    // an address, and the safe direction is the closed one.
+    const mailboxKey = trialMailboxKey(input.email);
+    const trialGranted =
+      mailboxKey === null
+        ? false
+        : (
+            await tx.execute<{ ok: boolean }>(sql`
+              select app.claim_trial(${mailboxKey}, ${orgId}::uuid) as ok
+            `)
+          )[0]?.ok === true;
+
+    // Solo either way. Not Büro: client delivery makes the firm a data
+    // controller over other people's personal data, and that is a decision they
+    // have to make deliberately rather than one we make for them at signup.
     //
     // Without a subscription row `app.org_has_entitlement` finds no plan and
     // grants nothing, so the firm would see an empty product and no reason why.
-    await tx.execute(sql`
-      insert into subscriptions (org_id, plan_id, status, current_period_start)
-      select ${orgId}::uuid, p.id, 'trialing', now() from plans p where p.key = 'solo'
+    // `expired` is that same nothing, but with a reason the screen can state.
+    const subscriptionRows = await tx.execute<{ ends_at: Date | null }>(sql`
+      insert into subscriptions (org_id, plan_id, status, current_period_start, current_period_end)
+      select
+        ${orgId}::uuid,
+        p.id,
+        ${trialGranted ? 'trialing' : 'expired'}::subscription_status,
+        now(),
+        ${trialGranted ? sql`now() + make_interval(days => ${TRIAL_DAYS})` : sql`now()`}
+      from plans p where p.key = 'solo'
+      returning current_period_end as ends_at
     `);
 
     // Every source that works, on by default. A firm that has to discover a
@@ -148,6 +200,8 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
       orgSlug: slug,
       role: 'owner',
       planKey: 'solo',
+      trialGranted,
+      trialEndsAt: trialGranted ? (subscriptionRows[0]?.ends_at ?? null) : null,
     };
   });
 }

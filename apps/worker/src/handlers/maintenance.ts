@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { learnWindows, hoursCoveredOn, type PublicationWindow } from '@mr/core';
 import {
@@ -26,7 +27,7 @@ import type { Handler } from '../consumer.js';
  */
 
 export const maintenancePayloadSchema = z.object({
-  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines']),
+  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials']),
 });
 
 export interface MaintenanceDeps {
@@ -176,6 +177,38 @@ export function createDsrDeadlineHandler(deps: MaintenanceDeps): Handler {
   };
 }
 
+/**
+ * Moves lapsed trials from `trialing` to `expired`.
+ *
+ * Not what stops a lapsed trial working - `app.org_has_entitlement` checks the
+ * period end itself, so access ends the second the clock passes it with nothing
+ * scheduled to fail. What this buys is that the stored status stops lying: a
+ * firm shown as "trialing" three weeks after it lapsed is a row that will
+ * mislead whoever reads the table next, and `ops:status` reads it.
+ *
+ * The statement lives here rather than in the cron entry because a schedule
+ * that carries logic cannot be tested and does not appear in a diff anybody
+ * reviews. Cron enqueues; handlers decide.
+ */
+export function createExpireTrialsHandler(deps: MaintenanceDeps): Handler {
+  return async () => {
+    const rows = await deps.db.execute<{ org_id: string }>(sql`
+      update subscriptions
+         set status = 'expired', updated_at = now()
+       where status = 'trialing'
+         and current_period_end is not null
+         and current_period_end <= now()
+      returning org_id
+    `);
+
+    if (rows.length > 0) {
+      // Identifiers only: which firms, never who signed them up.
+      deps.log({ event: 'trials_expired', count: rows.length, orgIds: rows.map((r) => r.org_id) });
+    }
+    return { ok: true };
+  };
+}
+
 /** Routes the shared queue payload to whichever job it names. */
 export function createMaintenanceHandler(
   deps: MaintenanceDeps,
@@ -185,6 +218,7 @@ export function createMaintenanceHandler(
     'learn-windows': createLearnWindowsHandler(deps),
     'silence-check': createSilenceCheckHandler(deps),
     'dsr-deadlines': createDsrDeadlineHandler(deps),
+    'expire-trials': createExpireTrialsHandler(deps),
   };
 
   return async (message) => {

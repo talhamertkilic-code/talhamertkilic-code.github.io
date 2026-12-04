@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
-import { recipientListDigest } from '@mr/core';
+import { recipientListDigest, trialMailboxKey } from '@mr/core';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -114,8 +114,11 @@ async function firm(tx: Tx, slug: string, planKey: string): Promise<string> {
   `;
   const orgId = String(org?.['id']);
   await tx`
-    insert into subscriptions (org_id, plan_id)
-    select ${orgId}::uuid, id from plans where key = ${planKey}
+    insert into subscriptions (org_id, plan_id, status)
+  -- Explicitly active. The column defaults to 'trialing', and a trial only
+  -- grants while its period is running, so a fixture that took the default
+  -- would be a firm whose entitlements depend on a date nobody set.
+    select ${orgId}::uuid, id, 'active' from plans where key = ${planKey}
   `;
   return orgId;
 }
@@ -468,8 +471,8 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       `;
       const orgId = String(org?.['id']);
       await tx`
-        insert into subscriptions (org_id, plan_id)
-        select ${orgId}::uuid, id from plans where key = 'buro'
+        insert into subscriptions (org_id, plan_id, status)
+        select ${orgId}::uuid, id, 'active' from plans where key = 'buro'
       `;
 
       const message = await rejects(tx, (sp) => recipient(sp, orgId, 'client@probe.test'));
@@ -818,6 +821,113 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
 
       const silent = await tx`select source_key from app.silent_sources()`;
       expect(silent.map((r) => r['source_key'])).not.toContain('mevzuat-bilgi-sistemi');
+    });
+  });
+
+  /**
+   * The trial is claimable once per mailbox, and the claim outlives the account.
+   *
+   * The second half is the one that needed a database to prove. Anything that
+   * remembered the claim on the organisation, or on the user row, would hand the
+   * mailbox a fresh five days the moment somebody deleted their account and
+   * signed up again - which is a thing people do on purpose.
+   */
+  it('grants a trial once per mailbox', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-trial', 'buro');
+      const key = trialMailboxKey('ada@buronuz.com');
+
+      const first = await tx`select app.claim_trial(${key}, ${org}::uuid) as ok`;
+      const second = await tx`select app.claim_trial(${key}, ${org}::uuid) as ok`;
+
+      expect(first[0]?.['ok']).toBe(true);
+      expect(second[0]?.['ok']).toBe(false);
+    });
+  });
+
+  it('still refuses after the account that claimed it is deleted', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-trial', 'buro');
+      const key = trialMailboxKey('ada@buronuz.com');
+      await tx`select app.claim_trial(${key}, ${org}::uuid)`;
+
+      await tx`delete from organizations where id = ${org}::uuid`;
+
+      const again = await tx`select app.claim_trial(${key}, NULL) as ok`;
+      expect(again[0]?.['ok']).toBe(false);
+    });
+  });
+
+  /**
+   * The folding is the guard. Without it the rule stops anybody who cannot be
+   * bothered to type a dot, which is nobody worth stopping.
+   */
+  it('treats one mailbox written five ways as one claim', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-trial', 'buro');
+      const written = [
+        'ahmet@gmail.com',
+        'Ahmet@Gmail.com',
+        'a.h.m.e.t@gmail.com',
+        'ahmet+deneme@gmail.com',
+        'ah.met+2@googlemail.com',
+      ];
+
+      const granted: boolean[] = [];
+      for (const address of written) {
+        const rows = await tx`
+          select app.claim_trial(${trialMailboxKey(address)}, ${org}::uuid) as ok
+        `;
+        granted.push(rows[0]?.['ok'] === true);
+      }
+
+      expect(granted).toEqual([true, false, false, false, false]);
+    });
+  });
+
+  /** And a different mailbox is still a different mailbox. */
+  it('does not confuse two people at a provider that keeps dots', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-trial', 'buro');
+      const one = await tx`
+        select app.claim_trial(${trialMailboxKey('ada.yilmaz@buronuz.com')}, ${org}::uuid) as ok
+      `;
+      const other = await tx`
+        select app.claim_trial(${trialMailboxKey('adayilmaz@buronuz.com')}, ${org}::uuid) as ok
+      `;
+
+      expect(one[0]?.['ok']).toBe(true);
+      expect(other[0]?.['ok']).toBe(true);
+    });
+  });
+
+  /**
+   * A trial that never ends is a free account for life. The entitlement function
+   * reads the period rather than the status alone, so this is true the second
+   * the clock passes it, with no job that can fail to run.
+   */
+  it('stops granting the moment a trial has run out', async () => {
+    await inRolledBackTx(async (tx) => {
+      const org = await firm(tx, 'probe-trial', 'buro');
+
+      await tx`
+        update subscriptions
+           set status = 'trialing', current_period_end = now() + interval '1 day'
+         where org_id = ${org}::uuid
+      `;
+      const during = await tx`
+        select app.org_has_entitlement(${org}::uuid, 'client_delivery.enabled') as ok
+      `;
+      expect(during[0]?.['ok']).toBe(true);
+
+      await tx`
+        update subscriptions set current_period_end = now() - interval '1 minute'
+         where org_id = ${org}::uuid
+      `;
+      const after = await tx`
+        select app.org_has_entitlement(${org}::uuid, 'client_delivery.enabled') as ok
+      `;
+      expect(after[0]?.['ok']).toBe(false);
     });
   });
 

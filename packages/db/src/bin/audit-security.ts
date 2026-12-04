@@ -31,6 +31,10 @@ interface Finding {
  */
 const ACCEPTED = new Map<string, string>([
   [
+    'tenant-table-without-policy:trial_claims',
+    'Deliberate, and the point of the table: it is not tenant data. A trial is claimable once per mailbox and the claim has to outlive the account, so the row must survive the organisation being deleted - org_id is a nullable support breadcrumb, not ownership. RLS is enabled and FORCED with no policy at all, so nothing reads it except the SECURITY DEFINER functions that claim against it.',
+  ],
+  [
     'audit-log-writable:postgres may UPDATE',
     'postgres owns the table; an owner can always re-grant itself, so revoking is theatre. The rule that matters - mr_app cannot - holds.',
   ],

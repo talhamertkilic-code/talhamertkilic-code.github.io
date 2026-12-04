@@ -170,12 +170,35 @@ describe('the scheduler carries no business logic', () => {
    * nearly happened here: the enqueue-once change rewrote six job bodies through
    * alter_job, and these assertions carried on passing against the original text.
    */
+  /**
+   * Migrations apply in filename order and the later word wins, so a job
+   * re-scheduled under a name it already had replaces the body it had before.
+   * Collecting every `cron.schedule` ever written would keep asserting against
+   * a body the scheduler stopped running - the same trap `liveDefinitionOf`
+   * exists for, one layer up.
+   *
+   * It caught a real one: the trial-expiry job was first written as an inline
+   * UPDATE and replaced a migration later with an enqueue. Both are in the text;
+   * only the second is in the database.
+   */
+  const scheduled = new Map<string, string>();
+  for (const m of migration.matchAll(
+    /cron\.(schedule|unschedule)\(\s*'([^']+)'(?:\s*,\s*'[^']+'\s*,\s*\$cron\$([\s\S]*?)\$cron\$)?/g,
+  )) {
+    const [, verb, name, body] = m;
+    if (!name) continue;
+    if (verb === 'unschedule') scheduled.delete(name);
+    else scheduled.set(name, body ?? '');
+  }
+
   const cronBodies = [
-    ...migration.matchAll(
-      /cron\.schedule\(\s*'[^']+',\s*'[^']+',\s*\$cron\$([\s\S]*?)\$cron\$/g,
+    ...scheduled.values(),
+    // Replacements through alter_job carry no job name here; they are bodies the
+    // scheduler runs either way and must satisfy the same rule.
+    ...[...migration.matchAll(/cron\.alter_job\([\s\S]*?command\s*:=\s*\$cmd\$([\s\S]*?)\$cmd\$/g)].map(
+      (m) => m[1] ?? '',
     ),
-    ...migration.matchAll(/cron\.alter_job\([\s\S]*?command\s*:=\s*\$cmd\$([\s\S]*?)\$cmd\$/g),
-  ].map((m) => m[1] ?? '');
+  ];
 
   it('schedules something', () => {
     expect(cronBodies.length).toBeGreaterThanOrEqual(4);
