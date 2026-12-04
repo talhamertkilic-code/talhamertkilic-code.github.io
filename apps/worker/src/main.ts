@@ -5,6 +5,7 @@ import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js'
 import { createFanoutHandler } from './handlers/fanout.js';
 import { createDeliverHandler } from './handlers/deliver.js';
 import { createMaintenanceHandler } from './handlers/maintenance.js';
+import { createCrawlHandler } from './handlers/crawl.js';
 
 /**
  * Worker entry point.
@@ -54,9 +55,39 @@ const handlers: Record<string, Handler> = {
     config,
     log: (event) => logger.info(event),
   }),
-  // The crawl queue carries both source fetches and the nightly window learner;
-  // the maintenance handler takes the jobs it recognises and hands back the rest.
-  crawl: createMaintenanceHandler(maintenance, notImplemented('crawl')),
+  // The crawl queue carries both source fetches and the nightly window learner,
+  // so the two handlers are chained: maintenance takes the jobs it recognises and
+  // hands the rest to the crawler.
+  crawl: createMaintenanceHandler(
+    maintenance,
+    createCrawlHandler(
+      {
+        pipeline: {
+          db: db.owner,
+          // The identity travels in From and X-Crawler-Info, never in the
+          // User-Agent: measured, resmigazete.gov.tr's WAF string-matches "Bot"
+          // there and drops the request (red line #4). packages/fetcher builds
+          // the headers, so no caller can get this wrong.
+          identity: {
+            contactEmail: config.CRAWLER_CONTACT_EMAIL,
+            infoUrl: config.CRAWLER_INFO_URL,
+          },
+          anthropicKey: config.ANTHROPIC_API_KEY,
+          openaiKey: config.OPENAI_API_KEY,
+          summaryModel: config.ANTHROPIC_MODEL_SUMMARY,
+          classifyModel: config.OPENAI_MODEL_CLASSIFY,
+          minDelayMs: config.CRAWLER_MIN_DELAY_MS,
+          // A ceiling for this worker; app.domain_daily_budget applies the
+          // stricter per-domain figure from the catalogue underneath it.
+          dailyBudget: 50,
+          workerId: `${config.WORKER_ID}:crawl`,
+          log: (event) => logger.info(event),
+        },
+        log: (event) => logger.info(event),
+      },
+      notImplemented('crawl'),
+    ),
+  ),
   notify: createMaintenanceHandler(maintenance, notImplemented('notify')),
 };
 
