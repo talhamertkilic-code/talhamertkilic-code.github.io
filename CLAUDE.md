@@ -75,6 +75,20 @@ ikinci bir yol açıldığı gün baypas edilir.
   yalnızca adaptörleri bulunur.
 - `org_id` taşıyan her tablo RLS ile kiracıya kilitlidir. Servis rolü yalnızca
   worker'da ve yalnızca kiracı bağlamı açıkça set edilerek kullanılır.
+- **RLS'nin açık olduğu varsayılmaz, doğrulanır.** `apps/api` açılışta
+  `assertRlsIsEnforced` çağırır ve `BYPASSRLS` taşıyan bir rolle bağlıysa
+  üretimde başlamayı reddeder. Env değişkeni değil, **özelliğin kendisi**
+  kontrol edilir; `DATABASE_URL_APP` dolu ama süper kullanıcıya bakıyorsa da
+  reddeder.
+
+  Bu kontrol bir açığın üzerine yazıldı: `DATABASE_URL_APP` boştu,
+  `createDatabase` sessizce owner bağlantısına düşüyordu, owner'da `BYPASSRLS`
+  vardı ve şemadaki bütün politikalar etkisizdi. Testte bir büro diğerinin
+  müvekkilini dışa aktarabildi.
+- **İstekten gelen her kimlik, sorguda kiracıya karşı da doğrulanır** — RLS
+  birincil kontrol, açık `org_id` koşulu emniyet ağıdır. Worker zaten owner
+  bağlantısıyla koşar ve orada RLS hiç devrede değildir, dolayısıyla `withTenant`
+  tek başına yeterli değildir.
 
 ---
 

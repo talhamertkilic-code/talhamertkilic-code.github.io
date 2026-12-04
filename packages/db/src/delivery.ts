@@ -355,7 +355,9 @@ export async function activeEmailAccountId(
 ): Promise<string | null> {
   return withTenant(db, orgId, async (tx) => {
     const rows = await tx.execute<{ id: string }>(sql`
-      select id from email_accounts where revoked_at is null limit 1
+      select id from email_accounts
+      where revoked_at is null and org_id = ${orgId}::uuid
+      limit 1
     `);
     return rows[0]?.id ?? null;
   });

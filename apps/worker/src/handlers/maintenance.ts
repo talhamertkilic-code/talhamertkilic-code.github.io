@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { learnWindows, hoursCoveredOn, type PublicationWindow } from '@mr/core';
 import {
   listActiveSources,
+  pendingDsrRequests,
   publicationObservations,
   raiseAlert,
   resolveAlert,
@@ -25,7 +26,7 @@ import type { Handler } from '../consumer.js';
  */
 
 export const maintenancePayloadSchema = z.object({
-  job: z.enum(['learn-windows', 'silence-check']),
+  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines']),
 });
 
 export interface MaintenanceDeps {
@@ -131,19 +132,67 @@ export function createSilenceCheckHandler(deps: MaintenanceDeps): Handler {
   };
 }
 
+/**
+ * The statutory clock on data-subject requests.
+ *
+ * KVKK gives thirty days to answer, and a deadline nobody watches is a deadline
+ * that runs out. The alert is deliberately loud as the date approaches and
+ * louder past it, because missing this one is not an outage the firm can explain
+ * away - it is a breach with a named complainant attached.
+ *
+ * No personal data travels: the alert carries counts and a request id, and the
+ * subject reference in the table is already a pseudonym.
+ */
+export function createDsrDeadlineHandler(deps: MaintenanceDeps): Handler {
+  return async () => {
+    const pending = await pendingDsrRequests(deps.db, { withinDays: 7 });
+    const overdue = pending.filter((r) => r.overdue);
+
+    if (pending.length === 0) {
+      await resolveAlert(
+        deps.db,
+        'dsr:deadline',
+        'Bekleyen ilgili kişi başvurusu kalmadı; otomatik kapatıldı.',
+      );
+      deps.log({ event: 'dsr_deadlines_clear' });
+      return { ok: true };
+    }
+
+    await raiseAlert(deps.db, {
+      dedupeKey: 'dsr:deadline',
+      // Past the statutory deadline is a p1: the obligation is already broken
+      // and every further day is worse. Approaching it is a p2 - actionable now,
+      // not an emergency.
+      severity: overdue.length > 0 ? 'p1' : 'p2',
+      messageTr:
+        overdue.length > 0
+          ? `${overdue.length} ilgili kişi başvurusunun KVKK 30 günlük süresi DOLDU ` +
+            `(toplam ${pending.length} bekleyen). Derhal cevaplanmalı.`
+          : `${pending.length} ilgili kişi başvurusunun süresi 7 gün içinde doluyor.`,
+    });
+
+    deps.log({ event: 'dsr_deadlines', pending: pending.length, overdue: overdue.length });
+    return { ok: true };
+  };
+}
+
 /** Routes the shared queue payload to whichever job it names. */
 export function createMaintenanceHandler(
   deps: MaintenanceDeps,
   fallback: Handler,
 ): Handler {
-  const learn = createLearnWindowsHandler(deps);
-  const silence = createSilenceCheckHandler(deps);
+  const jobs: Record<string, Handler> = {
+    'learn-windows': createLearnWindowsHandler(deps),
+    'silence-check': createSilenceCheckHandler(deps),
+    'dsr-deadlines': createDsrDeadlineHandler(deps),
+  };
 
   return async (message) => {
     const parsed = maintenancePayloadSchema.safeParse(message.payload);
     if (!parsed.success) return fallback(message);
 
-    return parsed.data.job === 'learn-windows' ? learn(message) : silence(message);
+    const job = jobs[parsed.data.job];
+    return job ? job(message) : fallback(message);
   };
 }
 

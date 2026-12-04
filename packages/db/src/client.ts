@@ -65,4 +65,41 @@ export async function withTenant<T>(
   });
 }
 
+/**
+ * Refuse to serve requests on a connection that ignores row-level security.
+ *
+ * `createDatabase` falls back to the owner URL when no app URL is given, which
+ * keeps local development working and is a trap in production: the owner role
+ * carries BYPASSRLS on Supabase, so every policy in the schema silently stops
+ * applying and tenant isolation quietly becomes a property of application code
+ * being correct - the exact thing the design says it must never be.
+ *
+ * This checks the property rather than the configuration. An unset
+ * DATABASE_URL_APP fails, and so does one pointing at a superuser, which an
+ * env-var check would happily accept.
+ *
+ * Measured on this project's database: the owner role reports
+ * rolbypassrls = true, and the API had no check at all until a cross-tenant
+ * export succeeded in testing.
+ */
+export async function assertRlsIsEnforced(db: Database): Promise<void> {
+  const rows = await db.execute<{ role: string; bypasses: boolean; superuser: boolean }>(sql`
+    select current_user as role,
+           rolbypassrls as bypasses,
+           rolsuper as superuser
+    from pg_roles where rolname = current_user
+  `);
+
+  const row = rows[0];
+  if (!row) throw new Error('could not determine the current database role');
+
+  if (row.bypasses || row.superuser) {
+    throw new Error(
+      `The API is connected as "${row.role}", which bypasses row-level security. ` +
+        'Set DATABASE_URL_APP to a role that does not (mr_app), or tenant isolation ' +
+        'is enforced by application code alone.',
+    );
+  }
+}
+
 export { schema };

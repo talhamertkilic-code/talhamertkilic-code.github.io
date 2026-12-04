@@ -57,8 +57,12 @@ export async function runFanout(
     `);
     if (entitled[0]?.allowed !== true) return empty;
 
+    // orgId and draftId arrive together on the queue, and this is what makes a
+    // mismatched pair a no-op rather than a cross-tenant write: fan-out runs on
+    // the owner connection, where row-level security does not apply.
     const draftRows = await tx.execute<{ status: string; document_id: string }>(sql`
-      select status::text as status, document_id from drafts where id = ${draftId}::uuid
+      select status::text as status, document_id
+      from drafts where id = ${draftId}::uuid and org_id = ${orgId}::uuid
     `);
     const draft = draftRows[0];
     // An approved draft carries a pinned list (red line #2). Recomputing it would
@@ -139,6 +143,7 @@ async function writeSuggestions(
   await tx.execute(sql`
     delete from draft_recipients
     where draft_id = ${draftId}::uuid
+      and org_id = ${orgId}::uuid
       and selection = 'suggested'
       and not (recipient_id = any(${sql.param(ids)}::uuid[]))
   `);

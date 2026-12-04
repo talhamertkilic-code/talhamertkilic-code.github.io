@@ -56,10 +56,14 @@ export async function approveDraft(
   return withTenant(db, orgId, async (tx) => {
     // FOR UPDATE: two people pressing approve on the same draft must not both
     // succeed and queue the deliveries twice.
+    // The draft id comes from a request; the org id comes from a verified token.
+    // Pairing them explicitly means approval cannot cross a tenant even on the
+    // owner connection, where row-level security is bypassed by design - and the
+    // worker uses exactly that connection.
     const draftRows = await tx.execute<{ status: string; document_id: string }>(sql`
       select status::text as status, document_id
       from drafts
-      where id = ${input.draftId}::uuid
+      where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
       for update
     `);
     const draft = draftRows[0];
@@ -90,6 +94,7 @@ export async function approveDraft(
     const currentRows = await tx.execute<{ recipient_id: string }>(sql`
       select recipient_id from draft_recipients
       where draft_id = ${input.draftId}::uuid
+        and org_id = ${orgId}::uuid
         and selection <> 'removed_by_lawyer'
     `);
     const current = [...currentRows].map((r) => r.recipient_id);

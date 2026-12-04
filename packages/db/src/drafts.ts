@@ -150,7 +150,9 @@ export async function getDraftView(
       join documents doc on doc.id = d.document_id
       join sources src   on src.id = doc.source_id
       left join document_tags t on t.document_id = doc.id
-      where d.id = ${draftId}::uuid
+      -- The draft id is user input. Naming the org too means one firm cannot read
+      -- another's draft even on a connection where RLS does not apply.
+      where d.id = ${draftId}::uuid and d.org_id = ${orgId}::uuid
     `);
 
     const r = rows[0];
@@ -307,7 +309,7 @@ export async function editDraft(
         coalesce(d.body_tr, s.body_tr) as body_before,
         coalesce((select max(revision_no) from draft_revisions where draft_id = d.id), 0) + 1 as next_no
       from drafts d join summaries s on s.id = d.summary_id
-      where d.id = ${input.draftId}::uuid
+      where d.id = ${input.draftId}::uuid and d.org_id = ${orgId}::uuid
     `);
 
     const row = current[0];
@@ -318,7 +320,7 @@ export async function editDraft(
         set body_tr = ${input.bodyTr},
             subject_tr = coalesce(${input.subjectTr ?? null}, subject_tr),
             status = case when status = 'pending_review' then 'edited'::draft_status else status end
-      where id = ${input.draftId}::uuid
+      where id = ${input.draftId}::uuid and org_id = ${orgId}::uuid
     `);
 
     await tx.execute(sql`

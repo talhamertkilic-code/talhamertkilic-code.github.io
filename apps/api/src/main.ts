@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createSupabaseAuthProvider, decodeEncryptionKey, loadConfig } from '@mr/core';
-import { createDatabase, honourUnsubscribe } from '@mr/db';
+import { assertRlsIsEnforced, createDatabase, honourUnsubscribe } from '@mr/db';
 import pino from 'pino';
 import {
   authErrorResponse,
@@ -9,6 +9,7 @@ import {
   startGoogleFlow,
   type OAuthDeps,
 } from './oauth-routes.js';
+import { createDsrRequest, eraseSubject, exportSubject, type DsrDeps } from './dsr-routes.js';
 import { createUnsubscribeHandler, type HttpResponse } from './unsubscribe.js';
 
 /**
@@ -73,6 +74,53 @@ if (!oauth) {
       'TOKEN_ENCRYPTION_KEY and SUPABASE_JWT_SECRET are all required',
   );
 }
+
+/**
+ * KVKK tooling for the firm to answer its own clients.
+ *
+ * Available whenever authentication is configured, independently of whether
+ * sending is: a firm on the Solo package holds no client list and has nothing to
+ * export, but a firm that has downgraded still has to be able to answer requests
+ * about the clients it used to have.
+ */
+const dsr: DsrDeps | null = config.SUPABASE_JWT_SECRET
+  ? {
+      db: db.app,
+      auth: createSupabaseAuthProvider({ jwtSecret: config.SUPABASE_JWT_SECRET }),
+      log: (event) => logger.info(event),
+    }
+  : null;
+
+/**
+ * Read a JSON request body, with a ceiling.
+ *
+ * Unauthenticated or not, an endpoint that will buffer whatever it is sent is a
+ * way to exhaust the process's memory with one request. Nothing here needs more
+ * than a few hundred bytes.
+ */
+const MAX_BODY_BYTES = 64 * 1024;
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new PayloadTooLargeError();
+    chunks.push(buffer);
+  }
+
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new MalformedBodyError();
+  }
+}
+
+class PayloadTooLargeError extends Error {}
+class MalformedBodyError extends Error {}
 
 function send(res: ServerResponse, response: HttpResponse): void {
   res.writeHead(response.status, {
@@ -147,6 +195,51 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
 
+  if (url.pathname.startsWith('/kvkk/')) {
+    if (!dsr) {
+      send(res, {
+        status: 501,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify({ error: 'Kimlik doğrulama yapılandırılmamış.' }),
+      });
+      return;
+    }
+
+    try {
+      if (url.pathname === '/kvkk/basvuru' && method === 'POST') {
+        send(res, await createDsrRequest(dsr, req.headers.authorization, await readJsonBody(req)));
+        return;
+      }
+
+      const subject = /^\/kvkk\/ilgili-kisi\/([0-9a-f-]{36})(\/sil)?$/.exec(url.pathname);
+      if (subject?.[1]) {
+        if (!subject[2] && method === 'GET') {
+          send(res, await exportSubject(dsr, req.headers.authorization, subject[1]));
+          return;
+        }
+        if (subject[2] && method === 'POST') {
+          send(res, await eraseSubject(dsr, req.headers.authorization, subject[1], await readJsonBody(req)));
+          return;
+        }
+      }
+    } catch (error) {
+      if (error instanceof PayloadTooLargeError) {
+        send(res, { status: 413, contentType: 'application/json', body: '{"error":"Gövde çok büyük."}' });
+        return;
+      }
+      if (error instanceof MalformedBodyError) {
+        send(res, { status: 400, contentType: 'application/json', body: '{"error":"Geçersiz JSON."}' });
+        return;
+      }
+      const response = authErrorResponse(error);
+      if (response) {
+        send(res, response);
+        return;
+      }
+      throw error;
+    }
+  }
+
   send(res, { status: 404, contentType: 'text/plain; charset=utf-8', body: 'Bulunamadı' });
 }
 
@@ -158,9 +251,39 @@ const server = createServer((req, res) => {
   });
 });
 
-server.listen(config.API_PORT, config.API_HOST, () => {
-  logger.info({ port: config.API_PORT, host: config.API_HOST }, 'api started');
-});
+/**
+ * Refuse to serve on a connection that ignores row-level security.
+ *
+ * client.ts has always said a production boot check enforces this, and until now
+ * there was none: DATABASE_URL_APP was unset, createDatabase fell back to the
+ * owner URL, the owner role carries BYPASSRLS, and every policy in the schema
+ * was inert. One firm exporting another firm's client succeeded in testing
+ * because of it.
+ *
+ * Fatal in production and loud in development, where a developer without a
+ * second role configured should still be able to work - but should know that
+ * what they are testing is not what will run.
+ */
+async function start(): Promise<void> {
+  try {
+    await assertRlsIsEnforced(db.app);
+    logger.info('row-level security is enforced on the request connection');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (config.NODE_ENV === 'production') {
+      logger.fatal({ err: message }, 'refusing to start');
+      await db.close();
+      process.exit(1);
+    }
+    logger.warn({ err: message }, 'tenant isolation is NOT enforced by the database in this process');
+  }
+
+  server.listen(config.API_PORT, config.API_HOST, () => {
+    logger.info({ port: config.API_PORT, host: config.API_HOST }, 'api started');
+  });
+}
+
+void start();
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
