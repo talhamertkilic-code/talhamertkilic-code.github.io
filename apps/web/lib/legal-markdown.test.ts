@@ -29,12 +29,13 @@ describe('the accepted legal texts', () => {
   it('each carries the version its latest migration makes current', () => {
     // 20260928100000 for all three; 20261002100000 moved the notice alone;
     // 20261005110000 moved the notice and the terms (the mailed reset code);
-    // 20261005150000 moved the agreement (every package sends to clients).
+    // 20261005150000 moved the agreement (every package sends to clients);
+    // 20261009100000 moved all three (company details live on /iletisim#kunye).
     const versions = Object.fromEntries(SLUGS.map((slug) => [slug, parseLegalSource(read(slug)).version]));
     expect(versions).toEqual({
-      'kvkk-aydinlatma': '2026-10-05',
-      'kullanim-kosullari': '2026-10-05',
-      'veri-isleme-sozlesmesi': '2026-10-05',
+      'kvkk-aydinlatma': '2026-10-09',
+      'kullanim-kosullari': '2026-10-09',
+      'veri-isleme-sozlesmesi': '2026-10-09',
     });
   });
 

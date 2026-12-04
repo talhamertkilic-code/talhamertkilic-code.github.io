@@ -1,6 +1,6 @@
 # Kullanım Koşulları
 
-Sürüm: 2026-10-05
+Sürüm: 2026-10-09
 
 Mevzudar'ı kullanan büro ile Mevzudar arasındaki sözleşmenin esasları. Panele
 ilk girişinizde bu metni onaylamanız istenir; onayınız, kabul ettiğiniz sürüm
@@ -11,7 +11,8 @@ yazıyla belirtilmiştir.
 ## 1. Taraflar ve kapsam {#taraflar}
 
 Bu koşullar, [doldurulacak: ticari unvan] ("Mevzudar"; adres:
-[doldurulacak: adres]; MERSİS: [doldurulacak: MERSİS no]) ile Mevzudar'da hesap
+[doldurulacak: adres]; diğer şirket bilgileri [İletişim ve künye](/iletisim#kunye)
+sayfasında) ile Mevzudar'da hesap
 açan hukuk bürosu, avukatlık ortaklığı ya da serbest çalışan avukat ("Büro") ve
 Büro'nun panele erişim verdiği kişiler ("Kullanıcı") arasındaki ilişkiyi
 düzenler.
@@ -31,7 +32,9 @@ Mevzudar;
 
 **Mevzudar hukuki danışmanlık vermez** ve resmî bir yayın kaynağı değildir. Bir
 düzenlemenin geçerli metni, yayımlandığı Resmî Gazete'deki ya da kurumun kendi
-yayınındaki metindir; her özet bu kaynağa bağlantı verir.
+yayınındaki metindir; her özet bu kaynağa bağlantı verir. Bu bağlantılar
+kurumların kendi sitelerine gider; o sitelerin içeriğinden, erişilebilirliğinden
+ve gizlilik uygulamalarından ilgili kurum sorumludur.
 
 ## 3. Hesap ve erişim {#hesap}
 
@@ -145,8 +148,8 @@ bütünlüğüne gelen zararlarda uygulanmaz.
 Mevzudar'ın Büro'ya bildirimleri panel üzerinden ve, Kullanıcı bildirim adresi
 kaydettiyse, o adrese e-postayla yapılır; panelde yayımlanan bildirim, Büro'nun
 panele ilk girişinde yapılmış sayılır. Büro'nun Mevzudar'a bildirimleri
-infomevzudar@gmail.com adresine ya da KEP adresine ([doldurulacak: KEP adresi])
-yapılır.
+infomevzudar@gmail.com adresine ya da [İletişim ve künye](/iletisim#kunye)
+sayfasındaki KEP adresine yapılır.
 
 ## 15. Koşullardaki değişiklikler {#degisiklik}
 

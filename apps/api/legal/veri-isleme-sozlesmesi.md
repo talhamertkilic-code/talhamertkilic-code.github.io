@@ -1,6 +1,6 @@
 # Veri İşleyen Sözleşmesi
 
-Sürüm: 2026-10-05
+Sürüm: 2026-10-09
 
 Müvekkillerinizi kaydettiğinizde onların kişisel verisini sizin adınıza işleriz. Bu
 sözleşme, 6698 sayılı KVKK m.12/2 uyarınca bu işlemenin çerçevesini, iki
@@ -138,5 +138,5 @@ Abonelik sona erdiğinde (aboneliğin bitmesi ya da hesabın kapatılması):
 
 ## 13. İletişim {#iletisim}
 
-Bu sözleşmeye ilişkin bildirimler için: infomevzudar@gmail.com · KEP:
-[doldurulacak: KEP adresi].
+Bu sözleşmeye ilişkin bildirimler için: infomevzudar@gmail.com ya da
+[İletişim ve künye](/iletisim#kunye) sayfasındaki KEP adresimiz.

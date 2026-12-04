@@ -1,6 +1,6 @@
 # KVKK Aydınlatma Metni
 
-Sürüm: 2026-10-05
+Sürüm: 2026-10-09
 
 6698 sayılı Kişisel Verilerin Korunması Kanunu'nun ("KVKK") 10. maddesi ve
 Aydınlatma Yükümlülüğünün Yerine Getirilmesinde Uyulacak Usul ve Esaslar
@@ -14,9 +14,10 @@ Bu metinde anlatılan işlemelerin veri sorumlusu [doldurulacak: ticari unvan]
 ("Mevzudar", "biz")'dır.
 
 - Adres: [doldurulacak: adres]
-- MERSİS numarası: [doldurulacak: MERSİS no]
-- KEP adresi: [doldurulacak: KEP adresi]
 - E-posta: infomevzudar@gmail.com
+
+Şirketimize ait diğer bilgiler (MERSİS numarası, KEP adresi, telefon)
+[İletişim ve künye](/iletisim#kunye) sayfasındadır.
 
 ## 2. Bu metin kimi kapsar
 
@@ -150,8 +151,9 @@ sayfasından kendiniz de kapatabilirsiniz.
 ## 9. Nasıl başvurursunuz {#basvuru}
 
 Başvurunuzu Veri Sorumlusuna Başvuru Usul ve Esasları Hakkında Tebliğ'e uygun
-olarak yazılı şekilde adresimize, KEP adresimize ya da güvenli elektronik veya
-mobil imzayla; bildirim adresinizi panele kaydettiyseniz o adresten
+olarak yazılı şekilde adresimize, [künye sayfasındaki](/iletisim#kunye) KEP
+adresimize ya da güvenli elektronik veya mobil imzayla; bildirim adresinizi
+panele kaydettiyseniz o adresten
 infomevzudar@gmail.com adresine iletebilirsiniz. Hesabımızda e-posta adresiniz
 bulunmadığından, başka bir adresten gelen başvurularda hesabın size ait
 olduğunu panele giriş yaparak doğrulamanızı isteriz. Başvuruda bulunması

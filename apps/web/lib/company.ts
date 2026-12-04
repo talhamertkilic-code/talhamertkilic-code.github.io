@@ -3,12 +3,24 @@ import { CONTACT } from './product';
 /**
  * Who stands behind the product, as every legal page states it.
  *
- * KVKK's disclosure duty (Aydınlatma Tebliği m.4), the Mesafeli Sözleşmeler
- * Yönetmeliği and a payment provider's merchant review all ask for the same
- * handful of facts: the registered name, the address, the tax and MERSİS
- * numbers, a KEP address. None of them is known yet - the company that will
- * sign these contracts has not been set up - and a legal page that invents
- * them is worse than one that admits the gap.
+ * Each field is here because a rule asks for it, and not every rule asks for
+ * every field (checked 2026-10-09):
+ *
+ *   KVKK m.10, Aydınlatma Tebliği        the controller's name and an address a
+ *                                        written application can reach
+ *   E-ticaret Yönetmeliği m.5 (2023)     KEP, e-mail and telephone for every
+ *                                        provider; for a merchant also the trade
+ *                                        name, MERSİS number and head office
+ *
+ * So the KVKK notice, the terms and the processing agreement print the name,
+ * the address and the e-mail, and link to /iletisim#kunye for the rest - the
+ * one page that carries everything, which is where the e-commerce rules want
+ * it. A KEP address or a telephone number then changes on one page, not in
+ * three texts every firm would have to accept again.
+ *
+ * None of the facts is known yet - the company that will sign these contracts
+ * has not been set up - and a legal page that invents them is worse than one
+ * that admits the gap.
  *
  * So every unknown is `null`, and the pages render a null as a visible
  * "doldurulacak" marker rather than as an empty string: a missing MERSİS number
@@ -59,7 +71,7 @@ export const LEGAL_REVIEW: { status: 'draft' | 'reviewed'; reviewedAt: string | 
 };
 
 /** The date printed as "Son güncelleme" on the legal texts. */
-export const LEGAL_UPDATED_AT = '2026-09-28';
+export const LEGAL_UPDATED_AT = '2026-10-09';
 
 /** True once every field a legal page prints is filled in. */
 export function companyIsComplete(company: Company = COMPANY): boolean {
