@@ -82,11 +82,42 @@ eksikse crawler dürüst değil, sadece dürüst görünüyor demektir.
 
 | # | Yapılacak |
 |---|---|
-| 6.1 | Gönderim alan adı için SPF/DKIM/DMARC (Mod 2 kullanılacaksa) |
+| 6.1 | **Kendi alan adımız için SPF, DKIM ve DMARC** — koşulsuz. Aşağıya bakın. |
+| 6.1a | `NOTIFY_FROM_ADDRESS` kuruldu ve o kutudan gerçek bir test maili gönderildi |
 | 6.2 | Ret (unsubscribe) linki uçtan uca test edilmiş |
 | 6.3 | Her iletide gönderen kimliği görünüyor |
 | 6.4 | Kiracı izolasyonu üretim verisiyle bir kez daha doğrulanmış |
 | 6.5 | Kaynakların öğrenilmiş yayın pencereleri en az 2 hafta veri toplamış |
+
+### 6.1 neden koşulsuz
+
+Eskiden bu satır "Mod 2 kullanılacaksa" diyordu — yani müvekkil e-postasını biz
+gönderirsek. Artık koşulsuz, çünkü **hukukçu bildirimi her pakette bizim alan
+adımızdan gidiyor:** Solo'nun bağlı posta kutusu yoktur ve bildirime en çok onun
+ihtiyacı vardır.
+
+İki ayrı gönderim yolu var ve karıştırılmamalı:
+
+| | Kimden | Kime | Kayıt gereksinimi |
+|---|---|---|---|
+| **Hukukçu bildirimi** | bizim alan adımız (`NOTIFY_FROM_ADDRESS`) | büronun kullanıcılarına | **Bizim** SPF/DKIM/DMARC |
+| **Müvekkil bülteni** | büronun kendi Gmail'i | müvekkile | **Büronun** kayıtları; Google zaten DKIM imzalar |
+
+`mevzuatradar.com` için üçü de kurulmadan gönderilen bildirim büyük olasılıkla
+spam klasörüne düşer. Sonucu sessizdir ve en kötü şekilde ortaya çıkar: taslak
+bekler, hukukçu haberdar olmaz, müvekkil mevzuat değişikliğini kaçırır ve
+kimse bir hata görmez.
+
+- **SPF** — gönderim yapan SMTP sağlayıcısını yetkilendiren TXT kaydı.
+- **DKIM** — sağlayıcının verdiği anahtarla imza; alıcı taraf içeriğin
+  değişmediğini doğrular.
+- **DMARC** — `p=none` ile başlayın ve rapor toplayın; iki hafta temiz rapordan
+  sonra `p=quarantine`. Doğrudan `p=reject` ile başlamak, bir kayıt eksikse
+  kendi postanızı kendiniz engellemenizdir.
+
+Kurulduktan sonra gerçek bir Gmail ve bir Outlook hesabına test maili gönderip
+başlıklarda `spf=pass` ve `dkim=pass` görün. Kayıtların "kurulu olması" değil,
+alıcı tarafın onları görmesi önemlidir.
 
 ---
 
