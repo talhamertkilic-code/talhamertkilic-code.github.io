@@ -144,3 +144,24 @@ npm run db:migrate  # migration uygula
 
 **Yeni agent yazılmıyor.** Projeye özgü kurallar bu dosyada yaşar; agent'lar genel
 mühendislik uzmanlığı sağlar.
+
+---
+
+## Test ve Deneme Dosyaları
+
+**Deneme dosyaları asla depo içinde oluşturulmaz.** Geçici dosya gerekiyorsa
+sistem geçici dizininde ayrı bir klasör (gerekiyorsa ayrı bir `git init`) açılır.
+
+Bunun bedeli ödendi: hook testinde depo kökünde `.ENV` adlı bir dosya oluşturuldu.
+Windows dosya sistemi büyük/küçük harf duyarsız olduğu için bu `.env` ile aynı
+dosyadır — kullanıcının doldurduğu gerçek `.env` üzerine yazıldı ve sonra silindi,
+API anahtarları kayboldu. Test edilen kuralın kendisi ("`.ENV` ile `.env` aynı
+dosyadır") testi yapan komutu vurdu.
+
+Ayrıca:
+
+- `git reset --hard` deneme sırasında kullanılmaz; commit'lenmemiş çalışmayı yok
+  eder. Aynı testte, test edilen hook'un kendisi bu şekilde eski sürümüne döndü
+  ve sonraki testler yanlış sürümü ölçtü.
+- Bir güvenlik kontrolünü test ederken kontrolün kendisi commit'li olmalı, yoksa
+  test onu bozabilir.
