@@ -10,5 +10,6 @@ export * from './util/time.js';
 export * from './util/hash.js';
 export * from './util/redact.js';
 export * from './util/sealed.js';
+export * from './util/rate-limit.js';
 export * from './auth/provider.js';
 export * from './auth/supabase.js';

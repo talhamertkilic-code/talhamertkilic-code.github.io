@@ -1,5 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createSupabaseAuthProvider, decodeEncryptionKey, loadConfig } from '@mr/core';
+import {
+  RATE_LIMITS,
+  clientAddress,
+  createRateLimiter,
+  createSupabaseAuthProvider,
+  decodeEncryptionKey,
+  loadConfig,
+  type RateLimitRule,
+} from '@mr/core';
 import { assertRlsIsEnforced, createDatabase, honourUnsubscribe } from '@mr/db';
 import pino from 'pino';
 import {
@@ -92,6 +100,52 @@ const dsr: DsrDeps | null = config.SUPABASE_JWT_SECRET
   : null;
 
 /**
+ * One source flooding an endpoint.
+ *
+ * In process, so behind two API instances the effective limit doubles. That is
+ * acceptable for what it defends against and useless as a security boundary, so
+ * nothing here is the only reason anything is safe - the unsubscribe token is a
+ * random uuid, every authenticated route checks a role, and the database
+ * enforces tenant isolation on its own.
+ */
+const rateLimiter = createRateLimiter();
+
+// Without this the key map grows once per distinct address forever, turning the
+// defence against flooding into a way to exhaust memory.
+const rateLimitSweep = setInterval(() => {
+  const dropped = rateLimiter.sweep();
+  if (dropped > 0) logger.debug({ dropped, tracked: rateLimiter.size }, 'rate limit swept');
+}, 600_000);
+rateLimitSweep.unref();
+
+/**
+ * X-Forwarded-For is believed only when a proxy is actually in front.
+ *
+ * A header anyone can set is a rate-limit key anyone can rotate; trusting it
+ * without a proxy is the same as having no limiter while appearing to have one.
+ */
+const TRUST_PROXY = process.env['TRUST_PROXY'] === 'true';
+
+function limited(
+  req: IncomingMessage,
+  rule: RateLimitRule,
+  scope: string,
+  key?: string,
+): HttpResponse | null {
+  const identity = key ?? clientAddress(req.headers, req.socket.remoteAddress, { trustProxy: TRUST_PROXY });
+  const decision = rateLimiter.check(`${scope}:${identity}`, rule);
+  if (decision.allowed) return null;
+
+  logger.warn({ scope, path: req.url }, 'rate limited');
+  return {
+    status: 429,
+    contentType: 'application/json; charset=utf-8',
+    body: JSON.stringify({ error: 'Çok fazla istek. Lütfen biraz sonra tekrar deneyin.' }),
+    headers: { 'Retry-After': String(decision.retryAfterSeconds) },
+  };
+}
+
+/**
  * Read a JSON request body, with a ceiling.
  *
  * Unauthenticated or not, an endpoint that will buffer whatever it is sent is a
@@ -130,6 +184,16 @@ function send(res: ServerResponse, response: HttpResponse): void {
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
+    // The unsubscribe page is the only HTML we serve and it carries no script,
+    // no styles from anywhere else and no frames. Saying so costs one header and
+    // closes the injection routes outright rather than relying on escaping alone.
+    'Content-Security-Policy':
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Frame-Options': 'DENY',
+    // Two years, with subdomains. The unsubscribe link is printed in email and
+    // clicked from clients we do not control; a downgrade there would put a
+    // token in the clear.
+    'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
     ...response.headers,
   });
   res.end(response.body);
@@ -148,6 +212,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
   const unsubscribeMatch = /^\/abonelik\/([^/]+)$/.exec(url.pathname);
   if (unsubscribeMatch?.[1]) {
+    const refused = limited(req, RATE_LIMITS.unsubscribe, 'abonelik');
+    if (refused) { send(res, refused); return; }
     send(res, await unsubscribe(method, decodeURIComponent(unsubscribeMatch[1])));
     return;
   }
@@ -164,6 +230,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
     try {
       if (url.pathname === '/oauth/google/start' && method === 'POST') {
+        // Each start writes an oauth_states row, so an unbounded caller could
+        // grow that table as fast as it can make requests.
+        const refused = limited(req, RATE_LIMITS.oauthStart, 'oauth-start');
+        if (refused) { send(res, refused); return; }
         send(res, await startGoogleFlow(oauth, req.headers.authorization));
         return;
       }
@@ -171,6 +241,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // that acts on a GET, and the single-use state is what makes that safe:
       // a link scanner following it burns a state rather than connecting anything.
       if (url.pathname === '/oauth/google/callback' && method === 'GET') {
+        const refused = limited(req, RATE_LIMITS.oauthCallback, 'oauth-callback');
+        if (refused) { send(res, refused); return; }
         send(
           res,
           await completeGoogleFlow(oauth, {
@@ -206,6 +278,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
 
     try {
+      const refused = limited(req, RATE_LIMITS.authenticated, 'kvkk');
+      if (refused) { send(res, refused); return; }
+
       if (url.pathname === '/kvkk/basvuru' && method === 'POST') {
         send(res, await createDsrRequest(dsr, req.headers.authorization, await readJsonBody(req)));
         return;
@@ -214,6 +289,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const subject = /^\/kvkk\/ilgili-kisi\/([0-9a-f-]{36})(\/sil)?$/.exec(url.pathname);
       if (subject?.[1]) {
         if (!subject[2] && method === 'GET') {
+          // The most expensive query in the system and the most sensitive
+          // response, so tighter than ordinary authenticated traffic.
+          const tooMany = limited(req, RATE_LIMITS.dsrExport, 'kvkk-export');
+          if (tooMany) { send(res, tooMany); return; }
           send(res, await exportSubject(dsr, req.headers.authorization, subject[1]));
           return;
         }
@@ -264,6 +343,20 @@ const server = createServer((req, res) => {
  * second role configured should still be able to work - but should know that
  * what they are testing is not what will run.
  */
+/**
+ * Bounds on how long one connection may hold a slot.
+ *
+ * Node's defaults are generous enough that a handful of connections opened and
+ * left half-written will occupy the server indefinitely - the classic slow
+ * loris. None of these endpoints has any reason to take seconds.
+ */
+server.headersTimeout = 10_000;
+server.requestTimeout = 20_000;
+server.keepAliveTimeout = 5_000;
+// A ceiling on concurrent sockets, so a flood is refused at the door rather than
+// consuming a file descriptor each until the process runs out.
+server.maxConnections = 512;
+
 async function start(): Promise<void> {
   try {
     await assertRlsIsEnforced(db.app);

@@ -15,6 +15,19 @@
 
 set -uo pipefail
 
+# Survive a closed output stream.
+#
+# Measured, and it cost a bad commit before it was found. `git commit 2>&1 |
+# head -3` closes the pipe after three lines; the next `note` takes SIGPIPE, the
+# shell dies before reaching `exit 1`, and git lets the commit through - after
+# this hook has already printed BLOCKED. The refusal was correct and the exit
+# status never arrived, which is the worst shape a control can take: visibly
+# working, silently open.
+#
+# Ignoring SIGPIPE trades a lost message for a kept verdict, which is the right
+# way round for a hook whose stated rule is to fail closed.
+trap '' PIPE
+
 fail=0
 
 note() { printf '%s\n' "$*" >&2; }
@@ -48,7 +61,12 @@ patterns+='|[0-9]{8,10}:AA[A-Za-z0-9_-]{33}'
 env_secret_keys='^(ANTHROPIC_API_KEY|OPENAI_API_KEY|TELEGRAM_BOT_TOKEN|TELEGRAM_CHAT_IDS'
 env_secret_keys+='|SUPABASE_[A-Z_]+|DATABASE_URL|DATABASE_URL_APP'
 env_secret_keys+='|IYZICO_(API_KEY|SECRET_KEY|WEBHOOK_SECRET)|ESP_API_KEY|TOKEN_ENCRYPTION_KEY'
-env_secret_keys+='|(GOOGLE|MICROSOFT)_OAUTH_[A-Z_]+|INTAKE_IMAP_PASSWORD|WHATSAPP_[A-Z_]+'
+# Named precisely rather than by prefix. `(GOOGLE|MICROSOFT)_OAUTH_[A-Z_]+` also
+# matched MICROSOFT_OAUTH_TENANT_ID=common, which is Microsoft's documented
+# public constant for the multi-tenant endpoint and belongs in the template. A
+# guard that blocks a legitimate value teaches people to reach for --no-verify,
+# and at that point there is no guard.
+env_secret_keys+='|(GOOGLE|MICROSOFT)_OAUTH_CLIENT_(ID|SECRET)|INTAKE_IMAP_PASSWORD|WHATSAPP_[A-Z_]+'
 env_secret_keys+='|SLACK_WEBHOOK_URL|HEALTHCHECK_PING_URL)=.+'
 
 for file in "${staged[@]}"; do
