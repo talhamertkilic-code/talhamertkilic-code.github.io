@@ -619,6 +619,54 @@ Excel/CSV ile toplu yükleme".
 
 ---
 
+## 6L. Faz 6 — ekip ve ayarlar (2026-09-20)
+
+Vaat: "Büro'da altı kişiye kadar ekip: asistan taslağı hazırlar ve düzenler,
+onayı avukat verir. Kimin neyi, hangi alıcı listesiyle onayladığı kayıtlıdır.
+Solo tek kullanıcılıdır."
+
+**Doğrulandı (API rolüyle ölçüldü):**
+- Koltuk: Büro 6, Solo 1, Partner sınırsız (`users.max`). Bekleyen davet de
+  koltuk tutuyor; iptal edilen, süresi geçen ve kabul edilen tutmuyor — mesajda
+  yazan "bir daveti iptal ederek yer açabilirsiniz" gerçekten öyle çalışıyor
+  (6 koltuk dolu → 7. davet reddedildi → bir iptal → koltuk 5 → yeni davet
+  kabul edildi).
+- Davet: 32 baytlık kod, veritabanında yalnızca özeti; 7 gün geçerli; yeni davet
+  eskisini iptal ediyor; zaten üye olan adrese davet çıkmıyor.
+- Kabul: başka adresle, ikinci kez ve süresi geçmişken reddediliyor; üçü de
+  ayrı HTTP durumu ve Türkçe mesapla dönüyor.
+- **Davet bağlantısı davet edene gösteriliyor** — ekip kurmak SMTP'ye bağlı
+  değil; bağlantıyı meslektaşına kendisi iletiyor.
+- Rol ve çıkarma kuralları veritabanında (§6F).
+
+**Bulunup düzeltilen:**
+- **Yetkiyi veren işlemler iz bırakmıyordu.** Bir e-postanın bürodan çıkmasını
+  sağlayan şey onaydır ve onayı yalnızca avukat/sahip verebilir; dolayısıyla
+  birini avukat yapan işlem o yetkiyi veren işlemdir — ve hiçbir yerde
+  yazmıyordu: ne davet, ne katılma, ne rol değişikliği, ne üye çıkarma.
+  Büro "bu mektubu kim onayladı" sorusunu cevaplayabiliyor, "ona bu yetkiyi kim
+  verdi" sorusunu cevaplayamıyordu. Dört denetim kaydı eklendi
+  (`membership.invited/joined/role_changed/removed`) ve **tetikleyiciyle**
+  yazılıyor, yani hangi yoldan olursa olsun (davet akışı, sahibin ekranı, büro
+  kapanışı, sonra yazılacak bir yol) deftere düşüyor. Metadata'ya adres
+  yazılmıyor: adres davet satırında durur ve kendi saklama süresiyle silinir.
+  (`20260920110000`, `20260920120000`; canlı testle sabit.)
+
+**Ayarlar tarafında doğrulananlar:** bildirim tercihi kişinin kendisine ait
+(rol kontrolü yok, olması da gerekmiyor) ve satırı yoksa ekran dürüstçe
+"gönderilmiyor" diyor; bildirim e-postası yalnızca sayı taşıyor; gönderim
+ayarları ve öncelik kuralları avukat/sahip kapılı ve denetim kayıtlı; DPA,
+müvekkil aydınlatma şablonu, veri sahibi başvuruları ve posta kutusu bağlama
+ekranları uçlarıyla yerinde.
+
+**Açık kalan:**
+- **Kaynaklar ekranının yazma ucu yok.** `org_sources` satırlarını yalnızca
+  `app.sign_up` (SECURITY DEFINER) yazıyor; API rolünün yetkisi SELECT. Panel
+  bağlanırken kaynak açma/kapama için bir SECURITY DEFINER fonksiyon gerekecek,
+  yoksa ekran sessizce çalışmaz görünecek. (Panel ↔ API fazı.)
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve

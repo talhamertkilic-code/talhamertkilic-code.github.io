@@ -538,6 +538,63 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   });
 
   /**
+   * Approving a draft is what lets an email leave the firm, and only a lawyer or
+   * an owner may do it. So the act that makes somebody a lawyer is the act that
+   * grants that authority, and the firm has to be able to ask who performed it.
+   */
+  it('writes down who was invited, who joined, whose role changed and who was taken out', async () => {
+    await inRolledBackTx(async (tx) => {
+      const buro = await firm(tx, 'probe-team-audit', 'buro');
+      const owner = await member(tx, buro, 'owner');
+      const assistant = await member(tx, buro, 'assistant');
+
+      const entries = async (): Promise<{ action: string; subject: string | null; actor: string | null; metadata: Record<string, unknown> }[]> => {
+        const rows = await tx`
+          select action::text as action, subject_id::text as subject, actor_user_id::text as actor, metadata
+            from audit_log
+           where org_id = ${buro}::uuid and action::text like 'membership.%'
+           order by occurred_at, action
+        `;
+        return rows.map((r) => ({
+          action: String(r['action']),
+          subject: r['subject'] === null ? null : String(r['subject']),
+          actor: r['actor'] === null ? null : String(r['actor']),
+          metadata: r['metadata'] as Record<string, unknown>,
+        }));
+      };
+
+      // Joining is written by the membership itself, whichever path created it.
+      expect((await entries()).map((e) => [e.action, e.subject, e.metadata])).toEqual([
+        ['membership.joined', owner, { role: 'owner' }],
+        ['membership.joined', assistant, { role: 'assistant' }],
+      ]);
+
+      await asApp(tx, buro, owner);
+      await tx`
+        insert into invitations (org_id, email, role, invited_by_user_id, token_hash, expires_at)
+        values (${buro}::uuid, 'yeni@probe.test', 'lawyer', ${owner}::uuid, repeat('a', 64), now() + interval '7 days')
+      `;
+      const invited = (await entries()).find((e) => e.action === 'membership.invited');
+      expect(invited?.actor).toBe(owner);
+      expect(invited?.metadata).toEqual({ role: 'lawyer' });
+      // The address stays in the invitation row, which has its own retention.
+      expect(JSON.stringify(invited?.metadata)).not.toContain('yeni@probe.test');
+
+      await tx`update memberships set role = 'lawyer' where org_id = ${buro}::uuid and user_id = ${assistant}::uuid`;
+      const promoted = (await entries()).find((e) => e.action === 'membership.role_changed');
+      expect([promoted?.actor, promoted?.subject, promoted?.metadata]).toEqual([
+        owner,
+        assistant,
+        { from: 'assistant', to: 'lawyer' },
+      ]);
+
+      await tx`delete from memberships where org_id = ${buro}::uuid and user_id = ${assistant}::uuid`;
+      const removed = (await entries()).find((e) => e.action === 'membership.removed');
+      expect([removed?.actor, removed?.subject, removed?.metadata]).toEqual([owner, assistant, { role: 'lawyer' }]);
+    });
+  });
+
+  /**
    * The package sells a list of people the firm may write to. Somebody who used
    * the opt-out link can never be written to again, so they are not on it -
    * their row stays as the evidence that they asked to be left alone.
