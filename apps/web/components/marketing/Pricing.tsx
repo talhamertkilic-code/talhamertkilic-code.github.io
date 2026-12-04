@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Section, SectionHead } from './Section';
 import { Reveal } from '@/components/ui/Reveal';
-import { CONTACT, PLANS, TRIAL, formatTry } from '@/lib/product';
+import { CONTACT, PLANS, TRIAL, formatTry, yearlyMonthlyMinor } from '@/lib/product';
 
 type Cycle = 'monthly' | 'yearly';
 
@@ -87,7 +87,7 @@ export function Pricing() {
       <div className="mt-12 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
         {PLANS.map((plan, i) => {
           const contact = plan.monthlyMinor === null;
-          const price = cycle === 'yearly' ? plan.yearlyMinor : plan.monthlyMinor;
+          const price = cycle === 'yearly' ? yearlyMonthlyMinor(plan) : plan.monthlyMinor;
 
           return (
             <Reveal key={plan.key} delay={i * 130} className="h-full">
@@ -134,7 +134,7 @@ export function Pricing() {
                         </div>
                         <p className="cite mt-2.5 text-text-on-ink-muted">
                           {cycle === 'yearly'
-                            ? `yıllık ${formatTry(plan.yearlyMinor! * 12)} ₺ tek seferde`
+                            ? `yıllık ${formatTry(plan.yearlyTotalMinor!)} ₺ tek seferde, KDV hariç`
                             : 'aylık, KDV hariç'}
                         </p>
                       </div>

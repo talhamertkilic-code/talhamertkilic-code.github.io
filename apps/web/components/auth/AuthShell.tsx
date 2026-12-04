@@ -28,19 +28,26 @@ export function AuthShell({
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
       {/* ------------------------------- form -------------------------------- */}
-      <div className="flex min-h-screen flex-col bg-paper-100 px-5 py-8 sm:px-10 lg:min-h-0 lg:px-16 lg:py-12">
+      <div className="flex min-h-screen flex-col bg-paper-100 px-5 py-8 [color-scheme:light] sm:px-10 lg:min-h-0 lg:px-16 lg:py-12">
         <Link href="/" className="mb-auto inline-flex w-fit rounded-lg bg-ink-900 px-3 py-2" aria-label="Mevzudar ana sayfa">
           <Logo priority className="h-[22px] w-auto" />
         </Link>
 
-        <div className="mx-auto w-full max-w-[420px] py-12">
+        <main id="icerik" className="mx-auto w-full max-w-[420px] py-12">
           <h1 className="display text-[32px] leading-[1.14] text-text-on-paper">{title}</h1>
           <p className="mt-3 text-[14.5px] leading-[1.7] text-text-on-paper-muted">{lede}</p>
 
           <div className="mt-8">{children}</div>
-        </div>
+        </main>
 
-        <div className="mt-auto text-[13px] text-text-on-paper-muted">{footer}</div>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px] text-text-on-paper-muted">
+          <div>{footer}</div>
+          <nav aria-label="Yasal" className="flex gap-4 text-[12px]">
+            <Link href="/yasal/kullanim-kosullari" className="hover:text-text-on-paper">Koşullar</Link>
+            <Link href="/yasal/kvkk-aydinlatma" className="hover:text-text-on-paper">KVKK</Link>
+            <Link href="/iletisim" className="hover:text-text-on-paper">İletişim</Link>
+          </nav>
+        </div>
       </div>
 
       {/* ------------------------------- aside ------------------------------- */}

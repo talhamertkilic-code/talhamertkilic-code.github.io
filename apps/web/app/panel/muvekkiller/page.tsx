@@ -1,5 +1,5 @@
 import { Shell } from '@/components/panel/Shell';
-import { ClientList } from '@/components/panel/ClientList';
+import { ClientsScreen } from '@/components/panel/ClientsScreen';
 
 export const metadata = { title: 'Müvekkiller' };
 
@@ -11,7 +11,7 @@ export default function ClientsPage() {
     >
       {/* No "add" button in the header: the list owns that flow, and two buttons
           with the same label on one screen is the confusion this panel avoids. */}
-      <ClientList />
+      <ClientsScreen />
     </Shell>
   );
 }

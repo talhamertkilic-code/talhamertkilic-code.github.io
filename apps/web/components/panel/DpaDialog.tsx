@@ -1,0 +1,102 @@
+'use client';
+
+import { Dialog, DialogButton } from '@/components/ui/Dialog';
+
+/**
+ * The data-processing agreement, asked for at the moment it becomes necessary.
+ *
+ * Not at signup: a Solo firm never holds a client's personal data and has no
+ * reason to approve an agreement it will not use. It is asked the first time
+ * the firm is about to put a client on a list - the moment it becomes a data
+ * controller - and the database agrees: `app.assert_dpa_signed` refuses the
+ * insert on `recipients` until `organizations.dpa_accepted_at` is set.
+ *
+ * An approval, not a signature ceremony: the dialog says in plain words what
+ * the firm is agreeing to and what happens either way. "Onaylıyorum" opens the
+ * client features; "Onaylamıyorum" closes the dialog and leaves them shut,
+ * with the rest of the product untouched. Only an owner can approve
+ * (`app.accept_dpa` checks the role); anyone else is told who can.
+ */
+
+const POINTS: { title: string; body: string }[] = [
+  {
+    title: 'Roller',
+    body: 'Müvekkil verisinin sorumlusu büronuzdur; Mevzudar bu veriyi yalnızca sizin talimatınızla, bu hizmet için işler.',
+  },
+  {
+    title: 'Hangi veri',
+    body: 'Yalnızca müvekkilin e-posta adresi, segmenti ve onay kaydı. Ad, telefon ya da adres tutulmaz.',
+  },
+  {
+    title: 'Yapay zekâya gitmez',
+    body: 'Özetleme girdisi yalnızca kamuya açık mevzuat metnidir. Müvekkil adresi yalnızca gönderim anında iletiye eklenir.',
+  },
+  {
+    title: 'Güvenlik ve bildirim',
+    body: 'Büro verileri birbirinden ayrı ve şifreli tutulur. Bir ihlal olursa size en geç 24 saat içinde haber veririz.',
+  },
+];
+
+export function DpaDialog({
+  isOwner,
+  onClose,
+  onAccept,
+}: {
+  isOwner: boolean;
+  onClose: () => void;
+  onAccept: () => void;
+}) {
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      size="md"
+      eyebrow="Müvekkil özellikleri"
+      title="Veri İşleyen Sözleşmesi"
+      description="Müvekkil listesi ve müvekkile gönderim bu sözleşmeyi onaylamanızla açılır. Onaylamazsanız bu özellikler kapalı kalır; Mevzudar’ın geri kalanını kullanmaya devam edersiniz."
+      footer={
+        isOwner ? (
+          <>
+            <DialogButton variant="quiet" onClick={onClose}>
+              Onaylamıyorum
+            </DialogButton>
+            <DialogButton variant="primary" onClick={onAccept}>
+              Onaylıyorum
+            </DialogButton>
+          </>
+        ) : (
+          <DialogButton onClick={onClose}>Anladım</DialogButton>
+        )
+      }
+    >
+      <ul className="space-y-2.5">
+        {POINTS.map((point) => (
+          <li key={point.title} className="rounded-xl border border-black/8 bg-white px-4 py-3">
+            <p className="text-[13.5px] font-semibold text-text-on-paper">{point.title}</p>
+            <p className="mt-0.5 text-[12.5px] leading-[1.6] text-text-on-paper-muted">{point.body}</p>
+          </li>
+        ))}
+      </ul>
+
+      <p className="mt-4 text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+        Tam metin:{' '}
+        <a
+          href="/yasal/veri-isleme-sozlesmesi"
+          target="_blank"
+          rel="noreferrer"
+          className="text-text-on-paper underline underline-offset-4"
+        >
+          Veri İşleyen Sözleşmesi
+        </a>
+        . Onay tarihi kayda geçer. Müvekkil özelliklerini bırakmak isterseniz Solo paketine geçmeniz yeterli.
+      </p>
+
+      {!isOwner && (
+        <p className="mt-4 rounded-xl border border-brass-400/35 bg-brass-400/[0.07] p-4 text-[13px] leading-[1.6] text-text-on-paper">
+          Bu onayı büro yöneticisi verir. Yöneticinizden panelde <span className="font-semibold">Ayarlar → Sözleşmeler</span>{' '}
+          bölümünden onaylamasını isteyin.
+        </p>
+      )}
+    </Dialog>
+  );
+}

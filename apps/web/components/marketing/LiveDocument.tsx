@@ -15,7 +15,7 @@
 const STAGES = [
   { label: 'Çekildi', meta: '169 ms · 200' },
   { label: 'Sınıflandırıldı', meta: 'yatırımcı · vergi' },
-  { label: 'Özetlendi', meta: '8 stil · alıntı doğrulandı' },
+  { label: 'Özetlendi', meta: 'flaş bülten · alıntı doğrulandı' },
   { label: 'Onay bekliyor', meta: 'hukukçuda' },
 ];
 

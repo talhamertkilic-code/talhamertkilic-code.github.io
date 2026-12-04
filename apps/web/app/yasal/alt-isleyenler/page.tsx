@@ -1,0 +1,132 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { LegalPage, Missing } from '@/components/legal/LegalPage';
+
+export const metadata: Metadata = {
+  title: 'Alt Veri İşleyenler',
+  description:
+    'Mevzudar’ın hizmeti sunarken yararlandığı sağlayıcılar, bulundukları yer ve her birine hangi verinin gittiği.',
+  alternates: { canonical: '/yasal/alt-isleyenler' },
+};
+
+/**
+ * Who else touches the data, and exactly what reaches each of them.
+ *
+ * The column that matters is "what goes there". Anthropic is on the list with
+ * "kişisel veri gitmez" because that is the whole point of the architecture -
+ * and a list that left the AI provider off would invite the question it
+ * answers. Providers not chosen yet are listed as not chosen yet, not skipped.
+ */
+
+const PROVIDERS: {
+  name: string;
+  role: string;
+  region: string;
+  data: React.ReactNode;
+}[] = [
+  {
+    name: 'Supabase Inc.',
+    role: 'Veritabanı ve kimlik doğrulama',
+    region: 'Avrupa Birliği (Frankfurt, Almanya)',
+    data: 'Kullanıcı e-posta adresleri ve oturum kayıtları; Büro paketinde müvekkil e-posta adresleri, segmentleri, onay ve gönderim kayıtları. Gmail erişim anahtarları burada alan düzeyinde şifreli tutulur.',
+  },
+  {
+    name: 'Google LLC',
+    role: 'Google ile giriş; Büro paketinde Gmail üzerinden gönderim',
+    region: 'ABD ve Google’ın küresel altyapısı',
+    data: 'Girişte kimliğinizi doğrular. Gönderim, büronuzun kendi Gmail hesabından yapılır; iletinin alıcı adresi ve içeriği Google’a bu yolla ulaşır.',
+  },
+  {
+    name: 'Anthropic PBC',
+    role: 'Mevzuat metinlerinin özetlenmesi ve sınıflandırılması',
+    region: 'ABD',
+    data: <strong>Kişisel veri gitmez. Yalnızca kamuya açık mevzuat metni gönderilir.</strong>,
+  },
+  {
+    name: 'Telegram',
+    role: 'Sistem arızası ve kaynak alarmlarının operatöre iletilmesi',
+    region: 'Küresel',
+    data: <strong>Kişisel veri gitmez. Yalnızca kaynak ve sistem durumu.</strong>,
+  },
+];
+
+const PENDING = [
+  { role: 'Uygulama barındırma (web, API ve arka plan işleri)', note: 'sağlayıcı seçildiğinde' },
+  { role: 'Hizmet bildirimi e-postaları (incelemenizi bekleyen yayınlar)', note: 'sağlayıcı seçildiğinde' },
+  { role: 'Ödeme ve faturalandırma (lisanslı ödeme kuruluşu; kart ve fatura bilgileri yalnızca onda durur)', note: 'ücretli abonelik başladığında' },
+];
+
+export default function SubprocessorsPage() {
+  return (
+    <LegalPage
+      title="Alt Veri İşleyenler"
+      summary={
+        <p>
+          Hizmeti sunmak için yararlandığımız sağlayıcılar, verinin bulunduğu yer ve her birine neyin gittiği.
+          Listeye yeni bir sağlayıcı eklenmeden en az 30 gün önce Büro paketindeki müşterilerimize bildiririz.
+        </p>
+      }
+      version="1.0"
+      sections={[
+        {
+          id: 'liste',
+          title: 'Güncel liste',
+          content: (
+            <div className="legal-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Sağlayıcı</th>
+                    <th>Ne için</th>
+                    <th>Nerede</th>
+                    <th>Oraya ne gider</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PROVIDERS.map((p) => (
+                    <tr key={p.name}>
+                      <td>
+                        <strong>{p.name}</strong>
+                      </td>
+                      <td>{p.role}</td>
+                      <td>{p.region}</td>
+                      <td>{p.data}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ),
+        },
+        {
+          id: 'secilecek',
+          title: 'Henüz seçilmemiş olanlar',
+          content: (
+            <>
+              <p>Aşağıdaki hizmetler için sağlayıcı seçildiğinde bu sayfa, yürürlükten önce güncellenir:</p>
+              <ul>
+                {PENDING.map((p) => (
+                  <li key={p.role}>
+                    {p.role} — <Missing label={p.note} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          ),
+        },
+        {
+          id: 'guvenceler',
+          title: 'Güvenceler',
+          content: (
+            <p>
+              Yurt dışına yapılan kişisel veri aktarımları KVKK m.9 uyarınca, Kurulca ilan edilen standart
+              sözleşmeler akdedilerek ve Kurula bildirilerek yapılır. Alt işleyenlere{' '}
+              <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>’ndekinden az olmayan
+              gizlilik ve güvenlik yükümlülükleri yükleriz.
+            </p>
+          ),
+        },
+      ]}
+    />
+  );
+}

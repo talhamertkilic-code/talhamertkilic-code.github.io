@@ -3,7 +3,8 @@ import { Suspense } from 'react';
 import { AuthShell } from '@/components/auth/AuthShell';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { ChosenPlan } from '@/components/auth/ChosenPlan';
-import { TRIAL, PLANS } from '@/lib/product';
+import { SignUpAside } from '@/components/auth/SignUpAside';
+import { TRIAL } from '@/lib/product';
 
 export const metadata = {
   title: 'Ücretsiz deneyin',
@@ -23,7 +24,11 @@ export default function SignUpPage() {
           </Link>
         </>
       }
-      aside={<SignUpAside />}
+      aside={
+        <Suspense fallback={null}>
+          <SignUpAside />
+        </Suspense>
+      }
     >
       <div className="space-y-5">
         {/* Which package, before the button rather than after it. */}
@@ -43,13 +48,30 @@ export default function SignUpPage() {
             geçerlidir. Hesabınızı silseniz de aynı adresle ikinci bir deneme açılmaz.
           </Note>
           <Note>
-            Büro adınızı ve ekibinizi girişten sonra panelde tamamlarsınız; birkaç saniyelik iş.
+            Büro adı, adres ya da fatura bilgisi istemiyoruz. Girişten sonra ekibinizi panelden davet edersiniz.
           </Note>
         </div>
 
-        <p className="text-[12px] leading-[1.6] text-text-on-paper-muted">
-          Devam ederek kullanım koşullarını ve aydınlatma metnini kabul etmiş olursunuz. Müvekkil
-          verisi işlemeye başlamadan önce ayrıca veri işleyen sözleşmesini imzalamanız gerekir.
+        {/* Accepting the terms is a contract; the KVKK notice is information and
+            is not "accepted", so the sentence keeps the two apart. */}
+        <p className="text-[12px] leading-[1.65] text-text-on-paper-muted">
+          Devam ederek{' '}
+          <Link href="/yasal/kullanim-kosullari" className="text-text-on-paper underline underline-offset-4">
+            Kullanım Koşulları
+          </Link>
+          ’nı kabul etmiş olursunuz. Kişisel verilerinizin nasıl işlendiği{' '}
+          <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-paper underline underline-offset-4">
+            KVKK Aydınlatma Metni
+          </Link>
+          ’nde, çerezler{' '}
+          <Link href="/yasal/cerez-politikasi" className="text-text-on-paper underline underline-offset-4">
+            Çerez Politikası
+          </Link>
+          ’nda anlatılır. Müvekkillerinize e-posta göndermeye başlamadan önce{' '}
+          <Link href="/yasal/veri-isleme-sozlesmesi" className="text-text-on-paper underline underline-offset-4">
+            Veri İşleyen Sözleşmesi
+          </Link>
+          ’ni ayrıca onaylamanız istenir.
         </p>
       </div>
     </AuthShell>
@@ -64,59 +86,5 @@ function Note({ children }: { children: React.ReactNode }) {
       </svg>
       <span>{children}</span>
     </p>
-  );
-}
-
-function SignUpAside() {
-  const buro = PLANS.find((plan) => plan.key === 'buro');
-
-  return (
-    <div className="relative max-w-[440px]">
-      <div className="mb-6 flex items-center gap-3">
-        <span className="rail-number text-seal-400">§00</span>
-        <span aria-hidden className="h-px w-9 bg-seal-500/45" />
-        <span className="eyebrow text-text-on-ink-muted">Denemeye dahil</span>
-      </div>
-
-      <h2 className="display text-[30px] leading-[1.14] text-text-on-ink">
-        Beş gün, tam sürüm.
-        <br />
-        <span className="seal-text">Kısıtlama yok.</span>
-      </h2>
-
-      <ul className="mt-8 space-y-3.5">
-        {(buro?.featuresTr ?? []).slice(1).map((feature) => (
-          <li
-            key={feature}
-            className="flex items-start gap-3 text-[14px] leading-[1.6] text-text-on-ink-muted"
-          >
-            <svg
-              className="mt-[5px] shrink-0 text-seal-500"
-              width="11"
-              height="11"
-              viewBox="0 0 11 11"
-              fill="none"
-              aria-hidden
-            >
-              <path
-                d="M1.8 5.6 4.2 8 9.2 2.8"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span>{feature}</span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="rule-seal my-8" />
-
-      <p className="text-[13px] leading-[1.7] text-text-on-ink-muted">
-        Deneme süresince müvekkillerinize gerçekten e-posta gönderebilirsiniz — ama yalnızca siz
-        onayladıktan sonra. Onaysız hiçbir ileti çıkmaz.
-      </p>
-    </div>
   );
 }

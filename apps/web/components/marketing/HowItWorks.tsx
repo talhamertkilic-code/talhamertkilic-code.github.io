@@ -23,7 +23,7 @@ const STEPS = [
   {
     n: '02',
     title: 'Ayırırız',
-    body: 'Gelen her belge sınıflandırılır: kimi ilgilendiriyor, hangi konu, ne kadar acil. İlan bölümü gibi kimseyi ilgilendirmeyen kısımlar daha model görmeden elenir.',
+    body: 'Gelen her belge sınıflandırılır: kimi ilgilendiriyor, hangi konu, ne kadar acil. İhale ve personel ilanları gibi kimseyi ilgilendirmeyen kısımlar daha model görmeden elenir.',
     detail: 'yatırımcı / girişimci ayrımı',
   },
   {

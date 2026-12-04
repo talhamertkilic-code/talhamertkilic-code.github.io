@@ -1,0 +1,124 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { CompanyName, LegalPage } from '@/components/legal/LegalPage';
+
+export const metadata: Metadata = {
+  title: 'Müvekkil Aydınlatma Metni Şablonu',
+  description:
+    'Mevzudar ile müvekkillerine mevzuat bilgilendirmesi gönderen büroların kullanabileceği KVKK aydınlatma metni şablonu.',
+  alternates: { canonical: '/yasal/muvekkil-aydinlatma-sablonu' },
+};
+
+/**
+ * A template the firm fills in and gives its clients.
+ *
+ * For client data the firm is the controller, so the disclosure is the firm's
+ * to make - but a firm that has never written one should not have to start
+ * from a blank page, and the facts about our side (what we hold, where, for
+ * how long) are ours to state correctly. Brackets mark what only the firm
+ * knows.
+ */
+
+function Blank({ children }: { children: string }) {
+  return (
+    <mark className="rounded bg-seal-500/10 px-1.5 py-0.5 font-mono text-[0.82em] text-seal-600">[{children}]</mark>
+  );
+}
+
+export default function ClientNoticeTemplatePage() {
+  return (
+    <LegalPage
+      eyebrow="Yasal"
+      title="Müvekkil Aydınlatma Metni Şablonu"
+      summary={
+        <p>
+          Müvekkilleriniz için hazırlayacağınız aydınlatma metninin taslağı. Köşeli parantez içindekileri
+          büronuzun bilgileriyle doldurun; metin sizin adınıza değil, büronuz adına konuşur. Son hâlini vermeden
+          önce kendi değerlendirmenizi yapın.
+        </p>
+      }
+      version="1.0"
+      sections={[
+        {
+          id: 'kullanim',
+          title: 'Bu şablon nasıl kullanılır',
+          content: (
+            <ul>
+              <li>
+                Müvekkil verisi üzerinde veri sorumlusu büronuzdur; aydınlatma yükümlülüğü de büronuza aittir
+                (KVKK m.10). <CompanyName /> veri işleyen olarak yalnızca sizin talimatınızla işler.
+              </li>
+              <li>
+                Metni müvekkilinizle yaptığınız hizmet sözleşmesine ek olarak, bülten kayıt formunuzda ya da ilk
+                bilgilendirme iletinizde verebilirsiniz.
+              </li>
+              <li>Aşağıdaki süre ve veri alanları Mevzudar’ın gerçek davranışıdır; değiştirmeyin, eksiltmeyin.</li>
+            </ul>
+          ),
+        },
+        {
+          id: 'metin',
+          title: 'Şablon metin',
+          content: (
+            <div className="rounded-card border border-black/10 bg-white p-6">
+              <p>
+                <strong>Mevzuat Bilgilendirmesi Kapsamında Kişisel Verilerin İşlenmesine İlişkin Aydınlatma Metni</strong>
+              </p>
+              <p>
+                <Blank>Büro unvanı</Blank> (“Büro”), <Blank>adres</Blank> adresinde mukim, veri sorumlusu sıfatıyla,
+                size mevzuat değişikliklerine ilişkin bilgilendirme gönderebilmek için aşağıdaki kişisel verilerinizi
+                işlemektedir.
+              </p>
+              <p>
+                <strong>İşlenen veriler:</strong> yalnızca e-posta adresiniz; hangi mevzuat değişikliklerinin
+                sizi ilgilendirdiğini belirlemek için segmentiniz (ör. yatırımcı, girişimci) ve ilgi konularınız;
+                bilgilendirme almayı kabul ettiğinize ilişkin onay kaydı; size gönderilen iletilerin gönderim
+                kayıtları. Adınız, telefonunuz ya da adresiniz bu amaçla tutulmaz.
+              </p>
+              <p>
+                <strong>Amaç ve hukuki sebep:</strong> Sizi faaliyetinizi etkileyebilecek mevzuat değişiklikleri
+                hakkında bilgilendirmek; <Blank>müvekkil ilişkisi için: KVKK m.5/2-c ve m.5/2-f / bülten aboneleri
+                için: açık rızanız</Blank>. Ticari elektronik ileti niteliğindeki gönderimler 6563 sayılı Kanun
+                kapsamında onayınıza ya da kanundaki istisnalara dayanır.
+              </p>
+              <p>
+                <strong>Aktarım:</strong> Büro, bilgilendirmeleri Mevzudar mevzuat takip hizmeti aracılığıyla hazırlar
+                ve kendi e-posta hesabından gönderir. Mevzudar, verilerinizi Büro adına veri işleyen sıfatıyla,
+                Avrupa Birliği’nde (Frankfurt) bulunan sunucularda tutar; bu aktarım KVKK m.9’daki güvencelere
+                dayanır. Verileriniz yapay zekâ sistemlerine aktarılmaz ve reklam amacıyla kullanılmaz.
+              </p>
+              <p>
+                <strong>Saklama:</strong> Kaydınız bilgilendirme almaya devam ettiğiniz sürece tutulur. Abonelikten
+                çıktığınızda ya da Büro bu hizmeti bıraktığında iletişim verileriniz 180 gün içinde silinir; size ne
+                zaman ne gönderildiğine ve onayınıza ilişkin kayıtlar, 6563 sayılı Kanun kapsamındaki ispat yükü
+                nedeniyle 3 yıl saklanır.
+              </p>
+              <p>
+                <strong>Abonelikten çıkma:</strong> Her iletinin altındaki bağlantıyla, tek tıkla ve gerekçe
+                göstermeden bilgilendirme almayı durdurabilirsiniz; talebiniz derhâl işlenir.
+              </p>
+              <p>
+                <strong>Haklarınız:</strong> KVKK m.11 kapsamındaki haklarınızı kullanmak için{' '}
+                <Blank>Büro e-posta / KEP adresi</Blank> adresine başvurabilirsiniz. Başvurunuz en geç 30 gün içinde
+                sonuçlandırılır.
+              </p>
+            </div>
+          ),
+        },
+        {
+          id: 'onay',
+          title: 'Onay kaydı hakkında',
+          content: (
+            <p>
+              Mevzudar’a bir müvekkil eklerken onayın kaynağını (mevcut müvekkil ilişkisi, yazılı onay, İYS kaydı
+              ya da web formu) ve isterseniz onayın nerede durduğunu belirten bir not kaydedersiniz. Bu kayıt,
+              6563 sayılı Kanun’un gönderene yüklediği ispat yükü için tutulur. Aydınlatma metni bu onayın yerine
+              geçmez; ikisi ayrı yükümlülüklerdir. Ayrıntı:{' '}
+              <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link>.
+            </p>
+          ),
+        },
+      ]}
+    />
+  );
+}

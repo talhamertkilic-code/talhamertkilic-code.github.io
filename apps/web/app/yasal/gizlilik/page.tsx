@@ -1,0 +1,129 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { CompanyName, LegalPage } from '@/components/legal/LegalPage';
+import { COMPANY } from '@/lib/company';
+
+export const metadata: Metadata = {
+  title: 'Gizlilik Politikası',
+  description:
+    'Mevzudar’ın verinizle ne yaptığı ve ne yapmadığı: yapay zekâya kişisel veri göndermeyiz, posta kutunuzu okumayız, veri satmayız.',
+  alternates: { canonical: '/yasal/gizlilik' },
+};
+
+/**
+ * The privacy policy in plain words. The KVKK notice is the legally complete
+ * text; this is what a person reads first, so it leads with what we do not do.
+ */
+export default function PrivacyPage() {
+  return (
+    <LegalPage
+      title="Gizlilik Politikası"
+      summary={
+        <p>
+          Verinizle ne yaptığımızın kısa ve açık dille özeti. Hukuki olarak tam metin{' '}
+          <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-ink underline underline-offset-4">
+            KVKK Aydınlatma Metni
+          </Link>
+          ’dir; ikisi çelişirse o geçerlidir.
+        </p>
+      }
+      version="1.0"
+      sections={[
+        {
+          id: 'kisaca',
+          title: 'Kısaca',
+          content: (
+            <ul>
+              <li>Hesabınız için yalnızca e-posta adresinizi kaydederiz. Adınızı, büronuzun adını, adres ya da fatura bilgisi istemeyiz; şifre de tutmayız.</li>
+              <li>Müvekkillerinizin yalnızca e-posta adresini ve segmentini tutarız; adlarını tutmayız.</li>
+              <li>Yapay zekâya kişisel veri göndermeyiz. Modele giden tek şey kamuya açık mevzuat metnidir.</li>
+              <li>Gmail’inizi bağlarsanız yalnızca gönderme izni isteriz. Posta kutunuzu okuyamayız.</li>
+              <li>Veri satmayız, reklam için paylaşmayız, sizi başka sitelerde izlemeyiz.</li>
+              <li>Hiçbir e-posta, siz metni ve alıcı listesini onaylamadan gönderilmez.</li>
+              <li>Saklama süreleri sistemde tanımlıdır; süresi dolan veri kendiliğinden silinir.</li>
+            </ul>
+          ),
+        },
+        {
+          id: 'kim',
+          title: 'Biz kimiz',
+          content: (
+            <p>
+              Mevzudar, <CompanyName /> tarafından sunulan, hukuk bürolarına yönelik bir mevzuat takip ve özetleme
+              hizmetidir. Bu politikadaki işlemelerin veri sorumlusu biziz.
+            </p>
+          ),
+        },
+        {
+          id: 'topladiklarimiz',
+          title: 'Ne topluyoruz',
+          content: (
+            <>
+              <p>
+                <strong>Hesap:</strong> e-posta adresiniz, rolünüz ve paketiniz. Hepsi bu.
+              </p>
+              <p>
+                <strong>Kullanım:</strong> hangi taslağı kimin ne zaman düzenleyip onayladığı — hukuki bir onayın
+                kaydı olduğu için tutulur. Güvenlik amacıyla IP adresi ve istek kayıtları.
+              </p>
+              <p>
+                <strong>Gönderim (Büro paketi):</strong> bağladığınız Gmail adresi ve Google’ın verdiği erişim
+                anahtarı. Anahtar veritabanında ayrıca şifrelenir.
+              </p>
+              <p>
+                <strong>Deneme:</strong> ücretsiz denemenin bir kez kullanıldığını bilmek için e-posta adresinizden
+                türetilen, geri döndürülemez bir özet. Adresin kendisi değil.
+              </p>
+            </>
+          ),
+        },
+        {
+          id: 'muvekkil-verisi',
+          title: 'Müvekkillerinizin verisi',
+          content: (
+            <p>
+              Büro paketinde müvekkillerinizi kaydederseniz, onların verisi üzerinde veri sorumlusu siz olursunuz;
+              biz yalnızca sizin talimatınızla işleriz. Müvekkilden e-posta, segment, ilgi konuları ve onay kaydı
+              dışında bir alan tutulmaz; ad tutulmaz. Bu ilişkiyi{' '}
+              <Link href="/yasal/veri-isleme-sozlesmesi">Veri İşleyen Sözleşmesi</Link> düzenler.
+            </p>
+          ),
+        },
+        {
+          id: 'guvenlik',
+          title: 'Güvenlik',
+          content: (
+            <p>
+              Her büronun verisi veritabanında satır düzeyinde ayrılır; bir büro diğerinin kaydını göremez.
+              Aktarımda ve durağan hâlde şifreleme, erişim anahtarları için ayrıca alan düzeyinde şifreleme ve
+              değiştirilemez bir denetim kaydı kullanırız. Ayrıntılar{' '}
+              <Link href="/guvenlik">Güvenlik</Link> sayfasında.
+            </p>
+          ),
+        },
+        {
+          id: 'cerezler',
+          title: 'Çerezler',
+          content: (
+            <p>
+              Yalnızca sitenin çalışması için gerekli çerezleri kullanırız. Analitik ya da pazarlama çerezi
+              kullanmaya başlarsak önce izninizi isteriz. Ayrıntı ve tercihleriniz:{' '}
+              <Link href="/yasal/cerez-politikasi">Çerez Politikası</Link>.
+            </p>
+          ),
+        },
+        {
+          id: 'haklariniz',
+          title: 'Haklarınız ve bize ulaşmak',
+          content: (
+            <p>
+              Verinizi görmek, düzeltmek, silmek ya da işlenmesine itiraz etmek için{' '}
+              <a href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a> adresine yazabilirsiniz; en geç 30 gün
+              içinde cevap veririz. Başvuru yolları: <Link href="/yasal/kvkk-basvuru">KVKK Başvuru Rehberi</Link>.
+            </p>
+          ),
+        },
+      ]}
+    />
+  );
+}

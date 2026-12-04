@@ -117,8 +117,8 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | # | Yapılacak | Dayanak |
 |---|---|---|
 | 5.1 | **VERBİS kaydı** | KVKK |
-| 5.2 | **DPA (Veri İşleyen Sözleşmesi)** şablonu hazır ve onboarding'de zorunlu | Büro veri sorumlusu, biz veri işleyeniz |
-| 5.3 | Aydınlatma metinleri (bizim + büronun müvekkile vereceği şablon) | KVKK m.10 |
+| 5.2 | ~~DPA şablonu~~ **yazıldı** (`/yasal/veri-isleme-sozlesmesi`); Büro'ya geçişte ve ilk müvekkil kaydında panelde "Onaylıyorum" ile alınıyor — imza gerekmiyor | Büro veri sorumlusu, biz veri işleyeniz |
+| 5.3 | ~~Aydınlatma metinleri~~ **yazıldı**: `/yasal/kvkk-aydinlatma` ve büronun müvekkile vereceği `/yasal/muvekkil-aydinlatma-sablonu` — hukukçu incelemesi bekliyor (6A.3) | KVKK m.10 |
 | 5.4 | Supabase/Anthropic/OpenAI için **standart sözleşme** + Kuruma **5 iş günü** içinde bildirim | KVKK m.9, 7499 s.K. |
 | 5.5 | Alt işleyen envanteri | Supabase, Anthropic, OpenAI, ESP, log platformu |
 | 5.6 | **İYS kaydı** — ilk gönderimden önce | ETK |
@@ -143,6 +143,19 @@ adaptörü olmayan kaynak kuyruğa iş atmaz.
 | 6.8 | Bir davet bağlantısı gerçek bir kişiyle denenmiş (kabul, süre dolması, yanlış adres) |
 | 6.9 | Paket koltuk sayıları teyit edilmiş: Solo 2, Büro 6, Partner görüşmeyle |
 | 6.10 | Fiyatlandırma **kararı verilmiş**: `plans.monthly_price_minor` boş, `pricing_mode='unpriced'` — ödeme entegrasyonu (PayTR/iyzico) canlıya çıktıktan sonra yapılacak, o zamana kadar abonelikler `trialing` kalır ve kimse ücret ödemez |
+
+## 6A. Site ve panel — 2026-09-13 ön yüz turundan kalanlar
+
+| # | Madde | Neden |
+|---|---|---|
+| 6A.1 | `API_ORIGIN` web uygulamasında dolu | Site `PUBLIC_BASE_URL`'i sunduğunda `/bot`, `/abonelik/<token>` ve `/auth/google/callback` API'ye bu değerle devredilir (`apps/web/next.config.ts`). Boşken kurumun kontrol ettiği kimlik sayfası da müvekkilin tıkladığı ret linki de 404 olur |
+| 6A.2 | `apps/web/lib/company.ts` doldurulmuş: ticari unvan, adres, MERSİS, vergi dairesi/no, KEP, telefon, yetkili mahkeme | Yasal sayfalar boş alanı sarı `[doldurulacak: …]` olarak gösteriyor. Bunlar **bizim** şirketimizin sitede yayımlaması zorunlu künye bilgileri; müşteriden alınan veri değil |
+| 6A.3 | Yasal metinler hukukçudan geçmiş, `LEGAL_REVIEW.status = 'reviewed'` | Geçene kadar her yasal sayfanın başında "Taslak" notu var |
+| 6A.4 | Ödeme kuruluşu seçildiğinde: kart **ve fatura** bilgileri yalnızca onun sayfasında girilir, fatura onun üzerinden kesilir | 2026-09-13 kararı: fatura bilgisi (unvan, vergi no, adres) bizde tutulmaz. Fatura yasal olarak alıcı bilgisi ister (VUK m.230); o bilgi ödeme/e-fatura sağlayıcısında durur. Sağlayıcı alt işleyenler sayfasına eklenir |
+| 6A.5 | Analitik ya da reklam aracı eklenecekse: `lib/consent.ts` → `CATEGORIES`'e çerezleriyle yazılır, script `<ConsentGate>` içine alınır, `CONSENT_VERSION` artırılır | Araç izin gelmeden yüklenmez; sürüm artınca bildirim herkese yeniden sorar. Kayıtsız eklenen araç Çerez Politikası'nda da görünmez |
+| 6A.6 | Panel `GET /ben`'e bağlanınca rail'deki **paket önizleme** anahtarı kalkar | Şu an panel örnek veriyle çalışıyor; anahtar Solo/Büro/Partner ekranlarını görmek için |
+| 6A.7 | Veri İşleyen Sözleşmesi onayı ve paket değiştirme için API ucu | `app.accept_dpa` veritabanında var, HTTP ucu yok; panelde "Onaylıyorum" şimdilik örnek veride çalışıyor. Paket değiştirme ucu da yok |
+| 6A.8 | Google girişinde Supabase, Google'ın gönderdiği ad ve fotoğraf bağlantısını `auth.users` meta verisinde tutuyor | Bizim tablolarımızda ad yok (2026-09-13), ama kimlik doğrulama kaydında var. İstenirse `auth.users`'a bir tetikleyiciyle temizlenebilir; aydınlatma metni bugünkü durumu yazıyor |
 
 ### 6.1 neden koşulsuz
 

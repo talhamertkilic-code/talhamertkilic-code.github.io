@@ -1,7 +1,17 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { AUDIENCE_LABEL, CLIENTS, ORG, type Audience, type ClientRecord } from '@/lib/panel-data';
+import {
+  AUDIENCE_LABEL,
+  CLIENTS,
+  CONSENT_SOURCES,
+  type Audience,
+  type ClientRecord,
+  type ConsentSourceKey,
+} from '@/lib/panel-data';
+import { limitReached } from '@/lib/plan';
+import { usePanel } from './PanelContext';
 
 /**
  * The client list.
@@ -13,6 +23,12 @@ import { AUDIENCE_LABEL, CLIENTS, ORG, type Audience, type ClientRecord } from '
  *
  * Segments are the working part: they decide which regulation a client is
  * suggested for, so they are edited here rather than behind a detail page.
+ *
+ * Adding a client asks two things the address alone does not answer: where the
+ * permission to write to them came from, and the lawyer's word that it exists.
+ * ETK puts the burden of proving consent on the sender - the firm - and the API
+ * refuses a client without `onayKaynagi`. The product cannot check the claim;
+ * it can refuse to let the record be skipped, and keep it as evidence.
  */
 
 const SEGMENT_FILTERS: { key: Audience | 'all'; label: string }[] = [
@@ -30,10 +46,17 @@ export function ClientList() {
   const [draftSegments, setDraftSegments] = useState<Set<'investor' | 'entrepreneur'>>(
     () => new Set(['entrepreneur']),
   );
+  const [consentSource, setConsentSource] = useState<ConsentSourceKey | null>(null);
+  const [consentNote, setConsentNote] = useState('');
+  const [attested, setAttested] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const panel = usePanel();
+  const limit = panel.plan.clientLimit;
 
+  // Opted-out records stay on the list as evidence and still hold their place:
+  // the limit counts rows, the way `recipients.max` does.
   const active = clients.filter((c) => !c.optedOut).length;
-  const atLimit = active >= ORG.clientLimit;
+  const atLimit = limitReached(panel.plan, 'client_limit', clients.length);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr');
@@ -60,24 +83,54 @@ export function ClientList() {
       setError('En az bir segment seçin — segment, hangi mevzuatın gideceğini belirler.');
       return;
     }
+    if (!consentSource) {
+      setError('Onayın kaynağını seçin — ETK’da ispat yükü gönderen büroya aittir.');
+      return;
+    }
+    if (!attested) {
+      setError('Bu kişiye bilgilendirme göndermeye izniniz olduğunu onaylayın.');
+      return;
+    }
     if (atLimit) {
-      setError(`Paketinizin sınırına ulaşıldı (${ORG.clientLimit} müvekkil).`);
+      panel.openUpgrade('client_limit');
       return;
     }
 
+    const source = CONSENT_SOURCES.find((c) => c.key === consentSource);
     setClients((prev) => [
       {
         id: `c-${Date.now()}`,
         email,
         segmentler: [...draftSegments],
-        consentTr: 'Mevcut müvekkil',
+        consentTr: source?.labelTr ?? 'Mevcut müvekkil',
         addedAt: new Date().toISOString().slice(0, 10),
       },
       ...prev,
     ]);
     setDraftEmail('');
+    setConsentSource(null);
+    setConsentNote('');
+    setAttested(false);
     setError(null);
     setAdding(false);
+  }
+
+  function startAdding() {
+    if (adding) {
+      setAdding(false);
+      setError(null);
+      return;
+    }
+    if (atLimit) {
+      panel.openUpgrade('client_limit');
+      return;
+    }
+    // The agreement comes first: until the owner has accepted it, the database
+    // refuses the insert, so the form would only lead to a refusal.
+    panel.requireDpa(() => {
+      setAdding(true);
+      setError(null);
+    });
   }
 
   function remove(id: string) {
@@ -100,18 +153,35 @@ export function ClientList() {
     <div className="mx-auto max-w-[1080px]">
       {/* The number that matters is how many would receive the next send. */}
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Gönderime açık" value={`${active}`} sub={`${ORG.clientLimit} sınır`} />
+        <Stat label="Gönderime açık" value={`${active}`} sub={limit === null ? 'sınırsız' : `${limit} sınır`} />
         <Stat label="Yatırımcı" value={`${clients.filter((c) => c.segmentler.includes('investor')).length}`} />
         <Stat label="Girişimci" value={`${clients.filter((c) => c.segmentler.includes('entrepreneur')).length}`} />
         <Stat label="Ayrılmış" value={`${clients.filter((c) => c.optedOut).length}`} sub="gönderim dışı" />
       </div>
+
+      {/* The agreement, said where the list is, while it is missing. */}
+      {!panel.dpaAcceptedAt && (
+        <div className="mb-6 flex flex-wrap items-center gap-4 rounded-card border border-seal-500/25 bg-seal-500/[0.05] px-5 py-4">
+          <p className="min-w-0 flex-1 text-[13.5px] leading-[1.6] text-text-on-paper">
+            <span className="font-semibold">Veri İşleyen Sözleşmesi onaylanmadı.</span> Onaylanana kadar yeni
+            müvekkil eklenemez; veritabanı kaydı reddeder.
+          </p>
+          <button
+            type="button"
+            onClick={() => panel.requireDpa()}
+            className="shrink-0 rounded-full bg-ink-900 px-4 py-2.5 text-[13px] font-semibold text-text-on-ink transition-transform duration-200 hover:-translate-y-0.5"
+          >
+            Sözleşmeyi incele
+          </button>
+        </div>
+      )}
 
       {/* Seat-style bar: "can I add one more" answered without arithmetic. */}
       <div className="mb-6 rounded-card border border-black/8 bg-paper-50 px-5 py-4">
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-[13.5px] text-text-on-paper">Paket sınırı</p>
           <p className="cite text-text-on-paper-muted">
-            {active} / {ORG.clientLimit} · {ORG.planTr}
+            {clients.length} / {limit ?? 'sınırsız'} · {panel.plan.nameTr}
           </p>
         </div>
         <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-black/[0.07]">
@@ -119,9 +189,17 @@ export function ClientList() {
             className={`h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               atLimit ? 'bg-seal-600' : 'seal-gradient'
             }`}
-            style={{ width: `${Math.min(100, (active / ORG.clientLimit) * 100)}%` }}
+            style={{ width: `${limit === null ? 8 : Math.min(100, (clients.length / Math.max(1, limit)) * 100)}%` }}
           />
         </div>
+        {atLimit && (
+          <p className="mt-2.5 text-[12.5px] text-text-on-paper-muted">
+            Sınıra ulaştınız.{' '}
+            <button type="button" onClick={() => panel.openUpgrade('client_limit')} className="text-seal-600 underline underline-offset-4">
+              Daha fazlası için
+            </button>
+          </p>
+        )}
       </div>
 
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -156,9 +234,8 @@ export function ClientList() {
           </label>
           <button
             type="button"
-            onClick={() => { setAdding((v) => !v); setError(null); }}
-            disabled={atLimit && !adding}
-            className="seal-gradient glass-sweep shrink-0 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold text-white transition-transform duration-300 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0"
+            onClick={startAdding}
+            className="seal-gradient glass-sweep shrink-0 rounded-xl px-4 py-2.5 text-[13.5px] font-semibold text-white transition-transform duration-300 hover:-translate-y-0.5"
           >
             <span className="relative z-10">{adding ? 'Vazgeç' : 'Müvekkil ekle'}</span>
           </button>
@@ -221,10 +298,78 @@ export function ClientList() {
             </button>
           </div>
 
-          {error && <p className="mt-3 text-[12.5px] text-seal-600">{error}</p>}
+          <fieldset className="mt-5">
+            <legend className="text-[13px] font-medium text-text-on-paper">
+              Bu kişiye yazma izniniz nereden geliyor?
+            </legend>
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {CONSENT_SOURCES.map((source) => {
+                const on = consentSource === source.key;
+                return (
+                  <label
+                    key={source.key}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors duration-200 ${
+                      on ? 'border-seal-500 bg-seal-500/[0.06]' : 'border-black/10 hover:border-black/25'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="onay-kaynagi"
+                      value={source.key}
+                      checked={on}
+                      onChange={() => { setConsentSource(source.key); setError(null); }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#d51b2f]"
+                    />
+                    <span>
+                      <span className="block text-[13px] font-medium text-text-on-paper">{source.labelTr}</span>
+                      <span className="mt-0.5 block text-[12px] leading-[1.5] text-text-on-paper-muted">{source.hintTr}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <label className="mt-4 block">
+            <span className="block text-[13px] font-medium text-text-on-paper">
+              Kanıt notu <span className="font-normal text-text-on-paper-muted">(isteğe bağlı)</span>
+            </span>
+            <input
+              value={consentNote}
+              onChange={(e) => setConsentNote(e.target.value.slice(0, 2000))}
+              placeholder="ör. 12.03.2026 tarihli hizmet sözleşmesi, Ek-3 bilgilendirme onayı"
+              className="mt-1.5 w-full rounded-xl border border-black/10 bg-paper-50 px-3.5 py-2.5 text-[13.5px] text-text-on-paper placeholder:text-text-on-paper-muted/60 focus:border-seal-500/50 focus:bg-white focus:outline-none"
+            />
+            <span className="mt-1 block text-[11.5px] text-text-on-paper-muted">
+              Onayı nerede bulacağınızı yazın; belgenin kendisini değil. Kişisel veri eklemeyin.
+            </span>
+          </label>
+
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-paper-100 p-3.5">
+            <input
+              type="checkbox"
+              checked={attested}
+              onChange={(e) => { setAttested(e.target.checked); setError(null); }}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[#d51b2f]"
+            />
+            <span className="text-[12.5px] leading-[1.6] text-text-on-paper">
+              Bu kişiye mevzuat bilgilendirmesi göndermek için yukarıda seçtiğim dayanağa sahip
+              olduğumu ve kişinin{' '}
+              <Link href="/yasal/muvekkil-aydinlatma-sablonu" target="_blank" className="underline underline-offset-4">
+                aydınlatıldığını
+              </Link>{' '}
+              beyan ederim. Beyan, kaynak ve tarih kayıt altına alınır.
+            </span>
+          </label>
+
+          {error && (
+            <p className="mt-3 text-[12.5px] text-seal-600" role="alert">
+              {error}
+            </p>
+          )}
 
           <p className="mt-3 text-[12px] leading-[1.6] text-text-on-paper-muted">
-            Yalnızca e-posta ve segment saklanır. Segment, hangi mevzuatın bu müvekkil için
+            Yalnızca e-posta, segment ve onay kaydı saklanır. Segment, hangi mevzuatın bu müvekkil için
             önerileceğini belirler — ama son kararı her zaman siz verirsiniz.
           </p>
         </div>

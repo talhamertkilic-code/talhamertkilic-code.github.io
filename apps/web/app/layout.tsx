@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Fraunces, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
+import { CookieConsent } from '@/components/consent/CookieConsent';
 import './globals.css';
 
 /**
@@ -55,11 +56,21 @@ export const metadata: Metadata = {
     'müvekkil bilgilendirme',
     'KVKK uyum',
   ],
+  applicationName: 'Mevzudar',
   authors: [{ name: 'Mevzudar' }],
+  // A citation like "RG 33364" or a date is not a phone number; iOS underlining
+  // them as one is a small, constant wrongness on a legal page.
+  formatDetection: { telephone: false, address: false, email: false },
   openGraph: {
     type: 'website',
     locale: 'tr_TR',
     siteName: 'Mevzudar',
+    title: 'Mevzudar — Hukuk Mevzuatı Platformu',
+    description:
+      'Mevzuat değişikliğini siz aramadan bulur, özetler ve onayınızla müvekkilinize ulaştırır.',
+  },
+  twitter: {
+    card: 'summary_large_image',
     title: 'Mevzudar — Hukuk Mevzuatı Platformu',
     description:
       'Mevzuat değişikliğini siz aramadan bulur, özetler ve onayınızla müvekkilinize ulaştırır.',
@@ -78,7 +89,25 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="tr"
       className={`${fraunces.variable} ${plexSans.variable} ${plexMono.variable}`}
     >
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {/* First stop for a keyboard: past the navigation, straight to the page. */}
+        <a
+          href="#icerik"
+          className="sr-only z-[100] rounded-full bg-white px-5 py-3 text-[14px] font-semibold text-ink-900 focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+        >
+          İçeriğe geç
+        </a>
+        {/* Without JavaScript nothing would ever mark a reveal as seen, and every
+            animated section would stay invisible. Show them all instead. */}
+        <noscript
+          dangerouslySetInnerHTML={{
+            __html:
+              '<style>.reveal,.reveal-print{opacity:1!important;transform:none!important;clip-path:none!important}</style>',
+          }}
+        />
+        {children}
+        <CookieConsent />
+      </body>
     </html>
   );
 }

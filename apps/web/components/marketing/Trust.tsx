@@ -27,7 +27,7 @@ const RULES = [
   {
     n: '03',
     title: 'Müvekkil verisi yapay zekâya gitmez',
-    body: 'Modele giden tek şey kamuya açık mevzuat metnidir. Müvekkilinizin adı ve adresi, gönderim anında bizim tarafımızda şablona eklenir.',
+    body: 'Modele giden tek şey kamuya açık mevzuat metnidir. Müvekkilinizin e-posta adresi yalnızca gönderim anında, bizim tarafımızda iletiye eklenir.',
     tag: 'kırmızı çizgi',
   },
   {
@@ -44,8 +44,8 @@ const RULES = [
   },
   {
     n: '06',
-    title: 'Müvekkilden yalnızca gerekeni isteriz',
-    body: 'E-posta, ad ve segment. Şemada başka alan yok ki sonradan doldurulamasın. Silme talebi geldiğinde adres adres olmaktan çıkar, rıza kaydı delil olarak kalır.',
+    title: 'Yalnızca gerekeni tutarız',
+    body: 'Müvekkilden e-posta adresi ve segment; adını bile tutmayız. Sizden de büro adı, adres ya da fatura bilgisi istemeyiz. Tutulmayan veri çalınamaz.',
     tag: 'KVKK · ETK',
   },
 ];

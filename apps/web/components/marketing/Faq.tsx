@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Section, SectionHead } from './Section';
 import { Reveal } from '@/components/ui/Reveal';
+import { LIVE_SOURCE_COUNT, VIA_GAZETTE_COUNT } from '@/lib/product';
 
 /**
  * The questions a careful buyer actually asks.
@@ -23,15 +24,15 @@ const QA = [
   },
   {
     q: 'Müvekkilimin verisi yapay zekâya gidiyor mu?',
-    a: 'Hayır. Modele giden tek girdi kamuya açık mevzuat metnidir. Müvekkilinizin adı ve e-postası gönderim anında, bizim sunucumuzda şablona eklenir. Bu bir tercih değil, sistemin kırmızı çizgilerinden biri.',
+    a: 'Hayır. Modele giden tek girdi kamuya açık mevzuat metnidir. Müvekkilinizin e-posta adresi yalnızca gönderim anında, bizim sunucumuzda iletiye eklenir; adını hiç tutmayız. Bu bir tercih değil, sistemin kırmızı çizgilerinden biri.',
   },
   {
     q: 'E-postalar kimin adına gidiyor?',
-    a: 'Sizin. Büro paketinde kendi Gmail hesabınızı bağlarsınız ve ileti büronuzun adresinden, büronuzun adıyla çıkar. Biz yalnızca gönderme izni isteriz — posta kutunuzu okuma ya da taslak oluşturma izni istemeyiz.',
+    a: 'Sizin. Büro paketinde kendi Gmail hesabınızı bağlarsınız ve ileti büronuzun kendi adresinden çıkar. Biz yalnızca gönderme izni isteriz — posta kutunuzu okuma ya da taslak oluşturma izni istemeyiz.',
   },
   {
     q: 'KVKK açısından veri sorumlusu kim?',
-    a: 'Müvekkil verisi üzerinde veri sorumlusu sizsiniz; biz veri işleyeniz. Bu ayrımı yazılı sözleşmeyle kurarız (KVKK m.12/2) ve müvekkil kaydı açabilmeniz için bu sözleşmenin imzalanmış olması gerekir — imzasız hesapta müvekkil kaydı oluşturulamaz.',
+    a: 'Müvekkil verisi üzerinde veri sorumlusu sizsiniz; biz veri işleyeniz. Bu ayrımı Veri İşleyen Sözleşmesi’yle kurarız (KVKK m.12/2): panelde bir kez onaylarsınız, onaylanmadan müvekkil kaydı açılamaz.',
   },
   {
     q: 'Deneme süresi sonunda otomatik ücret alınıyor mu?',
@@ -39,7 +40,11 @@ const QA = [
   },
   {
     q: 'Kaç kaynak gerçekten çalışıyor?',
-    a: 'Bugün ikisi: Resmî Gazete ve Mevzuat Bilgi Sistemi. Katalogda 23 kurum var ve adaptörü yazıldıkça açılıyor. Bunu saklamıyoruz — Resmî Gazete Türkiye’de yayımlananın büyük kısmını zaten taşır.',
+    a: `${LIVE_SOURCE_COUNT} kurumu doğrudan ve düzenli okuyoruz — Resmî Gazete (mükerrer sayılar dahil), Mevzuat Bilgi Sistemi, KVKK, SPK, BDDK, TCMB, GİB, SGK, AYM ve diğerleri. ${VIA_GAZETTE_COUNT} kurumu (Rekabet Kurumu, SEDDK) Resmî Gazete’deki ilanlarından izliyoruz, çünkü siteleri otomatik erişime kapalı ve izinlerini bekliyoruz. KAP ve Ticaret Sicili Gazetesi henüz yok; nedenini Kaynaklar bölümünde yazdık.`,
+  },
+  {
+    q: 'Yeni bir yayını ne kadar sürede görürsünüz?',
+    a: 'Her kurumu kendi yayın saatlerinde okuruz: Resmî Gazete’yi her gün sabah ve akşam yarım saatte bir, çoğu kurumu hafta içi mesai saatlerinde saatte bir. Pencere dışında da daha seyrek bakarız; kurumlar bazen beklenmedik saatte yayımlar. Gece 00:00–06:00 arası istek atmayız.',
   },
   {
     q: 'Kurumların sitelerini rahatsız ediyor musunuz?',

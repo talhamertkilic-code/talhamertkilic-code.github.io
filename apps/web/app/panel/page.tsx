@@ -1,5 +1,6 @@
 import { Shell } from '@/components/panel/Shell';
 import { ChangeInbox } from '@/components/panel/ChangeInbox';
+import { Onboarding } from '@/components/panel/Onboarding';
 import { CHANGES } from '@/lib/panel-data';
 
 export const metadata = { title: 'Yayımlananlar' };
@@ -12,6 +13,7 @@ export default function PanelPage() {
       title="Yayımlananlar"
       lede={waiting > 0 ? `${waiting} yayın incelemenizi bekliyor` : 'İncelenmemiş yayın yok'}
     >
+      <Onboarding />
       <ChangeInbox />
     </Shell>
   );

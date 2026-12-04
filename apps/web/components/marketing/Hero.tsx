@@ -1,4 +1,5 @@
 import { LiveDocument } from './LiveDocument';
+import { LIVE_SOURCE_COUNT } from '@/lib/product';
 
 /**
  * The hero.
@@ -71,10 +72,10 @@ export function Hero() {
             className="anim-rise mt-7 max-w-[54ch] text-[16.5px] leading-[1.72] text-text-on-ink-muted sm:text-[17.5px]"
             style={{ animationDelay: '700ms' }}
           >
-            Resmî Gazete’yi ve mevzuat kaynaklarını her gün biz okuyoruz. Değişikliği hukukçunun
+            Resmî Gazete dahil {LIVE_SOURCE_COUNT} kaynağı, her birinin yayın saatinde biz okuyoruz. Değişikliği hukukçunun
             okuyacağı sekiz ayrı biçimde özetliyor, hangi müvekkilinizi ilgilendirdiğini ayırıyor
             ve <span className="text-text-on-ink">yalnızca siz onayladıktan sonra</span>, büronuzun
-            kendi adıyla gönderiyoruz.
+            kendi e-posta hesabından gönderiyoruz.
           </p>
 
           <div className="anim-rise mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center" style={{ animationDelay: '820ms' }}>

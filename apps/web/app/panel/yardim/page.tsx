@@ -1,0 +1,180 @@
+import Link from 'next/link';
+import { Shell } from '@/components/panel/Shell';
+import { CONTACT, LIVE_SOURCE_COUNT } from '@/lib/product';
+
+export const metadata = { title: 'Yardım' };
+
+/**
+ * Help, written for the questions that actually come up in the first week.
+ *
+ * Native <details> here, not the animated accordion of the landing page: this
+ * is a reference a lawyer scans with Ctrl+F, and the browser's find opens a
+ * closed <details> to show a match. An accordion built from divs would hide it.
+ */
+
+const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
+  {
+    id: 'ilk-adimlar',
+    title: 'İlk gün: ne yapmam gerekiyor?',
+    body: (
+      <>
+        <p>
+          Hiçbir şey kurmanız gerekmiyor. {LIVE_SOURCE_COUNT} kurumu biz okuyoruz; sizi ilgilendirebilecek
+          yayınlar <Link href="/panel">Yayımlananlar</Link> kutusuna flaş bültenle birlikte düşer.
+        </p>
+        <p>
+          Büro paketindeyseniz sırasıyla: Veri İşleyen Sözleşmesi’ni onaylayın, Gmail hesabınızı bağlayın,
+          müvekkillerinizi onay kaynaklarıyla ekleyin. Bu adımlar Yayımlananlar sayfasının üstündeki
+          kurulum kartında da durur.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'taslak-onay',
+    title: 'Bir taslağı nasıl inceler ve onaylarım?',
+    body: (
+      <>
+        <p>
+          Yayına tıklayın. Önce flaş bülten, altında özetin dayandığı pasajlar ve tam metin gelir; her
+          alıntı kaynak metinle birebir karşılaştırılmıştır. Başka bir biçim isterseniz “Başka bir biçimde
+          yaz” bölümünden seçersiniz; sekiz stilin her biri siz seçtiğinizde üretilir.
+        </p>
+        <p>
+          Metni düzenleyebilirsiniz. Onayınız hem metni hem alıcı listesini kapsar; onaydan sonra listeye
+          biri eklenirse gönderim durur ve yeniden onayınız istenir. Asistan rolündeki üyeler taslak
+          hazırlar ama onaylayamaz.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'muvekkil-izin',
+    title: 'Müvekkil eklerken hangi izni kaydediyorum?',
+    body: (
+      <>
+        <p>
+          Her müvekkil için onayın kaynağını seçersiniz: mevcut müvekkil ilişkisi, yazılı onay, İYS kaydı
+          ya da web formu. İsterseniz onayın nerede durduğunu bir notla yazarsınız. Elektronik Ticaret
+          Kanunu ispat yükünü gönderene yükler; bu kayıt, sorulduğunda cevabınızdır.
+        </p>
+        <p>
+          Müvekkillerinize vereceğiniz aydınlatma için{' '}
+          <Link href="/yasal/muvekkil-aydinlatma-sablonu">müvekkil aydınlatma metni şablonunu</Link>{' '}
+          kullanabilirsiniz. Her iletide tek tıkla abonelikten çıkma bağlantısı bulunur; çıkan kişiye bir
+          daha gönderim yapılmaz.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'gmail',
+    title: 'Gmail bağlarken Google hangi izni istiyor?',
+    body: (
+      <>
+        <p>
+          Yalnızca <span className="cite">gmail.send</span>: sizin adınıza e-posta gönderme izni. Posta
+          kutunuzu okuma, taslak oluşturma ya da silme izni istemeyiz. Google’ın verdiği erişim anahtarı
+          veritabanımızda ayrıca şifrelenerek saklanır.
+        </p>
+        <p>
+          Bağlantıyı Ayarlar’dan ya da Google hesabınızın “Üçüncü taraf erişimi” sayfasından istediğiniz an
+          kaldırabilirsiniz. Bağlamak gönderim başlatmaz; hiçbir ileti onayınız olmadan çıkmaz.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'paketler',
+    title: 'Solo ile Büro arasındaki fark ne?',
+    body: (
+      <>
+        <p>
+          Solo ürünün tamamını taşır: bütün kaynaklar, sekiz özet stili, ham metin, düzenleme, onay ve
+          arşiv. Büro buna müvekkil listesini ve büronuzun e-posta hesabından müvekkile gönderimi ekler; 6 koltuk ve 50
+          müvekkile kadar. Daha fazlası Partner’da, teklif usulüyle.
+        </p>
+        <p>
+          Paketinizde kapalı bir şeye tıkladığınızda hangi pakette olduğu ve neden orada olduğu açıklanır.
+          Deneme süresince paketler arasında ücretsiz geçebilirsiniz: <Link href="/panel/paket">Paket ve ödeme</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'kvkk',
+    title: 'Bir müvekkil verisinin silinmesini isterse?',
+    body: (
+      <p>
+        Büro paketinde veri sahibi başvurusunu panelden kaydedersiniz; yasal süre otuz gündür ve kalan
+        süre gösterilir. Silme talebinde adres adres olmaktan çıkar; onay ve gönderim kayıtları ETK ispat
+        yükü için saklanır. Müvekkil verisi üzerinde veri sorumlusu büronuzdur, biz veri işleyeniz.
+      </p>
+    ),
+  },
+];
+
+export default function HelpPage() {
+  return (
+    <Shell title="Yardım" lede="İlk haftada sorulanlar ve bize nasıl ulaşacağınız">
+      <div className="mx-auto grid max-w-[1080px] grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-3">
+          {GUIDES.map((guide, i) => (
+            <details
+              key={guide.id}
+              id={guide.id}
+              open={i === 0}
+              className="group scroll-mt-24 rounded-card border border-black/8 bg-paper-50 [&_a]:text-seal-600 [&_a]:underline [&_a]:underline-offset-4"
+            >
+              <summary className="flex cursor-pointer list-none items-center gap-4 px-5 py-4 text-[15px] text-text-on-paper [&::-webkit-details-marker]:hidden">
+                <span className="rail-number text-seal-600">{String(i + 1).padStart(2, '0')}</span>
+                <span className="flex-1">{guide.title}</span>
+                <span aria-hidden className="text-text-on-paper-muted transition-transform duration-300 group-open:rotate-45">
+                  +
+                </span>
+              </summary>
+              <div className="space-y-3 border-t border-black/6 px-5 py-4 pl-[60px] text-[14px] leading-[1.75] text-text-on-paper-muted">
+                {guide.body}
+              </div>
+            </details>
+          ))}
+        </div>
+
+        <aside className="space-y-4">
+          <section className="rounded-card border border-black/8 bg-paper-50 p-5">
+            <h2 className="display text-[17px] text-text-on-paper">Bize yazın</h2>
+            <p className="mt-2 text-[13px] leading-[1.65] text-text-on-paper-muted">
+              İş günlerinde okuyup cevaplıyoruz. Müvekkil adı ya da adresi gibi kişisel veri eklemeyin;
+              gerekiyorsa yalnızca yayının künyesini yazın.
+            </p>
+            <a
+              href={`mailto:${CONTACT.email}?subject=${encodeURIComponent('Mevzudar destek')}`}
+              className="seal-gradient glass-sweep mt-4 block rounded-full px-4 py-2.5 text-center text-[13.5px] font-semibold text-white"
+            >
+              <span className="relative z-10">{CONTACT.email}</span>
+            </a>
+          </section>
+
+          <section className="rounded-card border border-black/8 bg-paper-50 p-5">
+            <h2 className="display text-[17px] text-text-on-paper">Yasal metinler</h2>
+            <ul className="mt-3 space-y-2 text-[13px]">
+              {[
+                ['/yasal/kullanim-kosullari', 'Kullanım Koşulları'],
+                ['/yasal/kvkk-aydinlatma', 'KVKK Aydınlatma Metni'],
+                ['/yasal/veri-isleme-sozlesmesi', 'Veri İşleyen Sözleşmesi'],
+                ['/yasal/alt-isleyenler', 'Alt veri işleyenler'],
+                ['/guvenlik', 'Güvenlik'],
+              ].map(([href, label]) => (
+                <li key={href}>
+                  <Link href={href} className="text-text-on-paper-muted underline-offset-4 hover:text-text-on-paper hover:underline">
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </Shell>
+  );
+}

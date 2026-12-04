@@ -2,10 +2,10 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { Dialog, DialogButton } from '@/components/ui/Dialog';
 import {
   AUDIENCE_LABEL,
   CLIENTS,
-  ORG,
   formatDateTr,
   formatDateTimeTr,
   type GeneratedSummary,
@@ -15,6 +15,7 @@ import { summaryFor } from '@/lib/summaries';
 import { SourceText } from './SourceText';
 import { StylePicker } from './StylePicker';
 import { RecipientPicker, type AudienceFilter } from './RecipientPicker';
+import { usePanel } from './PanelContext';
 
 /**
  * Reviewing one published change.
@@ -33,6 +34,13 @@ import { RecipientPicker, type AudienceFilter } from './RecipientPicker';
  *
  * The earlier version dropped a finished summary in front of the lawyer and
  * asked them to trust it. This one shows its working first.
+ *
+ * Steps 5 and 6 depend on the package. On Solo there is no client list, so the
+ * approval files the text in the firm's archive and the recipient column says
+ * where sending lives instead of showing an empty picker. On Büro the approval
+ * is confirmed in a dialog that restates what it covers - this text, these
+ * people - because that sentence is the product's promise (CLAUDE.md red line
+ * 2) and it should be read at the moment it is given.
  */
 export function ReviewChange({ change }: { change: PublishedChange }) {
   const [summary, setSummary] = useState<GeneratedSummary>(change.flash);
@@ -49,6 +57,10 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
     suggested === 'both' ? 'all' : suggested,
   );
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const [approved, setApproved] = useState<null | { at: Date; count: number; queued: boolean }>(null);
+  const panel = usePanel();
+  const delivers = panel.allows('delivery');
 
   const audience: 'investor' | 'entrepreneur' =
     filter === 'entrepreneur' ? 'entrepreneur' : 'investor';
@@ -287,7 +299,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               görüntü olarak</span> yayımlamış. Aşağıdaki metin, o görüntünün bizim tarafımızdan
               makineyle okunmuş hâlidir; özetteki alıntılar da bu okumaya dayanır.{' '}
               <span className="text-text-on-paper-muted">
-                Kurumun kendi cümlesini görmek için kaynaktaki PDF'e bakın — bağlantı yukarıda.
+                Kurumun kendi cümlesini görmek için kaynaktaki PDF’e bakın — bağlantı yukarıda.
               </span>
             </p>
           </div>
@@ -324,61 +336,188 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
 
         {/* ------------------------------ right rail ------------------------- */}
         <aside className="space-y-5 lg:sticky lg:top-[88px]">
-          <RecipientPicker
-            clients={CLIENTS}
-            suggested={suggested}
-            filter={filter}
-            onFilter={setFilter}
-            excluded={excluded}
-            onToggle={(id) =>
-              setExcluded((prev) => {
-                const next = new Set(prev);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-              })
-            }
-            limit={ORG.clientLimit}
-          />
-
-          <section className="rounded-card border border-seal-500/25 bg-white p-5">
-            <p className="text-[13px] leading-[1.65] text-text-on-paper-muted">
-              Onayınız <span className="text-text-on-paper">hem metni hem listeyi</span> kapsar.
-              Onaydan sonra listeye biri eklenirse gönderim durur ve yeniden onayınız istenir.
-            </p>
-
-            <button
-              type="button"
-              disabled={chosen.length === 0 || generating !== null}
-              className="seal-gradient glass-sweep mt-4 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
-            >
-              <span className="relative z-10">
-                {chosen.length === 0
-                  ? 'Alıcı seçilmedi'
-                  : `Onayla ve ${chosen.length} müvekkile gönder`}
-              </span>
-            </button>
-
-            <p className="cite mt-2.5 text-center text-text-on-paper-muted">
-              {summary.styleNameTr} · {AUDIENCE_LABEL[audience]} bakışı
-            </p>
-
-            <div className="mt-3 flex gap-2">
+          {delivers ? (
+            <RecipientPicker
+              clients={CLIENTS}
+              suggested={suggested}
+              filter={filter}
+              onFilter={setFilter}
+              excluded={excluded}
+              onToggle={(id) =>
+                setExcluded((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })
+              }
+              limit={panel.plan.clientLimit}
+            />
+          ) : (
+            <section className="rounded-card border border-dashed border-black/15 bg-paper-50 p-5">
+              <p className="eyebrow flex items-center gap-2 text-text-on-paper-muted">
+                <svg width="10" height="11" viewBox="0 0 9 10" fill="none" aria-hidden>
+                  <rect x="1" y="4.2" width="7" height="5" rx="1" stroke="currentColor" strokeWidth="1.1" />
+                  <path d="M2.6 4.2V3a1.9 1.9 0 0 1 3.8 0v1.2" stroke="currentColor" strokeWidth="1.1" />
+                </svg>
+                Alıcılar · Büro paketinde
+              </p>
+              <p className="mt-3 text-[13.5px] leading-[1.65] text-text-on-paper">
+                Bu değişikliği hangi müvekkillerinizin ilgilendirdiğini sistem önerir ve onayınızla
+                büronuzun Gmail hesabından onlara gönderir.
+              </p>
+              <p className="mt-2 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
+                Solo’da özetin tamamı sizde: düzenler, onaylar, arşivlersiniz. Müvekkile gönderim
+                Büro paketindedir.
+              </p>
               <button
                 type="button"
-                className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+                onClick={() => panel.openUpgrade('delivery')}
+                className="mt-4 w-full rounded-full border border-black/15 px-4 py-2.5 text-[13px] font-semibold text-text-on-paper transition-colors hover:border-black/30 hover:bg-black/[0.03]"
               >
-                Sakla
+                Müvekkile gönderimi incele
               </button>
+            </section>
+          )}
+
+          {approved ? (
+            <section className="rounded-card border border-verdict-500/30 bg-verdict-500/[0.05] p-5" role="status">
+              <p className="eyebrow text-verdict-600">Onaylandı</p>
+              <p className="mt-2 text-[14px] font-semibold leading-[1.45] text-text-on-paper">
+                {!delivers
+                  ? 'Taslak onaylandı ve arşive alındı.'
+                  : approved.queued
+                    ? `${approved.count} müvekkile gönderim kuyruğa alındı.`
+                    : `${approved.count} müvekkile gönderim, posta kutusu bağlanınca başlayacak.`}
+              </p>
+              <p className="cite mt-1.5 text-text-on-paper-muted">
+                {formatDateTimeTr(approved.at.toISOString())} · {summary.styleNameTr}
+              </p>
+              {delivers && !approved.queued && (
+                <button
+                  type="button"
+                  onClick={panel.openMailbox}
+                  className="mt-3 text-[13px] font-semibold text-seal-600 underline underline-offset-4"
+                >
+                  Gmail hesabını bağla
+                </button>
+              )}
+              <p className="mt-3 text-[12px] leading-[1.6] text-text-on-paper-muted">
+                Onay hem bu metni hem listeyi kapsar. Listede değişiklik olursa gönderim durur ve
+                yeniden onayınız istenir.
+              </p>
+            </section>
+          ) : (
+            <section className="rounded-card border border-seal-500/25 bg-white p-5">
+              {delivers && !panel.mailbox && (
+                <div className="mb-4 rounded-xl border border-brass-400/35 bg-brass-400/[0.07] px-3.5 py-3 text-[12.5px] leading-[1.6] text-text-on-paper">
+                  Gmail hesabınız bağlı değil. Onaylarsanız ileti kuyrukta bekler, hesap bağlandığında
+                  çıkar.{' '}
+                  <button type="button" onClick={panel.openMailbox} className="font-semibold text-seal-600 underline underline-offset-4">
+                    Şimdi bağla
+                  </button>
+                </div>
+              )}
+
+              <p className="text-[13px] leading-[1.65] text-text-on-paper-muted">
+                {delivers ? (
+                  <>
+                    Onayınız <span className="text-text-on-paper">hem metni hem listeyi</span> kapsar.
+                    Onaydan sonra listeye biri eklenirse gönderim durur ve yeniden onayınız istenir.
+                  </>
+                ) : (
+                  <>
+                    Onay, metni bu hâliyle büronuzun arşivine alır; kim, ne zaman onayladı kayda geçer.
+                  </>
+                )}
+              </p>
+
               <button
                 type="button"
-                className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper-muted transition-colors duration-200 hover:border-seal-500/40 hover:text-seal-600"
+                disabled={(delivers && chosen.length === 0) || generating !== null}
+                onClick={() => (delivers ? setConfirming(true) : setApproved({ at: new Date(), count: 0, queued: false }))}
+                className="seal-gradient glass-sweep mt-4 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
               >
-                İlgilendirmiyor
+                <span className="relative z-10">
+                  {!delivers
+                    ? 'Onayla ve arşive al'
+                    : chosen.length === 0
+                      ? 'Alıcı seçilmedi'
+                      : `Onayla ve ${chosen.length} müvekkile gönder`}
+                </span>
               </button>
-            </div>
-          </section>
+
+              <p className="cite mt-2.5 text-center text-text-on-paper-muted">
+                {summary.styleNameTr} · {AUDIENCE_LABEL[audience]} bakışı
+              </p>
+
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+                >
+                  Sakla
+                </button>
+                <button
+                  type="button"
+                  className="flex-1 rounded-full border border-black/12 px-4 py-2.5 text-[13px] text-text-on-paper-muted transition-colors duration-200 hover:border-seal-500/40 hover:text-seal-600"
+                >
+                  İlgilendirmiyor
+                </button>
+              </div>
+            </section>
+          )}
         </aside>
+
+        {confirming && (
+          <Dialog
+            open
+            onClose={() => setConfirming(false)}
+            size="md"
+            eyebrow="Onay"
+            title={`Bu metni ${chosen.length} müvekkile göndermeyi onaylıyorsunuz`}
+            description="Onayınız iki şeyi birlikte kapsar: aşağıdaki metin ve aşağıdaki alıcı listesi. Liste onaydan sonra değişirse gönderim kendiliğinden durur ve yeniden onayınız istenir."
+            footer={
+              <>
+                <DialogButton variant="quiet" onClick={() => setConfirming(false)}>
+                  Geri dön
+                </DialogButton>
+                <DialogButton
+                  variant="primary"
+                  onClick={() => {
+                    setApproved({ at: new Date(), count: chosen.length, queued: panel.mailbox !== null });
+                    setConfirming(false);
+                  }}
+                >
+                  Onaylıyorum
+                </DialogButton>
+              </>
+            }
+          >
+            <div className="rounded-xl border border-black/8 bg-white p-4">
+              <p className="eyebrow text-text-on-paper-muted">Konu</p>
+              <p className="mt-1 text-[14px] font-semibold leading-[1.45] text-text-on-paper">{subject}</p>
+              <p className="cite mt-2 text-text-on-paper-muted">
+                {summary.styleNameTr} · {body.split(/\s+/).filter(Boolean).length} kelime
+              </p>
+            </div>
+            <div className="mt-3 rounded-xl border border-black/8 bg-white p-4">
+              <p className="eyebrow text-text-on-paper-muted">Alıcılar · {chosen.length}</p>
+              <ul className="mt-2 max-h-[180px] space-y-1 overflow-y-auto">
+                {chosen.map((client) => (
+                  <li key={client.id} className="cite text-text-on-paper">
+                    {client.email}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="mt-3 text-[12.5px] leading-[1.6] text-text-on-paper-muted">
+              {panel.mailbox
+                ? `İletiler ${panel.mailbox.email} adresinden çıkar. Her iletide abonelikten çıkma bağlantısı bulunur.`
+                : 'Gmail hesabınız bağlı değil: iletiler kuyrukta bekler ve hesap bağlandığında çıkar.'}
+            </p>
+          </Dialog>
+        )}
       </div>
     </div>
   );

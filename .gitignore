@@ -38,3 +38,9 @@ service-account*.json
 # without.
 !apps/web/public/brand/*.png
 !apps/web/public/brand/*.jpg
+# The same for the icons and the share image: Next serves app/icon.png,
+# app/apple-icon.png and app/opengraph-image.png by file convention, and the
+# web manifest points at public/icons/. Ignored, they would build locally and
+# be missing from every deploy.
+!apps/web/app/*.png
+!apps/web/public/icons/*.png

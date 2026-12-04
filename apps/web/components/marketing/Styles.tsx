@@ -49,7 +49,7 @@ export function Styles() {
             Aynı değişiklik, <span className="seal-text">sekiz ayrı</span> okuyucu için.
           </>
         }
-        lede="Ortağınıza yazdığınız not ile müvekkilinize yazdığınız e-posta aynı metin olamaz. Her belge sekiz biçimde birden hazırlanır; hangisini kullanacağınıza siz karar verirsiniz."
+        lede="Ortağınıza yazdığınız not ile müvekkilinize yazdığınız e-posta aynı metin olamaz. Her yayının flaş bülteni geldiği anda hazırdır; diğer biçimlerden hangisini kullanacağınıza siz karar verirsiniz."
       />
 
       <div className="mt-16 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12 lg:gap-5">

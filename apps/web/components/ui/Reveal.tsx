@@ -12,6 +12,13 @@ import { useEffect, useRef, type ElementType, type ReactNode } from 'react';
  * The animation itself lives in CSS (`.reveal`, `.reveal-print`), so a visitor
  * who has asked for reduced motion is served by the media query rather than by
  * anything this component has to remember to check.
+ *
+ * The `print` variant observes an outer frame and clips an inner sheet. It
+ * used to clip the observed element itself, and `clip-path: inset(0 0 100% 0)`
+ * leaves an element with no visible area - which is what an IntersectionObserver
+ * measures - so the observer never fired and the four "Nasıl çalışır" cards
+ * stayed a blank white band for every visitor. The frame is never clipped, so
+ * there is always something to intersect.
  */
 export function Reveal({
   children,
@@ -54,20 +61,28 @@ export function Reveal({
           }
         }
       },
-      // A little before the edge, so the motion finishes as it reaches reading height.
-      { threshold: 0.12, rootMargin: '0px 0px -8% 0px' },
+      // Any visible pixel counts: a ratio threshold never fires on an element
+      // taller than the viewport divided by the ratio. The bottom margin still
+      // starts the motion a little before reading height.
+      { threshold: 0, rootMargin: '0px 0px -8% 0px' },
     );
 
     observer.observe(node);
     return () => observer.disconnect();
   }, [once]);
 
+  const style = { '--reveal-delay': `${delay}ms` } as React.CSSProperties;
+
+  if (variant === 'print') {
+    return (
+      <Tag ref={ref} className={`reveal-frame ${className}`} style={style}>
+        <div className="reveal-print h-full">{children}</div>
+      </Tag>
+    );
+  }
+
   return (
-    <Tag
-      ref={ref}
-      className={`${variant === 'print' ? 'reveal-print' : 'reveal'} ${className}`}
-      style={{ '--reveal-delay': `${delay}ms` } as React.CSSProperties}
-    >
+    <Tag ref={ref} className={`reveal ${className}`} style={style}>
       {children}
     </Tag>
   );

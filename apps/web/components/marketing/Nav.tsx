@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Logo } from '@/components/ui/Logo';
 
+// Absolute (`/#…`) so the bar works on the legal pages too: on the landing page
+// the browser still treats them as in-page jumps.
 const LINKS = [
-  { href: '#nasil', label: 'Nasıl çalışır' },
-  { href: '#kaynaklar', label: 'Kaynaklar' },
-  { href: '#stiller', label: 'Özet stilleri' },
-  { href: '#guven', label: 'Güvenlik' },
-  { href: '#fiyat', label: 'Fiyatlandırma' },
+  { href: '/#nasil', label: 'Nasıl çalışır' },
+  { href: '/#kaynaklar', label: 'Kaynaklar' },
+  { href: '/#stiller', label: 'Özet stilleri' },
+  { href: '/#guven', label: 'Güvenlik' },
+  { href: '/#fiyat', label: 'Fiyatlandırma' },
 ];
 
 export function Nav() {
@@ -60,13 +62,13 @@ export function Nav() {
           {/* Two labels, one button. At 390px the full sentence wraps onto a
               second line and pushes the logo into the burger; the short form
               keeps the bar one line tall without losing the offer. */}
-          <a
-            href="#fiyat"
+          <Link
+            href="/#fiyat"
             className="glass-sweep group relative whitespace-nowrap rounded-full bg-white px-4 py-2.5 text-[13px] font-medium text-ink-900 transition-transform duration-300 hover:-translate-y-0.5 sm:px-5 sm:text-[13.5px]"
           >
             <span className="relative z-10 sm:hidden">Ücretsiz dene</span>
             <span className="relative z-10 hidden sm:inline">5 gün ücretsiz dene</span>
-          </a>
+          </Link>
 
           <button
             type="button"

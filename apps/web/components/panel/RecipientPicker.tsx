@@ -33,7 +33,8 @@ export function RecipientPicker({
   onFilter: (next: AudienceFilter) => void;
   excluded: ReadonlySet<string>;
   onToggle: (id: string) => void;
-  limit: number;
+  /** The package's client ceiling; null when there is none. */
+  limit: number | null;
 }) {
   const sendable = useMemo(() => clients.filter((c) => !c.optedOut), [clients]);
 
@@ -158,7 +159,7 @@ export function RecipientPicker({
 
       <footer className="border-t border-black/8 px-5 py-3">
         <p className="cite text-text-on-paper-muted">
-          {sendable.length} / {limit} müvekkil · paket sınırı
+          {sendable.length} / {limit ?? 'sınırsız'} müvekkil · paket sınırı
         </p>
       </footer>
     </section>

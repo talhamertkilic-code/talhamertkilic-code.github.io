@@ -1,3 +1,5 @@
+import { CATALOGUE, CATALOGUE_EXPORTED_AT, type CatalogueSource, type CatalogueWindow } from './catalogue.generated';
+
 /**
  * What Mevzudar actually does, in one place.
  *
@@ -12,6 +14,149 @@
  * claim, never a nicer sentence.
  */
 
+/**
+ * The catalogue, as the scheduler runs it.
+ *
+ * Windows, rhythm and status come from `catalogue.generated.ts`, which is
+ * written from the `sources` table by `npm run site:sources` - so the page
+ * cannot claim a source the worker does not read, or forget one it does. The
+ * site said "2'si bugün canlı" for days after nineteen were live; that is the
+ * drift this closes.
+ *
+ * What is written by hand is only what the table does not know: which lists
+ * of an institution we read, and - for the ones we do not read directly - the
+ * honest reason and route.
+ */
+
+export type SourceState =
+  /** Read directly, on its schedule. */
+  | 'live'
+  /** Not read on its own site; its notices are followed in the Resmî Gazete. */
+  | 'via_gazette'
+  /** Not read yet, and the page says why. */
+  | 'pending';
+
+export interface SourceEntry {
+  key: string;
+  nameTr: string;
+  domain: string;
+  state: SourceState;
+  /** What we read there, in a lawyer's words. */
+  coverageTr: string;
+  /** For `via_gazette` and `pending`: why, and what happens next. */
+  noteTr?: string;
+  windows: readonly CatalogueWindow[];
+  inWindowMinutes: number;
+  offWindowMinutes: number;
+}
+
+const COVERAGE: Record<string, { coverageTr: string; state?: SourceState; noteTr?: string }> = {
+  'resmi-gazete': { coverageTr: 'Günün sayısı ve mükerrer sayılar: kanun, yönetmelik, tebliğ, kurul ve yargı kararları' },
+  'mevzuat-bilgi-sistemi': { coverageTr: 'Bugün güncellenen mevzuatın listesi' },
+  kvkk: { coverageTr: 'İlke kararları ve kurul kararları' },
+  spk: { coverageTr: 'SPK Bülteni, karar karar' },
+  sgk: { coverageTr: 'Duyurular' },
+  'ticaret-bakanligi': { coverageTr: 'Duyurular' },
+  kosgeb: { coverageTr: 'Destek ve program duyuruları' },
+  turkpatent: { coverageTr: 'Duyurular' },
+  btk: { coverageTr: 'Haberler ve kurum duyuruları' },
+  tcmb: { coverageTr: 'Basın duyuruları: para politikası, zorunlu karşılık, döviz düzenlemeleri' },
+  'aym-kararlar': { coverageTr: 'Norm denetimi kararları' },
+  masak: { coverageTr: 'Duyurular' },
+  hmb: { coverageTr: 'Basın ve bakanlık duyuruları' },
+  kik: { coverageTr: 'Kurum duyuruları' },
+  gib: { coverageTr: 'Sirküler ve özelgeler' },
+  bddk: { coverageTr: 'Resmî Gazete’de yayımlanmayan kurul kararları, lisans işlemleri, taslaklar, mevzuat duyuruları' },
+  tuik: { coverageTr: 'Haber bültenleri — kira artış tavanını belirleyen TÜFE dahil' },
+  epdk: { coverageTr: 'Duyurular' },
+  'sanayi-bakanligi': { coverageTr: 'Duyurular (ekli dosyalar hariç)' },
+  'rekabet-kurumu': {
+    state: 'via_gazette',
+    coverageTr: 'Resmî Gazete’de yayımlanan ilanları',
+    noteTr: 'Kurumun sitesi otomatik erişime kapalı; erişim izni için kurumla yazışılıyor.',
+  },
+  seddk: {
+    state: 'via_gazette',
+    coverageTr: 'Resmî Gazete’de yayımlanan ilanları',
+    noteTr: 'Kurumun sitesi yalnızca arama motorlarına açık; yazılı izin bekleniyor.',
+  },
+  kap: {
+    state: 'pending',
+    coverageTr: 'Özel durum açıklamaları',
+    noteTr: 'KAP bildirimleri yalnızca veri yayın sözleşmesiyle alınabiliyor; süreç başlatılacak.',
+  },
+  'ticaret-sicil-gazetesi': {
+    state: 'pending',
+    coverageTr: 'Şirket ilanları',
+    noteTr: 'İlanlar kişisel veri içeriyor ve üyelikle erişiliyor; ayrı bir ürün kararı bekliyor.',
+  },
+};
+
+function entry(source: CatalogueSource): SourceEntry {
+  const coverage = COVERAGE[source.key];
+  const state: SourceState =
+    source.status === 'active' ? 'live' : (coverage?.state ?? 'pending');
+  return {
+    key: source.key,
+    nameTr: source.nameTr,
+    domain: source.domain,
+    state,
+    coverageTr: coverage?.coverageTr ?? '',
+    ...(coverage?.noteTr && state !== 'live' ? { noteTr: coverage.noteTr } : {}),
+    windows: source.windows,
+    inWindowMinutes: source.inWindowMinutes,
+    offWindowMinutes: source.offWindowMinutes,
+  };
+}
+
+/** The Gazette first - it carries the most - then the rest alphabetically. */
+export const SOURCES: readonly SourceEntry[] = CATALOGUE.map(entry).sort((a, b) =>
+  a.key === 'resmi-gazete' ? -1 : b.key === 'resmi-gazete' ? 1 : a.nameTr.localeCompare(b.nameTr, 'tr'),
+);
+
+export const LIVE_SOURCE_COUNT = SOURCES.filter((s) => s.state === 'live').length;
+export const VIA_GAZETTE_COUNT = SOURCES.filter((s) => s.state === 'via_gazette').length;
+export const TOTAL_SOURCE_COUNT = SOURCES.length;
+export const SOURCES_UPDATED_AT = CATALOGUE_EXPORTED_AT;
+
+const DAY_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+
+function daysTr(days: readonly number[]): string {
+  if (days.length === 0 || days.length === 7) return 'Her gün';
+  const sorted = [...days].sort();
+  if (sorted.join(',') === '1,2,3,4,5') return 'Hafta içi';
+  return sorted.map((d) => DAY_SHORT[d] ?? '').join(', ');
+}
+
+function rhythmTr(minutes: number): string {
+  if (minutes < 60) return `${minutes} dakikada bir`;
+  const hours = minutes / 60;
+  return hours === 1 ? 'saatte bir' : `${hours} saatte bir`;
+}
+
+const hourTr = (h: number) => `${String(h).padStart(2, '0')}:00`;
+
+/**
+ * "Hafta içi 08:00–19:00 · saatte bir" - the window a source is read in, and
+ * how often. Windows on the same days share one day label: the Gazette reads
+ * "Her gün 06:00–11:00 ve 17:00–23:00", not "Her gün … ve Her gün …".
+ */
+export function scheduleTr(source: SourceEntry): string {
+  if (source.windows.length === 0) return '';
+  const groups = new Map<string, string[]>();
+  for (const w of source.windows) {
+    const days = daysTr(w.daysOfWeek);
+    groups.set(days, [...(groups.get(days) ?? []), `${hourTr(w.startHour)}–${hourTr(w.endHour)}`]);
+  }
+  const windows = [...groups.entries()].map(([days, spans]) => `${days} ${spans.join(' ve ')}`).join('; ');
+  return `${windows} · ${rhythmTr(source.inWindowMinutes)}`;
+}
+
+/** Outside the window: still checked, never at night. */
+export function offWindowTr(source: SourceEntry): string {
+  return `Pencere dışında ${rhythmTr(source.offWindowMinutes)} kontrol (00:00–06:00 hariç)`;
+}
+
 /** Prices are integer kuruş, like everywhere else in this codebase. */
 export type PriceMinor = number;
 
@@ -22,15 +167,21 @@ export interface Plan {
   taglineTr: string;
   monthlyMinor: PriceMinor | null;
   /**
-   * Yearly is billed once and priced at ten months, so two are free. Stated as
-   * a monthly-equivalent on the card, because that is the number a firm
-   * compares.
+   * Yearly is billed once and priced at ten months, so two are free. The card
+   * shows it as a monthly equivalent, because that is the number a firm
+   * compares, and the one-off total under it. Stored as the total so the
+   * total is a round number: the earlier monthly-equivalent field times twelve
+   * printed "yıllık 20.004 ₺".
    */
-  yearlyMinor: PriceMinor | null;
+  yearlyTotalMinor: PriceMinor | null;
   /** Seats, from `plan_entitlements.users.max`. Null means no ceiling. */
   seats: number | null;
   /** `client_delivery.enabled` - the one entitlement the package line rests on. */
   clientDelivery: boolean;
+  /** Clients, from `plan_entitlements.recipients.max`. Null means no ceiling. */
+  clientLimit: number | null;
+  /** Sources added for one firm - Partner's, agreed case by case. */
+  customSources: boolean;
   trialDays: number | null;
   featuresTr: readonly string[];
   /** Marked on the card as the one most firms take. */
@@ -48,7 +199,7 @@ export interface Plan {
  * is drawn where the obligation starts, not where the value stops.
  */
 const SOLO_CORE: readonly string[] = [
-  '23 kurumluk kaynak kataloğu',
+  `${LIVE_SOURCE_COUNT} kurumdan düzenli veri çekme, ${VIA_GAZETTE_COUNT} kurum Resmî Gazete üzerinden`,
   'Sekiz özet stilinin tamamı',
   'Yatırımcı / girişimci hedef kitle ayrımı',
   'Ham metin ve provenans: her cümlenin kaynağı',
@@ -63,9 +214,11 @@ export const PLANS: readonly Plan[] = [
     nameTr: 'Solo',
     taglineTr: 'Tek avukat ve küçük ofisler için',
     monthlyMinor: 200_000,
-    yearlyMinor: 166_700,
+    yearlyTotalMinor: 2_000_000,
     seats: 2,
     clientDelivery: false,
+    clientLimit: 0,
+    customSources: false,
     trialDays: 5,
     featuresTr: [...SOLO_CORE, '2 kullanıcı koltuğu'],
     featured: false,
@@ -74,16 +227,18 @@ export const PLANS: readonly Plan[] = [
   {
     key: 'buro',
     nameTr: 'Büro',
-    taglineTr: 'Müvekkiline kendi adıyla yazan bürolar için',
+    taglineTr: 'Müvekkiline kendi hesabından yazan bürolar için',
     monthlyMinor: 350_000,
-    yearlyMinor: 291_700,
+    yearlyTotalMinor: 3_500_000,
     seats: 6,
     clientDelivery: true,
+    clientLimit: 50,
+    customSources: false,
     trialDays: 5,
     featuresTr: [
       'Solo’daki her şey',
       '50 müvekkile kadar liste ve gönderim',
-      'Büronun kendi Gmail hesabından, büronun adıyla',
+      'Büronun kendi Gmail hesabından gönderim',
       'Onay alıcı listesini de kapsar — liste değişirse gönderim durur',
       'Otomatik abonelikten çıkma ve bastırma listesi',
       'KVKK: veri sahibi dışa aktarma ve silme',
@@ -97,9 +252,11 @@ export const PLANS: readonly Plan[] = [
     nameTr: 'Partner',
     taglineTr: 'Kurumsal ölçek ve özel ihtiyaçlar',
     monthlyMinor: null,
-    yearlyMinor: null,
+    yearlyTotalMinor: null,
     seats: null,
     clientDelivery: true,
+    clientLimit: null,
+    customSources: true,
     trialDays: null,
     featuresTr: [
       'Büro’daki her şey',
@@ -143,53 +300,22 @@ export const SUMMARY_STYLES: readonly SummaryStyle[] = [
   { key: 'technical', nameTr: 'Teknik Şerh', descTr: 'Hukukçudan hukukçuya. Madde numaraları, atıf zinciri, geçiş hükümleri.' , whenTr: 'Dosyaya koyacaksanız ya da hukukçu meslektaşa göndereceksiniz.', lengthTr: '300–500 kelime' },
 ] as const;
 
-/**
- * The catalogue, from the `sources` table.
- *
- * `live` is the honest column: two adapters are written and running, the rest
- * are catalogued and paused. Saying "23 kaynak" without that distinction would
- * be the first lie on the page, and the first one a careful buyer catches.
- */
-export interface SourceEntry {
-  nameTr: string;
-  domain: string;
-  live: boolean;
-}
-
-export const SOURCES: readonly SourceEntry[] = [
-  { nameTr: 'Resmî Gazete', domain: 'resmigazete.gov.tr', live: true },
-  { nameTr: 'Mevzuat Bilgi Sistemi', domain: 'mevzuat.gov.tr', live: true },
-  { nameTr: 'Gelir İdaresi Başkanlığı', domain: 'gib.gov.tr', live: false },
-  { nameTr: 'Kişisel Verileri Koruma Kurumu', domain: 'kvkk.gov.tr', live: false },
-  { nameTr: 'Rekabet Kurumu', domain: 'rekabet.gov.tr', live: false },
-  { nameTr: 'Sermaye Piyasası Kurulu', domain: 'spk.gov.tr', live: false },
-  { nameTr: 'Bankacılık Düzenleme ve Denetleme Kurumu', domain: 'bddk.org.tr', live: false },
-  { nameTr: 'Türkiye Cumhuriyet Merkez Bankası', domain: 'tcmb.gov.tr', live: false },
-  { nameTr: 'Kamuyu Aydınlatma Platformu', domain: 'kap.org.tr', live: false },
-  { nameTr: 'Ticaret Bakanlığı', domain: 'ticaret.gov.tr', live: false },
-  { nameTr: 'Hazine ve Maliye Bakanlığı', domain: 'hmb.gov.tr', live: false },
-  { nameTr: 'Sosyal Güvenlik Kurumu', domain: 'sgk.gov.tr', live: false },
-  { nameTr: 'Türk Patent ve Marka Kurumu', domain: 'turkpatent.gov.tr', live: false },
-  { nameTr: 'Kamu İhale Kurumu', domain: 'kik.gov.tr', live: false },
-  { nameTr: 'AYM Kararlar Bilgi Bankası', domain: 'anayasa.gov.tr', live: false },
-  { nameTr: 'Enerji Piyasası Düzenleme Kurumu', domain: 'epdk.gov.tr', live: false },
-  { nameTr: 'Bilgi Teknolojileri ve İletişim Kurumu', domain: 'btk.gov.tr', live: false },
-  { nameTr: 'MASAK', domain: 'masak.hmb.gov.tr', live: false },
-  { nameTr: 'Sanayi ve Teknoloji Bakanlığı', domain: 'sanayi.gov.tr', live: false },
-  { nameTr: 'KOSGEB', domain: 'kosgeb.gov.tr', live: false },
-  { nameTr: 'SEDDK', domain: 'seddk.gov.tr', live: false },
-  { nameTr: 'Türkiye İstatistik Kurumu', domain: 'tuik.gov.tr', live: false },
-  { nameTr: 'Türkiye Ticaret Sicili Gazetesi', domain: 'ticaretsicil.gov.tr', live: false },
-] as const;
-
-export const LIVE_SOURCE_COUNT = SOURCES.filter((s) => s.live).length;
-export const TOTAL_SOURCE_COUNT = SOURCES.length;
-
 /** Where a firm asking about Partner reaches a person. From `.env`. */
 export const CONTACT = {
   email: 'infomevzudar@gmail.com',
   instagram: 'https://www.instagram.com/infomevzudar/',
 } as const;
+
+/** What a yearly plan comes to per month, rounded to the lira. */
+export function yearlyMonthlyMinor(plan: Plan): PriceMinor | null {
+  return plan.yearlyTotalMinor === null ? null : Math.round(plan.yearlyTotalMinor / 12 / 100) * 100;
+}
+
+export function planByKey(key: Plan['key']): Plan {
+  const plan = PLANS.find((p) => p.key === key);
+  if (!plan) throw new Error(`Unknown plan: ${key}`);
+  return plan;
+}
 
 /** `200000` -> `2.000`. Kuruş in, Turkish thousands out, no decimals shown. */
 export function formatTry(minor: PriceMinor): string {

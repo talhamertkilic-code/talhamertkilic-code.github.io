@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { AuthShell } from '@/components/auth/AuthShell';
+import { SignedOutNotice } from '@/components/auth/SignedOutNotice';
 import { GoogleButton } from '@/components/auth/GoogleButton';
 import { TRIAL } from '@/lib/product';
 
@@ -21,6 +23,9 @@ export default function SignInPage() {
       aside={<SignInAside />}
     >
       <div className="space-y-5">
+        <Suspense fallback={null}>
+          <SignedOutNotice />
+        </Suspense>
         <GoogleButton label="Google ile giriş yap" />
 
         <p className="border-t border-black/8 pt-5 text-[12.5px] leading-[1.65] text-text-on-paper-muted">
@@ -30,6 +35,17 @@ export default function SignInPage() {
             ekip sayfasından
           </Link>{' '}
           davet edin.
+        </p>
+
+        <p className="text-[12px] leading-[1.65] text-text-on-paper-muted">
+          Giriş yaparak{' '}
+          <Link href="/yasal/kullanim-kosullari" className="text-text-on-paper underline underline-offset-4">
+            Kullanım Koşulları
+          </Link>
+          ’nı kabul etmiş olursunuz ·{' '}
+          <Link href="/yasal/kvkk-aydinlatma" className="text-text-on-paper underline underline-offset-4">
+            KVKK Aydınlatma Metni
+          </Link>
         </p>
       </div>
     </AuthShell>

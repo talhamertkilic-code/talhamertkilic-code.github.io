@@ -1,9 +1,10 @@
 import { Reveal } from '@/components/ui/Reveal';
 import { Logo } from '@/components/ui/Logo';
+import { SiteFooter } from '@/components/site/SiteFooter';
 import { CONTACT, TRIAL } from '@/lib/product';
 
 /**
- * The last ask, and the footer.
+ * The last ask, then the footer every public page shares.
  *
  * The closing block is the only place on the page where the mark is shown large.
  * Holding it back until here means it lands as a signature rather than as
@@ -65,86 +66,7 @@ export function Closing() {
         </div>
       </section>
 
-      <footer className="border-t border-white/8 bg-ink-900 py-14">
-        <div className="mx-auto max-w-[1240px] px-5 sm:px-8">
-          <div className="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
-            <div className="max-w-[34ch]">
-              <Logo className="h-[24px] w-auto" />
-              <p className="mt-5 text-[13.5px] leading-[1.7] text-text-on-ink-muted">
-                Türkiye mevzuatını her gün takip eder, hukukçunun okuyacağı biçimde özetler ve
-                yalnızca onayınızla müvekkilinize ulaştırır.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-10 sm:grid-cols-3 sm:gap-14">
-              <nav>
-                <p className="eyebrow mb-4 text-text-on-ink-muted">Ürün</p>
-                <ul className="space-y-2.5 text-[13.5px]">
-                  {[
-                    { href: '#nasil', label: 'Nasıl çalışır' },
-                    { href: '#kaynaklar', label: 'Kaynaklar' },
-                    { href: '#stiller', label: 'Özet stilleri' },
-                    { href: '#fiyat', label: 'Fiyatlandırma' },
-                  ].map((l) => (
-                    <li key={l.href}>
-                      <a href={l.href} className="text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink">
-                        {l.label}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-
-              <nav>
-                <p className="eyebrow mb-4 text-text-on-ink-muted">Kurumsal</p>
-                <ul className="space-y-2.5 text-[13.5px]">
-                  {[
-                    { href: '#guven', label: 'Güvenlik' },
-                    { href: '#sss', label: 'Sık sorulanlar' },
-                    { href: '/bot', label: 'Tarayıcımız' },
-                  ].map((l) => (
-                    <li key={l.href}>
-                      <a href={l.href} className="text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink">
-                        {l.label}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-
-              <nav>
-                <p className="eyebrow mb-4 text-text-on-ink-muted">İletişim</p>
-                <ul className="space-y-2.5 text-[13.5px]">
-                  <li>
-                    <a href={`mailto:${CONTACT.email}`} className="text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink">
-                      {CONTACT.email}
-                    </a>
-                  </li>
-                  <li>
-                    <a
-                      href={CONTACT.instagram}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-text-on-ink-muted transition-colors duration-300 hover:text-text-on-ink"
-                    >
-                      Instagram
-                    </a>
-                  </li>
-                </ul>
-              </nav>
-            </div>
-          </div>
-
-          <div className="rule-seal my-10" />
-
-          <div className="flex flex-col gap-3 text-[12.5px] text-text-on-ink-muted sm:flex-row sm:items-center sm:justify-between">
-            <p>© {new Date().getFullYear()} Mevzudar. Tüm hakları saklıdır.</p>
-            <p className="cite">
-              Mevzudar hukuki danışmanlık vermez; mevzuatı takip eder ve özetler.
-            </p>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter />
     </>
   );
 }

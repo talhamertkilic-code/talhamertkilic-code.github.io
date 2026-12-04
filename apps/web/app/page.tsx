@@ -13,7 +13,7 @@ export default function Home() {
   return (
     <>
       <Nav />
-      <main>
+      <main id="icerik">
         <Hero />
         <Stakes />
         <HowItWorks />

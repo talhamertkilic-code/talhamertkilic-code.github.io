@@ -77,6 +77,9 @@ const PLANNED: Record<string, string> = {
   SUPABASE_URL: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
   SUPABASE_ANON_KEY: 'frontend values; the API verifies tokens via SUPABASE_PROJECT_REF',
 
+  // Read by the web app, not the backend: apps/web/next.config.ts hands the
+  // API's public paths (/bot, /abonelik/<token>, the Google callback) to it.
+  API_ORIGIN: 'web app only: where next.config.ts proxies the API public paths',
 };
 
 describe('.env.example and the config schema', () => {

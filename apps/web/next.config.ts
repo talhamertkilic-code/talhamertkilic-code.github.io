@@ -47,6 +47,35 @@ const SECURITY_HEADERS = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
 ];
 
+/**
+ * Addresses the API prints for the outside world, on the site's origin.
+ *
+ * `PUBLIC_BASE_URL` is one origin for both halves: the crawler's X-Crawler-Info
+ * header points at `/bot`, every client email's unsubscribe link at
+ * `/abonelik/<token>`, and Google returns from consent to
+ * `/auth/google/callback`. Those are answered by apps/api, so when the site
+ * serves that origin it hands them over - otherwise the identity page an
+ * institution checks, and the opt-out a client clicks, are 404s.
+ *
+ * `API_ORIGIN` is where the API listens (e.g. https://api.mevzudar.com). Unset,
+ * nothing is proxied, which is right for a site running alone.
+ */
+const API_ORIGIN = process.env.API_ORIGIN?.replace(/\/+$/, '');
+
+/**
+ * Two paths the API and the worker send people to, which are pages here.
+ *
+ * The notification email's "change these settings" link is
+ * `/ayarlar/bildirimler`, and the Google callback returns to
+ * `/ayarlar/posta?durum=…`. Both were 404s on the site - found in the
+ * 2026-09-13 frontend pass. They are redirects rather than moved routes so the
+ * addresses already in sent emails keep working.
+ */
+const REDIRECTS = [
+  { source: '/ayarlar/bildirimler', destination: '/panel/hesap#bildirimler', permanent: false },
+  { source: '/ayarlar/posta', destination: '/panel/ayarlar', permanent: false },
+];
+
 const nextConfig: NextConfig = {
   // Which framework served the page is nobody's business.
   poweredByHeader: false,
@@ -62,6 +91,17 @@ const nextConfig: NextConfig = {
     : {
         async headers() {
           return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+        },
+        async redirects() {
+          return REDIRECTS;
+        },
+        async rewrites() {
+          if (!API_ORIGIN) return [];
+          return [
+            { source: '/bot', destination: `${API_ORIGIN}/bot` },
+            { source: '/abonelik/:token', destination: `${API_ORIGIN}/abonelik/:token` },
+            { source: '/auth/google/callback', destination: `${API_ORIGIN}/auth/google/callback` },
+          ];
         },
       }),
 };

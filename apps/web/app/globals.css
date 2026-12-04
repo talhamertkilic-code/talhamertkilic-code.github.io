@@ -272,7 +272,10 @@ p {
   transition-delay: var(--reveal-delay, 0ms);
 }
 
-.reveal-print[data-seen='true'] {
+/* The frame is what is observed; the sheet inside it is what is clipped. An
+   element clipped to nothing has nothing to intersect, and the observer on it
+   never fires - see components/ui/Reveal.tsx. */
+.reveal-frame[data-seen='true'] > .reveal-print {
   opacity: 1;
   clip-path: inset(0 0 0 0);
 }
@@ -341,6 +344,135 @@ p {
     transform: none;
     clip-path: none;
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * Legal prose — set once, so the texts are sentences, not class names
+ * ------------------------------------------------------------------ */
+
+.legal-prose {
+  font-size: 15.5px;
+  line-height: 1.78;
+  color: var(--color-text-on-paper);
+}
+
+.legal-prose section + section {
+  margin-top: 3.25rem;
+}
+
+.legal-prose h2 {
+  font-family: var(--font-display);
+  font-variation-settings: 'SOFT' 0, 'WONK' 0, 'opsz' 48;
+  font-weight: 600;
+  font-size: 1.45rem;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  margin-bottom: 1rem;
+}
+
+.legal-prose h3 {
+  font-weight: 600;
+  font-size: 1rem;
+  margin-top: 1.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.legal-prose p + p,
+.legal-prose p + ul,
+.legal-prose p + ol,
+.legal-prose ul + p,
+.legal-prose ol + p,
+.legal-prose p + .legal-table,
+.legal-prose .legal-table + p {
+  margin-top: 0.85rem;
+}
+
+.legal-prose ul,
+.legal-prose ol {
+  padding-left: 1.3rem;
+}
+
+.legal-prose ul { list-style: disc; }
+.legal-prose ol { list-style: lower-alpha; }
+
+.legal-prose li + li {
+  margin-top: 0.4rem;
+}
+
+.legal-prose li::marker {
+  color: var(--color-seal-500);
+}
+
+.legal-prose a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: color-mix(in oklab, var(--color-seal-500) 55%, transparent);
+}
+
+.legal-prose a:hover {
+  text-decoration-color: var(--color-seal-500);
+}
+
+.legal-prose strong {
+  font-weight: 600;
+}
+
+.legal-prose .legal-table {
+  overflow-x: auto;
+  border: 1px solid color-mix(in oklab, currentColor 12%, transparent);
+  border-radius: 12px;
+  background: var(--color-paper-50);
+}
+
+.legal-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.legal-prose th,
+.legal-prose td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid color-mix(in oklab, currentColor 9%, transparent);
+}
+
+.legal-prose th {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-text-on-paper-muted);
+  font-weight: 500;
+  background: color-mix(in oklab, var(--color-paper-200) 45%, transparent);
+}
+
+.legal-prose tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Dialogs — the platform's <dialog>, dressed
+ * ------------------------------------------------------------------ */
+
+.mz-dialog::backdrop {
+  background: color-mix(in oklab, var(--color-ink-950) 62%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.mz-dialog[open] {
+  animation: rise 0.45s var(--ease-rise) both;
+}
+
+.mz-dialog[open]::backdrop {
+  animation: fade-in 0.3s ease both;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* ------------------------------------------------------------------ *

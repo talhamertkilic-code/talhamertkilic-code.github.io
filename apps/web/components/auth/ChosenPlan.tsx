@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { PLANS, TRIAL, formatTry } from '@/lib/product';
+import { PLANS, TRIAL, formatTry, yearlyMonthlyMinor } from '@/lib/product';
 
 /**
  * Which package the trial will start on.
@@ -34,7 +34,7 @@ export function ChosenPlan() {
     );
   }
 
-  const minor = yearly ? plan.yearlyMinor : plan.monthlyMinor;
+  const minor = yearly ? yearlyMonthlyMinor(plan) : plan.monthlyMinor;
 
   return (
     <div className="flex items-center gap-3 rounded-xl border border-black/10 bg-paper-50 px-4 py-3.5">

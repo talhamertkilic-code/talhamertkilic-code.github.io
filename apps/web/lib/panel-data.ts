@@ -310,21 +310,74 @@ export const CLIENTS: ClientRecord[] = [
   { id: 'c-9', email: 'deniz@ornekmagaza.com', segmentler: ['entrepreneur'], consentTr: 'Mevcut müvekkil', addedAt: '2026-05-30', optedOut: true },
 ];
 
+/**
+ * The firm this stand-in panel belongs to.
+ *
+ * Only the facts the API's `GET /ben` returns, under the names the panel uses.
+ * Seats, limits and what is switched on are not stored here: they follow from
+ * the package (`lib/plan.ts`), the way they follow from `plan_entitlements` in
+ * the database, so previewing another package changes all of them at once.
+ *
+ * No firm name, and no person's name anywhere below: the product does not ask
+ * for either (decided 2026-09-13), so the panel identifies people by address.
+ * A name that is never collected is a name that cannot leak.
+ */
 export const ORG = {
-  nameTr: 'Örnek Hukuk Bürosu',
-  planTr: 'Büro',
+  planKey: 'buro' as 'solo' | 'buro' | 'partner',
   trialDaysLeft: 3,
-  seatsUsed: 3,
-  seatsTotal: 6,
-  /** From `plan_entitlements.recipients.max`. */
-  clientLimit: 50,
+  /**
+   * When the owner accepted the data-processing agreement. `app.accept_dpa`
+   * records it, and until it is set no client can be added - a trigger on
+   * `recipients` refuses the insert.
+   */
+  dpaAcceptedAt: '2026-09-10T09:12:00+03:00' as string | null,
 } as const;
 
 export const CURRENT_USER = {
-  fullName: 'Av. Talha Kılıç',
   email: 'talha@ornekhukuk.com',
   roleTr: 'Yönetici',
+  role: 'owner' as 'owner' | 'lawyer' | 'assistant',
 } as const;
+
+export interface Member {
+  email: string;
+  roleTr: 'Yönetici' | 'Hukukçu' | 'Asistan';
+  state: 'active' | 'invited';
+}
+
+/** Pending invitations hold a seat, so they are members for the count. */
+export const MEMBERS: Member[] = [
+  { email: 'talha@ornekhukuk.com', roleTr: 'Yönetici', state: 'active' },
+  { email: 'selin@ornekhukuk.com', roleTr: 'Hukukçu', state: 'active' },
+  { email: 'deniz@ornekhukuk.com', roleTr: 'Asistan', state: 'active' },
+  { email: 'yeni.avukat@ornekhukuk.com', roleTr: 'Hukukçu', state: 'invited' },
+];
+
+/** What `onayKaynagi` accepts, as the add form offers it. From the `consent_source` enum. */
+export const CONSENT_SOURCES = [
+  {
+    key: 'existing_client',
+    labelTr: 'Mevcut müvekkil',
+    hintTr: 'Büronuzla süregelen bir hizmet ilişkisi var ve bilgilendirme bu ilişkinin parçası.',
+  },
+  {
+    key: 'written',
+    labelTr: 'Yazılı onay',
+    hintTr: 'Sözleşme eki, imzalı form ya da e-postayla alınmış açık onay.',
+  },
+  {
+    key: 'iys',
+    labelTr: 'İYS kaydı',
+    hintTr: 'Onay İleti Yönetim Sistemi’ne kayıtlı.',
+  },
+  {
+    key: 'web_form',
+    labelTr: 'Web formu',
+    hintTr: 'Büronuzun sitesindeki bülten formu gibi, kişinin kendisinin doldurduğu bir form.',
+  },
+] as const;
+
+export type ConsentSourceKey = (typeof CONSENT_SOURCES)[number]['key'];
 
 export const AUDIENCE_LABEL: Record<Audience, string> = {
   entrepreneur: 'Girişimci',
