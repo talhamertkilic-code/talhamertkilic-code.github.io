@@ -173,7 +173,11 @@ async function main(): Promise<number> {
       }
       // Confirm the press so the worker does not replay it later.
       if (offset !== undefined) await getUpdates(channel, { offset, timeoutS: 0 });
-      console.log(`\n✅ ${name} bastı. Buton, cevap ve diğer telefonlara duyuru çalışıyor.`);
+      console.log(
+        broadcast.chatIds.length > 0
+          ? `\n✅ ${name} bastı. Buton, cevap ve diğer telefonlara “üstlendi” duyurusu çalışıyor.`
+          : `\n✅ ${name} bastı. Buton ve cevap çalışıyor. Tek telefon kayıtlı; “üstlendi” duyurusunun gideceği başka telefon yok.`,
+      );
       return 0;
     }
   }

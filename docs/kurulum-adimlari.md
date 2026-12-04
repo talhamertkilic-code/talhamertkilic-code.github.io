@@ -203,8 +203,16 @@ GOOGLE_OAUTH_CLIENT_SECRET=<KOPYALADIGIN_CLIENT_SECRET>
    "yalnızca Google" kararı kâğıt üstünde kalır.
 
 Durumu görmek için: `GET <SUPABASE_URL>/auth/v1/settings` (anon anahtarla) —
-`external.google` `true` olmalı. Ölçüldü 2026-09-13: `false`, yalnızca e-posta
-açıktı.
+`external.google` `true`, `external.email` `false` olmalı. 2026-09-13'te
+böyle ayarlandı (öncesinde Google kapalı, yalnızca e-posta açıktı).
+
+**Secret'ın doğru girildiğini giriş yapmadan sınamak:** Supabase'e
+`/auth/v1/authorize?provider=google` isteği atılır, dönen Google adresindeki
+`state` ile Supabase'in `/auth/v1/callback` ucuna sahte bir `code` gönderilir.
+Supabase kodu Google'da, kayıtlı Client ID ve secret ile takas etmeye çalışır;
+auth günlüğünde Google'ın cevabı görünür: `invalid_grant` ("Malformed auth
+code") = secret doğru, yalnızca kod sahte; `invalid_client` = secret yanlış.
+Kimse giriş yapmaz, kullanıcı oluşmaz.
 
 ---
 
