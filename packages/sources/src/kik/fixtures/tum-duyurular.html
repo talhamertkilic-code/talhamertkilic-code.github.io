@@ -1,0 +1,418 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head><title>
+	Duyurular - Kamu İhale Kurumu
+</title><meta http-equiv="Content-Type" content="text/html; charset=utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" /><meta http-equiv="X-UA-Compatible" content="IE=edge" /><meta name="author" content="Kamu İhale Kurumu" /><link href="/themes/assets/css/main.css?v=20220801" rel="stylesheet" />
+    <script src='/themes/assets/js/jquery-1.12.4.min.js' type="text/javascript"></script>
+    <script src='/themes/assets/js/bootstrap.bundle.min.js' type="text/javascript"></script>
+    
+
+    <style>
+        .blocker {
+            z-index: 3
+        }
+
+        #slider {
+            background-size: initial !important;
+        }
+    </style>
+</head>
+<body>
+    <form name="aspnetForm" method="post" action="./TumDuyurular.aspx" id="aspnetForm">
+<div>
+<input type="hidden" name="__EVENTTARGET" id="__EVENTTARGET" value="" />
+<input type="hidden" name="__EVENTARGUMENT" id="__EVENTARGUMENT" value="" />
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="/wEPDwUJODQxNDk4NTc4D2QWAmYPZBYCAgMPZBYGAgEPZBYCZg8PFgIeB0VuYWJsZWRoZGQCAw8WAh4EVGV4dAWFKDx1bCBjbGFzcz0ibmF2YmFyLW5hdiBtbC1hdXRvIj48bGkgY2xhc3M9Im5hdi1pdGVtIGRyb3Bkb3duIj48YSBjbGFzcz0ibmF2LWxpbmsgZHJvcGRvd24tdG9nZ2xlICIgc3R5bGU9IiIgIHJvbGU9ImJ1dHRvbiIgZGF0YS10b2dnbGU9ImRyb3Bkb3duIiBhcmlhLWV4cGFuZGVkPSJmYWxzZSIgIHRhcmdldD0iX3NlbGYiIGhyZWY9IiMiPkt1cnVtIDxpIGNsYXNzPSJyaS1hcnJvdy1kb3duLXMtbGluZSI+PC9pPiA8L2E+PGRpdiBjbGFzcz0iZHJvcGRvd24tbWVudSIgYXJpYS1sYWJlbGxlZGJ5PSJuYXZiYXJEcm9wZG93biI+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9zZWxmIiBocmVmPSIvYmFza2FuX3ZlX2t1cnVsX3V5ZWxlcmktMTgtMS5odG1sIj5CYcWfa2FuIHZlIEt1cnVsIMOceWVsZXJpPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL2Jhc2thbl95YXJkaW1jaWxhcmktMTAyLTEuaHRtbCI+QmHFn2thbiBZYXJkxLFtY8SxbGFyxLE8L2E+PGRpdiBjbGFzcz0iZHJvcGRvd24tbWVudSIgYXJpYS1sYWJlbGxlZGJ5PSJuYXZiYXJEcm9wZG93biI+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9zZWxmIiBocmVmPSIvc2VyZGFyX2hhbGljaV8tX2t1cnVtX2Jzay1feXJkLS0xMzAtMS5odG1sIj5TZXJkYXIgSEFMSUNJIC0gS3VydW0gQsWfay4gWXJkLjwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9hZG5hbl9ndXJhbl8tX2t1cnVtX2Jzay1feXJkLS0xMjMtMS5odG1sIj5BZG5hbiBHw5xSQU4gLSBrdXJ1bSBixZ9rLiB5cmQuPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3NlcmRhcl9ndW5iYXlfLV9rdXJ1bV9ic2stX3lyZC0tMTE4LTEuaHRtbCI+U2VyZGFyIEfDnE5CQVkgLSBLdXJ1bSBCxZ9rLiBZcmQuPC9hPjwvZGl2PiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3Rlc2tpbGF0X3NlbWFzaS01OC0xLmh0bWwiPlRlxZ9raWxhdCDFnmVtYXPEsTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9mYWFsaXlldF9yYXBvcmxhcmktMjUtMS5odG1sIj5GYWFsaXlldCBSYXBvcmxhcsSxPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL2t1cnVtc2FsX2tpbWxpay0xMzQtMS5odG1sIj5LdXJ1bXNhbCBLaW1saWs8L2E+PC9kaXY+PC9saT48bGkgY2xhc3M9Im5hdi1pdGVtIGRyb3Bkb3duIj48YSBjbGFzcz0ibmF2LWxpbmsgZHJvcGRvd24tdG9nZ2xlICIgc3R5bGU9IiIgIHJvbGU9ImJ1dHRvbiIgZGF0YS10b2dnbGU9ImRyb3Bkb3duIiBhcmlhLWV4cGFuZGVkPSJmYWxzZSIgIHRhcmdldD0iX3NlbGYiIGhyZWY9IiMiPk1ldnp1YXQgPGkgY2xhc3M9InJpLWFycm93LWRvd24tcy1saW5lIj48L2k+IDwvYT48ZGl2IGNsYXNzPSJkcm9wZG93bi1tZW51IiBhcmlhLWxhYmVsbGVkYnk9Im5hdmJhckRyb3Bkb3duIj4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9NZXZ6dWF0LmFzcHgiPkthbXUgxLBoYWxlIE1ldnp1YXTEsTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9rdXJ1bV9tZXZ6dWF0aS0xNDMtMS5odG1sIj5LdXJ1bSBNZXZ6dWF0xLE8L2E+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9ibGFuayIgaHJlZj0iaHR0cHM6Ly9la2FwdjIua2lrLmdvdi50ci9zb3JndWxhbWFsYXIva3VydWwta2FyYXJsYXJpIj5LdXJ1bCBLYXJhcmxhcsSxPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3llcmxpX21hbGlfbGlzdGVsZXJpLTE0Ni0xLmh0bWwiPlllcmxpIE1hbMSxIExpc3RlbGVyaTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii95YXJkaW1jaV9iZWxnZWxlci0xMzUtMS5odG1sIj5ZYXJkxLFtY8SxIEJlbGdlbGVyPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3B1YmxpY19wcm9jdXJlbWVudF9sYXctMTQ1LTEuaHRtbCI+UHVibGljIFByb2N1cmVtZW50IExhdzwvYT48L2Rpdj48L2xpPjxsaSBjbGFzcz0ibmF2LWl0ZW0gZHJvcGRvd24iPjxhIGNsYXNzPSJuYXYtbGluayBkcm9wZG93bi10b2dnbGUgIiBzdHlsZT0iIiAgcm9sZT0iYnV0dG9uIiBkYXRhLXRvZ2dsZT0iZHJvcGRvd24iIGFyaWEtZXhwYW5kZWQ9ImZhbHNlIiAgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iIyI+xLBzdGF0aXN0aWtsZXIgPGkgY2xhc3M9InJpLWFycm93LWRvd24tcy1saW5lIj48L2k+IDwvYT48ZGl2IGNsYXNzPSJkcm9wZG93bi1tZW51IiBhcmlhLWxhYmVsbGVkYnk9Im5hdmJhckRyb3Bkb3duIj4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9rYW11X2FsaW1sYXJpX2l6bGVtZV9yYXBvcmxhcmktNDUtMS5odG1sIj5LYW11IEFsxLFtbGFyxLEgxLB6bGVtZSBSYXBvcmxhcsSxPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3VsdXNhbF92ZXJpX3lheWlubGFtYV90YWt2aW1pLTcxLTEuaHRtbCI+VWx1c2FsIFZlcmkgWWF5xLFubGFtYSBUYWt2aW1pPC9hPjwvZGl2PjwvbGk+PGxpIGNsYXNzPSJuYXYtaXRlbSBkcm9wZG93biI+PGEgY2xhc3M9Im5hdi1saW5rIGRyb3Bkb3duLXRvZ2dsZSAiIHN0eWxlPSIiICByb2xlPSJidXR0b24iIGRhdGEtdG9nZ2xlPSJkcm9wZG93biIgYXJpYS1leHBhbmRlZD0iZmFsc2UiICB0YXJnZXQ9Il9zZWxmIiBocmVmPSIjIj5FxJ9pdGltIDxpIGNsYXNzPSJyaS1hcnJvdy1kb3duLXMtbGluZSI+PC9pPiA8L2E+PGRpdiBjbGFzcz0iZHJvcGRvd24tbWVudSIgYXJpYS1sYWJlbGxlZGJ5PSJuYXZiYXJEcm9wZG93biI+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9ibGFuayIgaHJlZj0iaHR0cDovL2VrYXBha2FkZW1pLmtpay5nb3YudHIvIj5FS0FQIEFrYWRlbWk8L2E+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9ibGFuayIgaHJlZj0iaHR0cDovL2VrYXBha2FkZW1pLmtpay5nb3YudHIvc296bHVrLyI+xLBoYWxlIFRlcmltbGVyaSBTw7Z6bMO8xJ/DvDwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9rdXJ1bV95YXlpbmxhcmktNDktMS5odG1sIj5LdXJ1bSBZYXnEsW5sYXLEsTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX3NlbGYiIGhyZWY9Ii9zZXJ0aWZpa2FsaV9lZ2l0aW1fcHJvZ3JhbWxhcmktMTQ4LTEuaHRtbCI+U2VydGlmaWthbMSxIEXEn2l0aW0gUHJvZ3JhbWxhcsSxPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3N0YWpfYmFzdnVydWxhcmktMTQ3LTEuaHRtbCI+U3RhaiBCYcWfdnVydWxhcsSxPC9hPjwvZGl2PjwvbGk+PGxpIGNsYXNzPSJuYXYtaXRlbSBkcm9wZG93biI+PGEgY2xhc3M9Im5hdi1saW5rIGRyb3Bkb3duLXRvZ2dsZSAiIHN0eWxlPSIiICByb2xlPSJidXR0b24iIGRhdGEtdG9nZ2xlPSJkcm9wZG93biIgYXJpYS1leHBhbmRlZD0iZmFsc2UiICB0YXJnZXQ9Il9zZWxmIiBocmVmPSIjIj5VbHVzbGFyYXJhc8SxIDxpIGNsYXNzPSJyaS1hcnJvdy1kb3duLXMtbGluZSI+PC9pPiA8L2E+PGRpdiBjbGFzcz0iZHJvcGRvd24tbWVudSIgYXJpYS1sYWJlbGxlZGJ5PSJuYXZiYXJEcm9wZG93biI+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9zZWxmIiBocmVmPSIvdWx1c2xhcmFyYXNpX2JhZ2xhbnRpbGFyLTg3LTEuaHRtbCI+VWx1c2xhcmFyYXPEsSBCYcSfbGFudMSxbGFyPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iL3VsdXNsYXJhcmFzaV9tZXZ6dWF0LTE0OS0xLmh0bWwiPlVsdXNsYXJhcmFzxLEgTWV2enVhdDwvYT48L2Rpdj48L2xpPjxsaSBjbGFzcz0ibmF2LWl0ZW0gZHJvcGRvd24iPjxhIGNsYXNzPSJuYXYtbGluayBkcm9wZG93bi10b2dnbGUgIiBzdHlsZT0iIiAgcm9sZT0iYnV0dG9uIiBkYXRhLXRvZ2dsZT0iZHJvcGRvd24iIGFyaWEtZXhwYW5kZWQ9ImZhbHNlIiAgdGFyZ2V0PSJfc2VsZiIgaHJlZj0iIyI+RUtBUCA8aSBjbGFzcz0icmktYXJyb3ctZG93bi1zLWxpbmUiPjwvaT4gPC9hPjxkaXYgY2xhc3M9ImRyb3Bkb3duLW1lbnUiIGFyaWEtbGFiZWxsZWRieT0ibmF2YmFyRHJvcGRvd24iPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfYmxhbmsiIGhyZWY9Imh0dHBzOi8vZWthcC5raWsuZ292LnRyL0VLQVAvRGVmYXVsdC5hc3B4Ij5FS0FQIEFuYSBTYXlmYTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX2JsYW5rIiBocmVmPSJodHRwczovL2VrYXAua2lrLmdvdi50ci9FS0FQL1ZhdGFuZGFzL1lhYmFuY2lJc0RlbmV5aW1UYWxlcEZvcm11LmFzcHgiPll1cnRkxLHFn8SxIFlhcMSxbSDEsMWfbGVyaW5lIEFpdCDEsMWfIERlbmV5aW0gQmVsZ2VzaSBUYWxlcCBGb3JtdTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX2JsYW5rIiBocmVmPSJodHRwczovL2VrYXB2Mi5raWsuZ292LnRyL2VrYXAvc2VhcmNoIj7EsGhhbGUgQXJhbWE8L2E+IDxhIGNsYXNzPSJkcm9wZG93bi1pdGVtIiB0YXJnZXQ9Il9ibGFuayIgaHJlZj0iaHR0cHM6Ly9la2FwLmtpay5nb3YudHIvRUtBUC9ZZW5pSWhhbGVBcmFtYS5hc3B4P3FzPTEmZHQ9dHJ1ZSI+RG/En3J1ZGFuIFRlbWluIEFyYW1hPC9hPiA8YSBjbGFzcz0iZHJvcGRvd24taXRlbSIgdGFyZ2V0PSJfYmxhbmsiIGhyZWY9Imh0dHBzOi8vZWthcC5raWsuZ292LnRyL0VLQVAvT3J0YWsvS1NQL0tTUEloYWxlQXJhbWEuYXNweCI+S1NQIMSwaGFsZSBBcmFtYTwvYT4gPGEgY2xhc3M9ImRyb3Bkb3duLWl0ZW0iIHRhcmdldD0iX2JsYW5rIiBocmVmPSJodHRwczovL2VrYXAua2lrLmdvdi50ci9FS0FQL09ydGFrL0tTUC9LU1BTb251Y0lsYW5pQXJhbWEuYXNweCI+S1NQIFNvbnXDpyDEsGxhbsSxIEFyYW1hPC9hPjwvZGl2PjwvbGk+PC91bD5kAgQPZBYGZg8WAh8BBXg8bGkgY2xhc3M9ImJyZWFkY3J1bWItaXRlbSI+PGEgaHJlZj0iL0RlZmF1bHQuYXNweCI+QW5hIFNheWZhPC9hPjwvbGk+PGxpICBjbGFzcz0iYnJlYWRjcnVtYi1pdGVtIGFjdGl2ZSI+RHV5dXJ1bGFyPC9saT5kAgIPZBYCAgEPFgIfAQXABzx1bCBjbGFzcz0ibGlzdC1ncm91cCI+PGxpIGNsYXNzPSJrYXRlZ29yaUl0ZW0gYXdlc29tZSBibHVlIHNtYWxsIGxpc3QtZ3JvdXAtaXRlbSBsaXN0LWdyb3VwLWl0ZW0tYWN0aW9uIGZvbnQtd2VpZ2h0LTUwMCIgaWQ9IjEiPkJhc8SxbiBBw6fEsWtsYW1hbGFyxLE8L2xpPjxsaSBjbGFzcz0ia2F0ZWdvcmlJdGVtIGF3ZXNvbWUgYmx1ZSBzbWFsbCBsaXN0LWdyb3VwLWl0ZW0gbGlzdC1ncm91cC1pdGVtLWFjdGlvbiBmb250LXdlaWdodC01MDAiIGlkPSIyIj5FxJ9pdGltIER1eXVydWxhcsSxPC9saT48bGkgY2xhc3M9ImthdGVnb3JpSXRlbSBhd2Vzb21lIGJsdWUgc21hbGwgbGlzdC1ncm91cC1pdGVtIGxpc3QtZ3JvdXAtaXRlbS1hY3Rpb24gZm9udC13ZWlnaHQtNTAwIiBpZD0iMyI+RUtBUCBEdXl1cnVsYXLEsTwvbGk+PGxpIGNsYXNzPSJrYXRlZ29yaUl0ZW0gYXdlc29tZSBibHVlIHNtYWxsIGxpc3QtZ3JvdXAtaXRlbSBsaXN0LWdyb3VwLWl0ZW0tYWN0aW9uIGZvbnQtd2VpZ2h0LTUwMCIgaWQ9IjQiPsSwbnNhbiBLYXluYWtsYXLEsSBEdXl1cnVsYXLEsTwvbGk+PGxpIGNsYXNzPSJrYXRlZ29yaUl0ZW0gYXdlc29tZSBibHVlIHNtYWxsIGxpc3QtZ3JvdXAtaXRlbSBsaXN0LWdyb3VwLWl0ZW0tYWN0aW9uIGZvbnQtd2VpZ2h0LTUwMCIgaWQ9IjUiPk1ldnp1YXQgRGXEn2nFn2lrbGnEn2kgRHV5dXJ1bGFyxLE8L2xpPjxsaSBjbGFzcz0ia2F0ZWdvcmlJdGVtIGF3ZXNvbWUgYmx1ZSBzbWFsbCBsaXN0LWdyb3VwLWl0ZW0gbGlzdC1ncm91cC1pdGVtLWFjdGlvbiBmb250LXdlaWdodC01MDAiIGlkPSI2Ij5EacSfZXIgRHV5dXJ1bGFyPC9saT48bGkgY2xhc3M9ImthdGVnb3JpSXRlbSBhd2Vzb21lIGJsdWUgc21hbGwgbGlzdC1ncm91cC1pdGVtIGxpc3QtZ3JvdXAtaXRlbS1hY3Rpb24gZm9udC13ZWlnaHQtNTAwIiBpZD0iMTUiPkJhbmthIER1eXVydWxhcsSxPC9saT48L3VsPmQCAw8PFgQeCENzc0NsYXNzBQhjb2wtbWQtOR4EXyFTQgICZGRkOXDEn7tgqCltTxg6ru8gPITOxZM=" />
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+var theForm = document.forms['aspnetForm'];
+if (!theForm) {
+    theForm = document.aspnetForm;
+}
+function __doPostBack(eventTarget, eventArgument) {
+    if (!theForm.onsubmit || (theForm.onsubmit() != false)) {
+        theForm.__EVENTTARGET.value = eventTarget;
+        theForm.__EVENTARGUMENT.value = eventArgument;
+        theForm.submit();
+    }
+}
+//]]>
+</script>
+
+
+<div>
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="FC34411D" />
+	<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="/wEdAAOiGWCp5WMKVmHcXFlYL0H5cAghXNTG1l2Y7LiHH8xNgKPicW1T0BjVHNrl9jokHoyqq2K/W/K6cLQsUXuJlOSn6T8T9g==" />
+</div>
+        
+        <!-- IE uyari -->
+        <div id="ie-warning" class="container alert alert-primary alert-dismissible mt-2 bg-acikmavi text-mavi" style="display: none" role="alert">
+            <b>Kullandığınız Tarayıcı Sürümü Desteklenmemektedir</b>
+            <hr />
+            <p>Lütfen Chrome, Edge, Firefox, Opera, Safari gibi tarayıcılar ile açınız.</p>
+            <button type="button" class="close" data-dismiss="alert" aria-label="Close">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+        <!-- #IE uyari# -->
+        <input type="hidden" name="ctl00$hdnDil" id="hdnDil" value="tr" />
+        <div id="header-wrapper" style="z-index: 999999999">
+            <!--header-->
+            <header>
+                <div class="container d-print-none">
+                    <div id="iconbar" class="row d-flex justify-content-end align-items-center">
+                        <div class="col-md-12 text-right align-items-center justify-content-center">
+                            <a href="/Default.aspx">
+                                <i class="ri-home-4-line pr-3"></i>
+                            </a>
+                            <!--Anasayfa Mail icon                                 
+                                <a href="https://mail.kik.gov.tr" target="_blank">
+                               <i class="ri-mail-line pr-1"></i> E-posta
+                            </a>
+                            <a href="/bilgi_edinme-101-1.html" class="pl-3">
+                                <i class="ri-information-line pr-1"></i> Bilgi Edinme-->
+                             
+                                <a href="https://bulut.kik.gov.tr/" target="_blank">
+                                <i class="ri-cloudy-line pr-1"></i>KIK Bulut
+                                </a>
+                            
+                            
+                            <a href="/bilgi_edinme-101-1.html" class="pl-3">
+                                <i class="ri-information-line pr-1"></i>Bilgi Edinme
+                            </a>
+                            <a href="/iletisim.aspx" class="pl-3">
+                                <i class="ri-phone-line pr-1"></i>İletişim
+                            </a>
+                            <span href="" class="pl-3 mr-3">
+                                <i class="ri-search-line" id="aramaButton"></i>
+                            </span>
+                            <a id="ctl00_lnkTurkce" disabled="disabled">TR</a>
+
+                            <span>|</span>
+                            <a id="ctl00_lnkEnglish" href="javascript:__doPostBack(&#39;ctl00$lnkEnglish&#39;,&#39;&#39;)">EN</a>
+                            <img src="/themes/assets/image/ataturk.png" alt="Kamu İhale Kurumu Logo" title="Kamu İhale Kurumu">
+                        </div>
+                    </div>
+                </div>
+            </header>
+            <!--#header#-->
+            <!--menu-->
+            <section id="menu" style="box-shadow: 0 2px 5px rgb(86 125 199 / 19%); background: #fff; z-index: 9999999999999999999999 !important">
+                <div class="container">
+                    <div class="menu row d-flex align-items-center">
+                        <div class="col-lg-3 col-sm-12 ">
+                            <a href="/Default.aspx">
+                                <img id="logo" src='/themes/assets/image/Kik_Logo_compress.svg' alt="Kamu İhale Kurumu Logo" />
+                            </a>
+                        </div>
+                        <div class="col-lg-9 col-sm-12 d-print-none">
+                            <nav class="navbar navbar-expand-lg">
+                                <a class="navbar-brand navbar-brand-logo" href="/Default.aspx">
+                                    <img id="menuLogo" src="/themes/assets/image/Kik_Logo_compress.svg" alt="Kamu İhale Kurumu Logo" /></a>
+                                <button class="navbar-toggler" type="button" data-toggle="collapse"
+                                    data-target="#navbarSupportedContent" aria-controls="navbarSupportedContent"
+                                    aria-expanded="false" aria-label="Toggle navigation">
+                                    <span class="navbar-toggler-icon"></span>
+                                </button>
+                                <div class="collapse navbar-collapse" id="navbarSupportedContent">
+                                    <ul class="navbar-nav ml-auto"><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">Kurum <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_self" href="/baskan_ve_kurul_uyeleri-18-1.html">Başkan ve Kurul Üyeleri</a> <a class="dropdown-item" target="_self" href="/baskan_yardimcilari-102-1.html">Başkan Yardımcıları</a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_self" href="/serdar_halici_-_kurum_bsk-_yrd--130-1.html">Serdar HALICI - Kurum Bşk. Yrd.</a> <a class="dropdown-item" target="_self" href="/adnan_guran_-_kurum_bsk-_yrd--123-1.html">Adnan GÜRAN - kurum bşk. yrd.</a> <a class="dropdown-item" target="_self" href="/serdar_gunbay_-_kurum_bsk-_yrd--118-1.html">Serdar GÜNBAY - Kurum Bşk. Yrd.</a></div> <a class="dropdown-item" target="_self" href="/teskilat_semasi-58-1.html">Teşkilat Şeması</a> <a class="dropdown-item" target="_self" href="/faaliyet_raporlari-25-1.html">Faaliyet Raporları</a> <a class="dropdown-item" target="_self" href="/kurumsal_kimlik-134-1.html">Kurumsal Kimlik</a></div></li><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">Mevzuat <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_self" href="/Mevzuat.aspx">Kamu İhale Mevzuatı</a> <a class="dropdown-item" target="_self" href="/kurum_mevzuati-143-1.html">Kurum Mevzuatı</a> <a class="dropdown-item" target="_blank" href="https://ekapv2.kik.gov.tr/sorgulamalar/kurul-kararlari">Kurul Kararları</a> <a class="dropdown-item" target="_self" href="/yerli_mali_listeleri-146-1.html">Yerli Malı Listeleri</a> <a class="dropdown-item" target="_self" href="/yardimci_belgeler-135-1.html">Yardımcı Belgeler</a> <a class="dropdown-item" target="_self" href="/public_procurement_law-145-1.html">Public Procurement Law</a></div></li><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">İstatistikler <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_self" href="/kamu_alimlari_izleme_raporlari-45-1.html">Kamu Alımları İzleme Raporları</a> <a class="dropdown-item" target="_self" href="/ulusal_veri_yayinlama_takvimi-71-1.html">Ulusal Veri Yayınlama Takvimi</a></div></li><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">Eğitim <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_blank" href="http://ekapakademi.kik.gov.tr/">EKAP Akademi</a> <a class="dropdown-item" target="_blank" href="http://ekapakademi.kik.gov.tr/sozluk/">İhale Terimleri Sözlüğü</a> <a class="dropdown-item" target="_self" href="/kurum_yayinlari-49-1.html">Kurum Yayınları</a> <a class="dropdown-item" target="_self" href="/sertifikali_egitim_programlari-148-1.html">Sertifikalı Eğitim Programları</a> <a class="dropdown-item" target="_self" href="/staj_basvurulari-147-1.html">Staj Başvuruları</a></div></li><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">Uluslararası <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_self" href="/uluslararasi_baglantilar-87-1.html">Uluslararası Bağlantılar</a> <a class="dropdown-item" target="_self" href="/uluslararasi_mevzuat-149-1.html">Uluslararası Mevzuat</a></div></li><li class="nav-item dropdown"><a class="nav-link dropdown-toggle " style=""  role="button" data-toggle="dropdown" aria-expanded="false"  target="_self" href="#">EKAP <i class="ri-arrow-down-s-line"></i> </a><div class="dropdown-menu" aria-labelledby="navbarDropdown"> <a class="dropdown-item" target="_blank" href="https://ekap.kik.gov.tr/EKAP/Default.aspx">EKAP Ana Sayfa</a> <a class="dropdown-item" target="_blank" href="https://ekap.kik.gov.tr/EKAP/Vatandas/YabanciIsDeneyimTalepFormu.aspx">Yurtdışı Yapım İşlerine Ait İş Deneyim Belgesi Talep Formu</a> <a class="dropdown-item" target="_blank" href="https://ekapv2.kik.gov.tr/ekap/search">İhale Arama</a> <a class="dropdown-item" target="_blank" href="https://ekap.kik.gov.tr/EKAP/YeniIhaleArama.aspx?qs=1&dt=true">Doğrudan Temin Arama</a> <a class="dropdown-item" target="_blank" href="https://ekap.kik.gov.tr/EKAP/Ortak/KSP/KSPIhaleArama.aspx">KSP İhale Arama</a> <a class="dropdown-item" target="_blank" href="https://ekap.kik.gov.tr/EKAP/Ortak/KSP/KSPSonucIlaniArama.aspx">KSP Sonuç İlanı Arama</a></div></li></ul>
+                                </div>
+                            </nav>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <!--#menu#-->
+
+        </div>
+        
+
+    <div id="mainContent" class="container mt-4">
+        <nav aria-label="breadcrumb ">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/Default.aspx"><i class="ri-home-4-line"></i></a></li>
+
+                <li class="breadcrumb-item"><a href="/Default.aspx">Ana Sayfa</a></li><li  class="breadcrumb-item active">Duyurular</li>
+            </ol>
+        </nav>
+
+        <div class="bg-mavi text-slider-beyaz d-flex align-items-center mt-4" style="height: 65px">
+            <span id="ctl00_ContentPlaceHolder1_sayfaBaslik" class="pl-2 font-size-20">Duyurular</span>
+        </div>
+        <div id="pageContent" class="mt-4">
+            <div class="row">
+                <div id="ctl00_ContentPlaceHolder1_pnlDuyuruMenu" class="col-md-3">
+	
+                    <div id="divDuyuruKategori">
+                        <ul class="list-group"><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="1">Basın Açıklamaları</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="2">Eğitim Duyuruları</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="3">EKAP Duyuruları</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="4">İnsan Kaynakları Duyuruları</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="5">Mevzuat Değişikliği Duyuruları</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="6">Diğer Duyurular</li><li class="kategoriItem awesome blue small list-group-item list-group-item-action font-weight-500" id="15">Banka Duyuruları</li></ul>
+                    </div>
+                
+</div>
+                <div id="ctl00_ContentPlaceHolder1_pnlDuyuruList" class="col-md-9">
+	
+                    <div id="divDuyuruPanel">
+                        <div id="duyuruLoadingPanel">
+                            <center>
+                                <img src="/themes/assets/image/loader.svg" width="128" /></center>
+                            yükleniyor...
+                        </div>
+                    </div>
+                
+</div>
+            </div>
+            <div class="col-md-9">
+            </div>
+
+        </div>
+
+    </div>
+
+    <style>
+        .list-group:hover {
+            cursor: pointer
+        }
+    </style>
+
+    <script src="js/jquery.easing.1.3.js" type="text/javascript" language="JavaScript">
+    </script>
+    <script src="js/jquery.jBreadCrumb.1.1.js" type="text/javascript" language="JavaScript">
+    </script>
+    <script src="js/jquery.ishare.js" type="text/javascript"></script>
+    <script type="text/javascript">
+        jQuery(document).ready(function () {
+            jQuery("#breadCrumb3").jBreadCrumb();
+
+            DuyurulariGetir(0);
+
+            $('li.kategoriItem').click(function () {
+                var ids = $(this).attr("id");
+                DuyurulariGetir(ids);
+            });
+
+            $('.ishare').ishare({
+                displayTitle: true,
+                title: 'Paylaş', // the title of ishare
+                width: '500px',
+                position: 'left',
+                fbAction: "recommend", // like or recommend
+                shareurl: document.location.href,
+                iconsDir: '/App_Themes/BlueTema/images/icons/'
+            });
+
+        });
+
+        function DuyurulariGetir(kategoriID) {
+
+            $.ajax({
+                type: "GET",
+                url: "DuyuruDataGetir.ashx",
+                data: "katID=" + kategoriID,
+                contentType: "application/json",
+                dataType: "json",
+                success: function (JSON) {
+
+                    $("#duyuruLoadingPanel").show();
+                    var tableString = "";
+
+                    if (JSON.length > 0) {
+                        tableString = '<ul class="list-group list-group-flush">';
+
+                        for (var i = 0; i < JSON.length; i++) {
+                            tableString += '<li class="list-group-item">'
+                            tableString += "<div class=\"duyuruKutu\" onclick=\"DuyuruOpen(" + JSON[i].DuyuruID + ",'" + JSON[i].DuyuruLink + "');\">";
+                            tableString += "<span class=\"duyuruBaslik\">" + JSON[i].DuyuruBaslik + "</span>";
+                            tableString += "<div class=\"duyuruTarih\"><b>Tarih: </b>" + JSON[i].DuyuruTarih + "</div>";
+                            tableString += "</div>";
+                            tableString += "</li>";
+                        }
+                        tableString += '</ul>';
+                    } else {
+                        tableString = 'Bu kategoriye ait duyuru bulunmamaktadır.';
+                    }
+
+                    $("#divDuyuruPanel").html(tableString);
+                    $("#duyuruLoadingPanel").hide();
+
+                },
+                error: function (xhr, ajaxOptions, thrownError) {
+                    alert(xhr.status);
+                    alert(xhr.responseText);
+                    alert(thrownError);
+                }
+
+            });
+        }
+        function DuyuruOpen(duyuruID, duyuruBaslik) {
+            document.location = location.protocol + '//' + location.host + '/Duyuru/' + duyuruID + '/' + duyuruBaslik + '.html';
+        }
+    </script>
+
+
+        <!-- kurum logolar-->
+        
+        <div class="mt-5"></div>
+        
+
+        <!--footer-->
+        <div id="footer" class="d-print-none">
+            <div class="container mt-2 mb-4">
+                <div class="row  ">
+                    <div class="col-md-4 mb-3">
+                        <div class="row">
+                            <div class="col-4">
+                                <img src='/themes/assets/image/kikLogoDikey.svg' class="img-fluid" alt="">
+                            </div>
+                            <div class="col-8">
+                                <div class="row adres mt-0">
+                                    <div class="col-1 ">
+                                        <i class="ri-map-pin-line"></i>
+                                    </div>
+                                    <div class="col-10">
+                                        İşçi Blokları Mahallesi
+                                        Mevlana Bulvarı No:186
+                                        06520 Çankaya / ANKARA 
+                                    </div>
+                                    <div class="col-1 mt-4">
+                                        <i class="ri-phone-line"></i>
+                                    </div>
+                                    <div class="col-10 mt-4">
+                                        +(90) 312 218 45 00 (pbx)
+                                    </div>
+                                    <div class="col-1 mt-4">
+                                        <i class="ri-mail-line"></i>
+                                    </div>
+                                    <div class="col-10 mt-4">
+                                        kik@hs01.kep.tr
+                                    </div>
+                                    <div id="sosyalMedyaIconlari" class="col-12 mt-5">
+                                        <div class="mt-1"></div>
+                                        <a href="https://twitter.com/ihalegovtr" target="_blank" style=""><i class="ri-twitter-fill pr-3"></i></a>
+                                        <a href="https://www.linkedin.com/company/kamuihalekurumu" target="_blank"><i class="ri-linkedin-fill pr-3"></i></a>
+                                        <a href="https://www.youtube.com/c/EkapAkademi" target="_blank"><i class="ri-youtube-fill pr-3"></i></a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="menuler">
+                            <div class="baslik">Kurumsal</div>
+                            <div class="linkler">
+                                <a href="/hizmet_standartlari_tablosu-26-1.html">Hizmet Standartları Tablosu</a>
+                                <a href="/hizmet_envanteri_tablosu-62-1.html">Hizmet Envanteri Tablosu</a>
+                                <a href="/kalite_standartlari_programi-120-1.html">Kalite Standartları Programı</a>
+                                 <a href="/aydinlatma_ve_acik_riza_metni-160-1.html">Aydınlatma Metni ve Açık Rıza Metni</a>
+                                <a href="/Galeri.aspx">Galeri</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <div class="menuler">
+                            <div class="baslik">Hızlı Erişim</div>
+                            <div class="linkler">
+                                <a href="/ihale_araclari-111-1.html">İhale Araçları</a>
+                                <a href="http://ekapakademi.kik.gov.tr/sozluk/" target="_blank">İhale Terimler Sözlüğü</a>
+                                <a href="http://www.kamuihaleuzmanlari.org/" target="_blank">Kamu İhale Uzmanları Derneği</a>
+                                <a href="/site_haritasi-142-1.html">Site Haritası</a>
+                               <a href="https://bulut.kik.gov.tr/" target="_blank">KİK Bulut</a> 
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="row">
+                            <div class="col-2 pt-2  mr-md-3">
+                                <i class="ri-customer-service-2-line" style="font-size: 42px;"></i>
+                            </div>
+                            <div class="col-9 font-size-16 text-bold">
+                                 EKAP
+                                <br>
+                                Etkileşim Merkezi
+                            </div>
+                            <div class="col-12 telefon mt-4 font-size-20">
+                                444 0 545
+                            </div>
+                            <div class="col-12 telefon mt-1 font-size-20">
+                                444 0 KİK
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="copyright" class="bg-kremit text-slider-beyaz font-size-14 d-flex justify-content-center align-items-center d-print-none" style="height: 40px;">
+            <div class="container text-center">
+                © 2023 Kamu İhale Kurumu, Tüm Hakkı Saklıdır
+            </div>
+        </div>
+        <!--#footer#-->
+    </form>
+    <div class="modal" id="modalAra" tabindex="-1" role="dialog">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Site İçi Arama</h5>
+                </div>
+                <div class="modal-body">
+                    <form action="/SiteIciArama.aspx" method="get">
+                        <p class="">Aramak İstediğiniz Kelime:</p>
+                        <input type="text" name="keyword" value="" class="form-control" />
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-danger bg-kremit">Ara</button>
+                    <a type="button" class="btn btn-secondary" data-dismiss="modal" rel="modal:close">Kapat</a>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script type="text/javascript">
+
+        $(document).ready(function () {
+
+            $("#aramaButton").click(function () {
+                $("#modalAra").modal("show");
+            });
+
+            if (/Trident\/|MSIE/.test(window.navigator.userAgent)) {
+                $("#ie-warning").css("display", "block");
+            }
+
+            window.onscroll = function () { stickyHeader() };
+
+            var header = document.getElementById("header-wrapper");
+
+            var sticky = header.offsetTop;
+
+            function stickyHeader() {
+                if (window.pageYOffset > sticky) {
+                    if (!header.classList.contains("sticky")) {
+                        // Header fixed olmadan ONCE akistaki yuksekligini olc ve body'ye o kadar
+                        // ust bosluk (spacer) ver. Boylece header akistan cikinca sayfa yuksekligi
+                        // degismez; aksi halde yukseklik degisir, kaydirma konumu esige gore kayar
+                        // ve header surekli fixed<->static toggle olup sayfa titrer.
+                        document.body.style.paddingTop = header.offsetHeight + "px";
+                        header.classList.add("sticky");
+                        $(".menu").addClass("heightChange");
+                        $("#logo").addClass("logoHeightChange");
+                        $("#menu").css("border-bottom", "3px solid rgb(210 232 255)");
+                    }
+                } else {
+                    if (header.classList.contains("sticky")) {
+                        header.classList.remove("sticky");
+                        document.body.style.paddingTop = "";
+                        $(".menu").removeClass("heightChange");
+                        $("#logo").removeClass("logoHeightChange");
+                        $("#menu").css("border-bottom", "none");
+                    }
+                }
+            }
+        });
+
+    </script>
+</body>
+</html>

@@ -1,10 +1,18 @@
 import {
+  looksLikeBtkHaberler,
+  looksLikeKosgebDuyurular,
+  looksLikeTicaretDuyurular,
+  looksLikeTurkpatentDuyurular,
   looksLikeKvkkKararlar,
   looksLikeSgkDuyurular,
   looksLikeSpkBultenler,
+  parseBtkHaberler,
+  parseKosgebDuyurular,
   parseKvkkKararlar,
   parseSgkDuyurular,
   parseSpkBultenler,
+  parseTicaretDuyurular,
+  parseTurkpatentDuyurular,
 } from '@mr/sources';
 import type { AnnouncementSourceSpec } from './announcements.js';
 
@@ -60,6 +68,47 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     indexes: [{ url: 'https://sgk.gov.tr/duyuru', labelTr: 'Duyurular' }],
     parse: parseSgkDuyurular,
     looksLikeIndex: looksLikeSgkDuyurular,
+  },
+  {
+    key: 'ticaret-bakanligi',
+    nameTr: 'Ticaret Bakanlığı',
+    // The busiest of the four in practice: customs system outages, changes to
+    // the list of countries issuing electronic movement certificates, free
+    // trade agreement consultations. These stop a shipment the same afternoon.
+    indexes: [{ url: 'https://ticaret.gov.tr/duyurular', labelTr: 'Duyurular' }],
+    parse: parseTicaretDuyurular,
+    looksLikeIndex: looksLikeTicaretDuyurular,
+  },
+  {
+    key: 'kosgeb',
+    nameTr: 'KOSGEB',
+    indexes: [
+      { url: 'https://kosgeb.gov.tr/site/tr/genel/liste/2/duyurular', labelTr: 'Duyurular' },
+    ],
+    parse: parseKosgebDuyurular,
+    looksLikeIndex: looksLikeKosgebDuyurular,
+  },
+  {
+    key: 'turkpatent',
+    nameTr: 'Türk Patent ve Marka Kurumu',
+    // Its homepage is a JavaScript shell, which had it filed as needing a
+    // browser; the list is server-rendered React. Worth remembering the next
+    // time a homepage looks hopeless.
+    indexes: [{ url: 'https://www.turkpatent.gov.tr/duyurular', labelTr: 'Duyurular' }],
+    parse: parseTurkpatentDuyurular,
+    looksLikeIndex: looksLikeTurkpatentDuyurular,
+  },
+  {
+    key: 'btk',
+    nameTr: 'Bilgi Teknolojileri ve İletişim Kurumu',
+    // The thinnest in signal, included anyway. Most of what BTK posts here is
+    // institutional and the classifier drops it; the regulator of every
+    // telecoms operator in the country also announces regulatory moves on this
+    // page, and watching it costs almost nothing - items are deduplicated by
+    // URL before any request, and a summary is paid for once, globally.
+    indexes: [{ url: 'https://btk.gov.tr/haberler', labelTr: 'Haberler' }],
+    parse: parseBtkHaberler,
+    looksLikeIndex: looksLikeBtkHaberler,
   },
 ];
 
