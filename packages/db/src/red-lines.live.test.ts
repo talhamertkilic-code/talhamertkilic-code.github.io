@@ -538,6 +538,36 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   });
 
   /**
+   * The package sells a list of people the firm may write to. Somebody who used
+   * the opt-out link can never be written to again, so they are not on it -
+   * their row stays as the evidence that they asked to be left alone.
+   */
+  it('gives back the place of a client who opted out, and keeps their record', async () => {
+    await inRolledBackTx(async (tx) => {
+      const buro = await firm(tx, 'probe-seat', 'buro');
+      const lawyer = await member(tx, buro, 'lawyer');
+      await asApp(tx, buro, lawyer);
+      await recipient(tx, buro, 'ayrilan@probe.test');
+
+      const inUse = async (): Promise<number> => {
+        const [row] = await tx`select app.recipients_in_use(${buro}::uuid) as used`;
+        return Number(row?.['used']);
+      };
+      expect(await inUse()).toBe(1);
+
+      await tx`update recipients set opted_out_at = now() where org_id = ${buro}::uuid`;
+      expect(await inUse()).toBe(0);
+
+      // The row is still there, and still refuses to be written to.
+      const [kept] = await tx`
+        select count(*)::int as n from recipients
+         where org_id = ${buro}::uuid and email = 'ayrilan@probe.test'
+      `;
+      expect(kept?.['n']).toBe(1);
+    });
+  });
+
+  /**
    * KVKK m.12/2: the firm is the controller and we are the processor, and there
    * is no client data without a written contract between them. The guard fires
    * on the first client rather than at signup, which is the moment it is about.

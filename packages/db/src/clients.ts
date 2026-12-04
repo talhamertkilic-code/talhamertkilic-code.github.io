@@ -180,9 +180,11 @@ export async function addClient(
 
     const row = rows[0];
     if (!row) {
+      // The promise on the site is absolute - "çıkana bir daha yazılmaz" - so
+      // this says what is true rather than pointing at a door that is not
+      // there: nothing in the product re-opens an opt-out, by design.
       throw new ValidationError(
-        'Bu müvekkil daha önce abonelikten çıkmış. Kaydı yeniden açmak için ' +
-          'kendisinden yeni bir onay alınması gerekir.',
+        'Bu müvekkil abonelikten çıkmış. Çıkan bir adres listeye geri eklenemez.',
       );
     }
 

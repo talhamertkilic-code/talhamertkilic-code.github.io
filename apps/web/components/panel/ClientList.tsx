@@ -82,10 +82,11 @@ export function ClientList() {
   const panel = usePanel();
   const limit = panel.plan.clientLimit;
 
-  // Opted-out records stay on the list as evidence and still hold their place:
-  // the limit counts rows, the way `recipients.max` does.
+  // An opted-out record stays on the list as evidence and does not hold a place:
+  // the package counts the clients the firm may still write to, the way
+  // `app.recipients_in_use` does (20260920100000).
   const active = clients.filter((c) => !c.optedOut);
-  const atLimit = limitReached(panel.plan, 'client_limit', clients.length);
+  const atLimit = limitReached(panel.plan, 'client_limit', active.length);
   const withoutProfile = active.filter((c) => !hasProfile(c)).length;
 
   // Only the labels this firm's clients actually hold are offered as filters:
@@ -248,7 +249,7 @@ export function ClientList() {
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-[13.5px] text-text-on-paper">Paket sınırı</p>
           <p className="cite text-text-on-paper-muted">
-            {clients.length} / {limit ?? 'sınırsız'} · {panel.plan.nameTr}
+            {active.length} / {limit ?? 'sınırsız'} · {panel.plan.nameTr}
           </p>
         </div>
         <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-black/[0.07]">
@@ -256,7 +257,7 @@ export function ClientList() {
             className={`h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
               atLimit ? 'bg-seal-600' : 'seal-gradient'
             }`}
-            style={{ width: `${limit === null ? 8 : Math.min(100, (clients.length / Math.max(1, limit)) * 100)}%` }}
+            style={{ width: `${limit === null ? 8 : Math.min(100, (active.length / Math.max(1, limit)) * 100)}%` }}
           />
         </div>
         {atLimit && (

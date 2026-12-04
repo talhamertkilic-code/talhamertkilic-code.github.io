@@ -603,16 +603,19 @@ Excel/CSV ile toplu yükleme".
    yatırımcı / hepsi girişimci / ikisi de / boş kalsın". Varsayılan yok;
    söylenmedikçe hiçbir şey doldurulmuyor, adresi bozuk satır yine reddediliyor.
 
-**Karar bekleyen iki şey (ürün kararı, kod hazır değil):**
-- **Abonelikten çıkan müvekkil 50'lik kontenjanda yer tutmaya devam ediyor.**
-  Panelde bilinçli olarak böyle yazılmış. Bir daha yazılamayacak bir adres için
-  koltuk tutmak, "50 müvekkile kadar liste" vaadiyle çelişiyor; `recipients_in_use`
-  içinden çıkarılması bir satırlık değişiklik (kayıt delil olarak yine kalır).
-- **Çıkmış müvekkil yeniden onay verirse kaydedilecek yol yok.** Hata mesajı
-  "yeni bir onay alınması gerekir" diyor ama o onayı işleyecek uç yok; bastırma
-  listesinden kimse (sahip bile) satır silemiyor — bu da bilinçli. İlk müşteriler
-  için ya mesaj "kaydı biz açarız" demeli ya da kanıtlı bir yeniden onay yolu
-  yazılmalı.
+**Sonradan düzeltilen ikisi (2026-09-20):**
+4. **Abonelikten çıkan müvekkil kontenjanda yer tutuyordu.** Paket "yazabileceği
+   müvekkil" satıyor; bir daha yazılamayacak adres için koltuk tutmak, listesi
+   bir yıl yaşlanmış bir büroyu yeni müvekkil eklerken tavana çarptırırdı. Artık
+   `recipients_in_use` silinmişlerin yanında çıkmışları da saymıyor
+   (`20260920100000`); satır delil olarak duruyor ve yeniden eklenmeyi yine
+   reddediyor. Panel de aynı sayıyı gösteriyor.
+5. **"Yeniden eklemek için yeni onay gerekir" mesajı olmayan bir kapıyı
+   gösteriyordu.** Sitedeki söz mutlak: "çıkana bir daha yazılmaz". Ürün de
+   mutlak davranıyor — bastırma listesinden sahip bile satır silemiyor. Mesaj
+   artık bunu söylüyor: "Çıkan bir adres listeye geri eklenemez." Bir müvekkil
+   gerçekten geri dönmek isterse bu, sitedeki sözü değiştirmeyi gerektiren bir
+   ürün kararıdır; o güne kadar kayıt elle (bizim tarafımızdan) açılır.
 
 ---
 
