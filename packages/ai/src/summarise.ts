@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { lensInstructionsTr, type Audience } from './prompts/audience-lens.js';
 import { verifyAll, unsupportedFacts, type Citation } from './citations.js';
@@ -132,14 +133,20 @@ export async function summarise(
   model: string,
   request: SummariseRequest,
 ): Promise<SummariseResult> {
-  const response = await client.messages.create({
+  // Structured outputs, not a prompt asking politely for JSON. Constraining the
+  // response format is the difference between parsing reliably and discovering
+  // in production that the model wrapped its answer in a markdown fence.
+  const response = await client.messages.parse({
     model,
     max_tokens: 16000,
-    // Legislation a lawyer signs off on is exactly the work that repays thinking.
-    output_config: { effort: EFFORT.summarise },
+    output_config: {
+      // Legislation a lawyer signs off on is exactly the work that repays thinking.
+      effort: EFFORT.summarise,
+      format: zodOutputFormat(summaryOutputSchema),
+    },
     system: cachedSystem(buildSystemPrompt(request.audience, request.styles)),
     messages: [{ role: 'user', content: buildUserPrompt(request) }],
-  } as Anthropic.MessageCreateParamsNonStreaming);
+  });
 
   const usage = readUsage(response);
 
@@ -149,19 +156,13 @@ export async function summarise(
     return { ok: false, reason: 'refused', detail: 'model declined', failed: [], usage };
   }
 
-  const text = response.content
-    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
-
-  let parsed: SummaryOutput;
-  try {
-    parsed = summaryOutputSchema.parse(JSON.parse(text));
-  } catch (error) {
+  // parsed_output is null when the response did not satisfy the schema.
+  const parsed = response.parsed_output as SummaryOutput | null;
+  if (!parsed) {
     return {
       ok: false,
       reason: 'unparseable',
-      detail: error instanceof Error ? error.message : 'unknown',
+      detail: 'response did not match the summary schema',
       failed: [],
       usage,
     };

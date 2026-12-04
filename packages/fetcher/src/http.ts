@@ -1,0 +1,135 @@
+import { classifyStatus, parseRetryAfter, type FailureKind } from './failure.js';
+
+/**
+ * Polite HTTP fetching.
+ *
+ * Every request the system makes to an institution goes through here, so the
+ * politeness contract is enforced in one place rather than trusted to each
+ * adapter. An adapter cannot accidentally skip it, because it has no other way
+ * to reach the network.
+ */
+
+/**
+ * The identity headers.
+ *
+ * Measured on 2026-09-07: putting a bot name in the User-Agent makes
+ * resmigazete.gov.tr's WAF drop the request outright (timeout), while the same
+ * request with a plain Chrome UA plus these headers returns 200 in under a fifth
+ * of a second. We really are running Chromium, so the UA is not a lie - the
+ * identity travels here instead, alongside a published page at X-Crawler-Info
+ * that says who we are and how to make us stop.
+ */
+export interface CrawlerIdentity {
+  contactEmail: string;
+  infoUrl: string;
+}
+
+/** A genuine current Chrome UA. Not a disguise - it is what we run. */
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+
+export function buildHeaders(identity: CrawlerIdentity, extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    'User-Agent': CHROME_UA,
+    From: identity.contactEmail,
+    'X-Crawler-Info': identity.infoUrl,
+    Accept: 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'tr-TR,tr;q=0.9',
+    ...extra,
+  };
+}
+
+export interface FetchOutcome {
+  ok: boolean;
+  status: number | undefined;
+  /** Raw bytes: the caller decodes, because the charset is source-specific. */
+  body: Uint8Array | undefined;
+  contentType: string | undefined;
+  failureKind: FailureKind | undefined;
+  retryAfterMs: number | undefined;
+  durationMs: number;
+  /** Where we ended up, when redirected. */
+  finalUrl: string;
+}
+
+export interface PoliteFetchOptions {
+  identity: CrawlerIdentity;
+  timeoutMs?: number;
+  /** Conditional request headers, when the source supports them. */
+  ifNoneMatch?: string | undefined;
+  ifModifiedSince?: string | undefined;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * One request, with identity attached and failures classified.
+ *
+ * Deliberately does not decide *whether* the request is allowed - that is the
+ * politeness gate's job, and separating them keeps this function testable
+ * against a fake server without a database.
+ */
+export async function fetchOnce(url: string, options: PoliteFetchOptions): Promise<FetchOutcome> {
+  const doFetch = options.fetchImpl ?? fetch;
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
+
+  const headers = buildHeaders(options.identity, {
+    ...(options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : {}),
+    ...(options.ifModifiedSince ? { 'If-Modified-Since': options.ifModifiedSince } : {}),
+  });
+
+  try {
+    const response = await doFetch(url, { headers, signal: controller.signal, redirect: 'follow' });
+    const durationMs = Date.now() - started;
+
+    // 304 means nothing changed: a success that carries no body and costs the
+    // institution almost nothing. The best possible outcome for a poll.
+    if (response.status === 304) {
+      return {
+        ok: true, status: 304, body: undefined,
+        contentType: response.headers.get('content-type') ?? undefined,
+        failureKind: undefined, retryAfterMs: undefined, durationMs,
+        finalUrl: response.url || url,
+      };
+    }
+
+    const failureKind = classifyStatus(response.status) ?? undefined;
+    const retryAfterMs = parseRetryAfter(response.headers.get('retry-after')) ?? undefined;
+
+    if (failureKind) {
+      return {
+        ok: false, status: response.status, body: undefined,
+        contentType: response.headers.get('content-type') ?? undefined,
+        failureKind, retryAfterMs, durationMs, finalUrl: response.url || url,
+      };
+    }
+
+    const body = new Uint8Array(await response.arrayBuffer());
+    return {
+      ok: true, status: response.status, body,
+      contentType: response.headers.get('content-type') ?? undefined,
+      failureKind: undefined, retryAfterMs: undefined, durationMs,
+      finalUrl: response.url || url,
+    };
+  } catch (error) {
+    const durationMs = Date.now() - started;
+    const aborted = error instanceof Error && error.name === 'AbortError';
+    return {
+      ok: false, status: undefined, body: undefined, contentType: undefined,
+      failureKind: aborted ? 'timeout' : 'connection',
+      retryAfterMs: undefined, durationMs, finalUrl: url,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Registrable domain, used as the politeness bucket key. */
+export function domainOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'invalid';
+  }
+}

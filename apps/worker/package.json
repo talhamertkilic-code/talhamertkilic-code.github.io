@@ -6,8 +6,9 @@
   "main": "./dist/main.js",
   "scripts": {
     "build": "tsc --build",
-    "dev": "node --env-file=../../.env dist/main.js",
-    "start": "node dist/main.js"
+    "dev": "node --use-system-ca --env-file=../../.env dist/main.js",
+    "start": "node --use-system-ca dist/main.js",
+    "run-once": "node --use-system-ca --env-file=../../.env dist/bin/run-once.js"
   },
   "dependencies": {
     "@mr/ai": "0.1.0",

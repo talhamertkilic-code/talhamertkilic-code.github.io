@@ -2,6 +2,16 @@ import { z } from 'zod';
 import { ConfigError } from './errors.js';
 
 /**
+ * In a .env file, an empty value means "not set" - not "set to the empty
+ * string". zod's `.optional()` accepts only `undefined`, so a variable left
+ * blank in the template would otherwise fail validation and refuse to boot over
+ * a value nothing needs yet.
+ */
+function emptyAsUndefined(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+/**
  * Every environment variable the system reads, validated once at boot.
  * Nothing downstream touches `process.env` directly.
  */
@@ -14,9 +24,9 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.url(),
 
   DATABASE_URL: z.string().min(1),
-  DATABASE_URL_APP: z.string().min(1).optional(),
+  DATABASE_URL_APP: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
-  SUPABASE_JWT_SECRET: z.string().min(1).optional(),
+  SUPABASE_JWT_SECRET: z.preprocess(emptyAsUndefined, z.string().min(1).optional()),
 
   // The queue is pgmq inside the same Postgres, so there is no separate broker
   // URL. See docs/specs/kuyruk-mimarisi.md.
@@ -38,10 +48,13 @@ const envSchema = z.object({
   CRAWLER_MIN_DELAY_MS: z.coerce.number().int().min(1000).default(5000),
   CRAWLER_MAX_CONCURRENCY_PER_DOMAIN: z.coerce.number().int().min(1).max(1).default(1),
 
-  TOKEN_ENCRYPTION_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
-    .optional(),
+  TOKEN_ENCRYPTION_KEY: z.preprocess(
+    emptyAsUndefined,
+    z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'must be 32 bytes, base64-encoded')
+      .optional(),
+  ),
 });
 
 export type Config = z.infer<typeof envSchema>;

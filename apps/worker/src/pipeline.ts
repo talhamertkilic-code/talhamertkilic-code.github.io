@@ -1,0 +1,309 @@
+import { sql } from 'drizzle-orm';
+import type { Database } from '@mr/db';
+import { contentHash } from '@mr/core';
+import { domainOf, fetchOnce, type CrawlerIdentity } from '@mr/fetcher';
+import {
+  extractItem,
+  looksExtracted,
+  parseFihrist,
+  relevantItems,
+  type FihristItem,
+} from '@mr/sources';
+import {
+  createOpenAiClassifier,
+  shouldDrop,
+  needsHumanTriage,
+  summarise,
+  createAnthropic,
+  estimateCostUsd,
+  estimateClassifyCostUsd,
+  type Classification,
+  type SummaryStyle,
+} from '@mr/ai';
+
+/**
+ * The Resmî Gazete pipeline, end to end.
+ *
+ * Fetch the day's index, take the items that are structurally relevant, read
+ * each one, classify it, and summarise the ones that concern somebody. Each step
+ * is the same code the queue handlers call; this module just runs them in
+ * sequence so a whole day can be exercised in one go.
+ */
+
+const RG_BASE = 'https://www.resmigazete.gov.tr';
+
+export interface PipelineDeps {
+  db: Database;
+  identity: CrawlerIdentity;
+  anthropicKey: string;
+  openaiKey: string;
+  summaryModel: string;
+  classifyModel: string;
+  minDelayMs: number;
+  dailyBudget: number;
+  workerId: string;
+  log: (event: Record<string, unknown>) => void;
+}
+
+/**
+ * Take the politeness lease, run one request, release it with the outcome.
+ *
+ * The lease and the audit row are written in the same transaction as the fetch
+ * decision, which is what makes "we never fetched without recording it" a
+ * property of the system rather than a promise.
+ */
+async function politeFetch(
+  deps: PipelineDeps,
+  url: string,
+  sourceId: string | null,
+  crawlRunId: string | null,
+  plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
+): Promise<Uint8Array | null> {
+  const domain = domainOf(url);
+
+  // A refused lease usually means "not yet", not "never": the minimum delay
+  // between requests to this domain has not elapsed. Waiting is the whole point,
+  // so wait for it rather than abandoning the document. A budget that is
+  // genuinely exhausted, or an open circuit, will still be refused after these
+  // attempts and the caller gives up - which is also correct.
+  const maxAttempts = 4;
+  let claimed = false;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const rows = await deps.db.execute<{ ok: boolean }>(sql`
+      select app.acquire_domain_lease(
+        ${domain}, ${deps.workerId},
+        ${`${Math.ceil(deps.minDelayMs / 1000)} seconds`}::interval,
+        ${deps.dailyBudget}
+      ) as ok
+    `);
+    if (rows[0]?.ok) {
+      claimed = true;
+      break;
+    }
+    if (attempt < maxAttempts) {
+      // Sleep the full politeness delay, plus a little, so the next attempt is
+      // past `next_allowed_at` rather than racing it.
+      await sleep(deps.minDelayMs + 250);
+    }
+  }
+
+  if (!claimed) {
+    deps.log({ event: 'politeness_refused', domain, url, attempts: maxAttempts });
+    return null;
+  }
+
+  const outcome = await fetchOnce(url, { identity: deps.identity, timeoutMs: 30_000 });
+
+  await deps.db.execute(sql`
+    insert into fetch_attempts
+      (crawl_run_id, source_id, domain, url, plan, strategy, http_status,
+       failure_kind, duration_ms, response_bytes, content_hash,
+       identity_headers_sent, retry_after_ms)
+    values (
+      ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${url}, ${plan}::fallback_plan,
+      ${'structured'}, ${outcome.status ?? null},
+      ${outcome.failureKind ?? null}::fetch_failure_kind,
+      ${outcome.durationMs}, ${outcome.body?.byteLength ?? null},
+      ${outcome.body ? contentHash(new TextDecoder('latin1').decode(outcome.body)) : null},
+      true, ${outcome.retryAfterMs ?? null}
+    )
+  `);
+
+  await deps.db.execute(sql`
+    select app.release_domain_lease(
+      ${domain}, ${outcome.ok},
+      ${outcome.retryAfterMs ? `${Math.ceil(outcome.retryAfterMs / 1000)} seconds` : null}::interval
+    )
+  `);
+
+  if (!outcome.ok || !outcome.body) {
+    deps.log({ event: 'fetch_failed', url, status: outcome.status, kind: outcome.failureKind });
+    return null;
+  }
+  return outcome.body;
+}
+
+export interface ProcessedItem {
+  item: FihristItem;
+  classification: Classification | null;
+  dropped: boolean;
+  needsTriage: boolean;
+  summaries: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[];
+  citations: string[];
+  costUsd: number;
+  note?: string;
+}
+
+export interface PipelineResult {
+  date: string;
+  issueNumber: number | null;
+  itemsInIndex: number;
+  itemsAfterStructuralFilter: number;
+  processed: ProcessedItem[];
+  totalCostUsd: number;
+}
+
+export async function runResmiGazete(
+  deps: PipelineDeps,
+  date: string,
+  options: { maxItems?: number; styles?: SummaryStyle[] } = {},
+): Promise<PipelineResult> {
+  const styles = options.styles ?? (['flash', 'executive', 'action_list'] as SummaryStyle[]);
+
+  const source = await deps.db.execute<{ id: string }>(
+    sql`select id from sources where key = 'resmi-gazete'`,
+  );
+  const sourceId = source[0]?.id ?? null;
+
+  const run = await deps.db.execute<{ id: string }>(sql`
+    insert into crawl_runs (source_id, within_window) values (${sourceId}::uuid, true) returning id
+  `);
+  const crawlRunId = run[0]?.id ?? null;
+
+  const indexBytes = await politeFetch(deps, `${RG_BASE}/fihrist?tarih=${date}`, sourceId, crawlRunId);
+  if (!indexBytes) {
+    await deps.db.execute(sql`
+      update crawl_runs set finished_at = now(), outcome = 'exhausted',
+        notes_tr = 'Fihrist çekilemedi' where id = ${crawlRunId}::uuid
+    `);
+    throw new Error('fihrist could not be fetched');
+  }
+
+  // The index is UTF-8 even though the item pages are Windows-1254.
+  const fihrist = parseFihrist(new TextDecoder('utf-8').decode(indexBytes), date);
+  const candidates = relevantItems(fihrist).slice(0, options.maxItems ?? 3);
+
+  const classifier = createOpenAiClassifier({ apiKey: deps.openaiKey, model: deps.classifyModel });
+  const anthropic = createAnthropic(deps.anthropicKey);
+
+  const processed: ProcessedItem[] = [];
+  let totalCost = 0;
+
+  for (const item of candidates) {
+    // PDF items need a different extractor; out of scope for this pass.
+    if (item.isPdf) {
+      processed.push({
+        item, classification: null, dropped: false, needsTriage: false,
+        summaries: [], citations: [], costUsd: 0, note: 'PDF — ayrı çıkarıcı gerekiyor',
+      });
+      continue;
+    }
+
+    const itemBytes = await politeFetch(deps, item.url, sourceId, crawlRunId);
+    if (!itemBytes) {
+      processed.push({
+        item, classification: null, dropped: false, needsTriage: false,
+        summaries: [], citations: [], costUsd: 0, note: 'Çekilemedi',
+      });
+      continue;
+    }
+
+    const extracted = extractItem(itemBytes);
+    if (!looksExtracted(extracted)) {
+      // HTTP said 200 but nothing came out - the quiet failure.
+      processed.push({
+        item, classification: null, dropped: false, needsTriage: true,
+        summaries: [], citations: [], costUsd: 0, note: 'Boş ayrıştırma (empty_parse)',
+      });
+      continue;
+    }
+
+    // One document must never take the batch down with it. A classifier that
+    // errors on item three cannot be allowed to discard items four onwards -
+    // those are documents a client would otherwise have been told about.
+    let classification: Classification;
+    let classifyUsage: { inputTokens: number; outputTokens: number };
+    try {
+      const out = await classifier.classify({
+        sourceNameTr: 'Resmî Gazete',
+        title: extracted.title ?? item.title,
+        docType: extracted.docType,
+        bodyText: extracted.bodyText,
+      });
+      classification = out.classification;
+      classifyUsage = out.usage;
+    } catch (error) {
+      deps.log({ event: 'classify_failed', url: item.url, error: String(error) });
+      processed.push({
+        item, classification: null, dropped: false, needsTriage: true,
+        summaries: [], citations: [], costUsd: 0,
+        note: 'Sınıflandırma başarısız — insan kontrolü gerekiyor',
+      });
+      continue;
+    }
+    const classifyCost = estimateClassifyCostUsd(deps.classifyModel, classifyUsage);
+    totalCost += classifyCost;
+
+    if (shouldDrop(classification)) {
+      processed.push({
+        item, classification, dropped: true, needsTriage: false,
+        summaries: [], citations: [], costUsd: classifyCost,
+        note: 'Kimseyi ilgilendirmiyor — özetlenmedi',
+      });
+      continue;
+    }
+
+    // Which audiences this document actually speaks to.
+    const audiences =
+      classification.audience === 'both'
+        ? (['entrepreneur', 'investor'] as const)
+        : ([classification.audience] as ('entrepreneur' | 'investor')[]);
+
+    const summaries: ProcessedItem['summaries'] = [];
+    const citations: string[] = [];
+    let itemCost = classifyCost;
+
+    for (const audience of audiences) {
+      const result = await summarise(anthropic, deps.summaryModel, {
+        documentTitle: extracted.title ?? item.title,
+        documentBodyText: extracted.bodyText,
+        sourceNameTr: 'Resmî Gazete',
+        sourceUrl: item.url,
+        officialRef: extracted.issueNumber ? String(extracted.issueNumber) : undefined,
+        audience,
+        styles,
+      });
+
+      if (result.usage) itemCost += estimateCostUsd(deps.summaryModel, result.usage);
+
+      if (!result.ok) {
+        deps.log({ event: 'summary_rejected', url: item.url, reason: result.reason, failed: result.failed });
+        continue;
+      }
+      if (result.output.notRelevant) continue;
+
+      for (const s of result.output.summaries) {
+        summaries.push({ style: s.style, audience, subjectTr: s.subjectTr, bodyTr: s.bodyTr });
+      }
+      citations.push(...result.verifiedCitations.map((c) => c.quote));
+    }
+
+    totalCost += itemCost - classifyCost;
+    processed.push({
+      item, classification, dropped: false,
+      needsTriage: needsHumanTriage(classification),
+      summaries, citations, costUsd: itemCost,
+    });
+  }
+
+  await deps.db.execute(sql`
+    update crawl_runs
+      set finished_at = now(), outcome = 'success', plan_used = 'a',
+          documents_found = ${fihrist.items.length}, documents_new = ${processed.length}
+    where id = ${crawlRunId}::uuid
+  `);
+
+  return {
+    date,
+    issueNumber: fihrist.issueNumber,
+    itemsInIndex: fihrist.items.length,
+    itemsAfterStructuralFilter: relevantItems(fihrist).length,
+    processed,
+    totalCostUsd: totalCost,
+  };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

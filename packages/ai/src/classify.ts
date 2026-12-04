@@ -31,7 +31,11 @@ export const classificationSchema = z.object({
   effectiveFrom: z.string().nullable(),
   /** 0-100. Low confidence is surfaced for human triage rather than dropped. */
   confidence: z.number().int().min(0).max(100),
-  reasonTr: z.string().max(400),
+  /**
+   * Explanatory text, not data anything depends on. Truncated rather than
+   * rejected: a model being expansive here must never cost us a document.
+   */
+  reasonTr: z.string().transform((v) => (v.length > 600 ? `${v.slice(0, 597)}...` : v)),
 });
 export type Classification = z.infer<typeof classificationSchema>;
 
