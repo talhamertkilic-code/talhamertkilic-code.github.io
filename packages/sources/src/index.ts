@@ -8,6 +8,7 @@ export * from './fixtures.js';
 export * from './kvkk/parse-kararlar.js';
 export * from './sgk/parse-duyurular.js';
 export * from './spk/parse-bultenler.js';
+export * from './spk/split-bulten.js';
 export * from './btk/parse-haberler.js';
 export * from './kosgeb/parse-duyurular.js';
 export * from './ticaret-bakanligi/parse-duyurular.js';

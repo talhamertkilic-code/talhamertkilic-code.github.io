@@ -69,6 +69,19 @@ export interface AnnouncementSourceSpec {
   indexes: readonly AnnouncementIndex[];
   parse: (html: string, baseUrl: string) => AnnouncementItem[];
   looksLikeIndex: (html: string) => boolean;
+  /**
+   * Cut one fetched document into the several it actually contains.
+   *
+   * Some institutions do not publish decisions one at a time. SPK meets and
+   * prints the whole week as one numbered PDF; a summary over that failed its
+   * citation check for the right reason, because no sentence of a collection
+   * supports a claim about the collection.
+   *
+   * A source that returns parts gets one document, one classification and one
+   * summary per part. Absent - the normal case - the fetched document is itself
+   * the document.
+   */
+  split?: (bodyText: string) => { key: string; titleSuffixTr: string; text: string }[];
   /** Non-UTF-8 list pages exist; none of the three we start with need this. */
   charset?: string;
 }
@@ -337,184 +350,41 @@ export async function runAnnouncementSource(
       }
     }
 
-    /* ----------------------- already summarised? ---------------------- */
+    /* --------------------- one document, or several? ------------------- */
 
-    if (!deps.dryRun && sourceId) {
-      const existing = await findDocumentByUrl(deps.db, item.url);
-      if (existing) {
-        const cached = await findCachedSummaries(
-          deps.db, existing.id, PROMPT_VERSION, styles, ['entrepreneur', 'investor'],
-        );
-        if (cached.length > 0) {
-          for (const c of cached) await bumpUseCount(deps.db, c.id);
-          const draftIds = await fanOutToSubscribers(
-            deps, sourceId, existing.id,
-            cached.map((c) => ({ id: c.id, style: c.style, audience: c.audience })),
-          );
-          result.outcomes.push({
-            item, noteTr: 'Önbellekten geldi — model çağrılmadı.',
-            summaries: cached.length, draftIds, costUsd: 0,
-          });
-          continue;
-        }
-      }
-    }
-
-    /* ---------------------------- classify ---------------------------- */
-
-    let classification;
-    let classifyUsage;
-    try {
-      const out = await classifier.classify({
-        sourceNameTr: spec.nameTr,
-        title,
-        docType: null,
-        bodyText,
-      });
-      classification = out.classification;
-      classifyUsage = out.usage;
-    } catch (error) {
-      // One document must never take the pass down with it: the items after this
-      // one are regulations a client would otherwise never hear about.
-      deps.log({ event: 'classify_failed', source: spec.key, url: item.url, error: String(error) });
-      result.outcomes.push({
-        item, noteTr: 'Sınıflandırma başarısız — insan kontrolü gerekiyor',
-        summaries: 0, draftIds: [], costUsd: 0,
-      });
-      continue;
-    }
-
-    const classifyCost = estimateClassify(deps.classifyModel, classifyUsage);
-    result.totalCostUsd += classifyCost;
-
-    if (classification.audience === 'none' || classification.topics.length === 0) {
-      result.outcomes.push({
-        item, noteTr: 'Kimseyi ilgilendirmiyor — özetlenmedi',
-        summaries: 0, draftIds: [], costUsd: classifyCost,
-      });
-      continue;
-    }
-
-    /* ---------------------------- summarise --------------------------- */
-
-    const audiences =
-      classification.audience === 'both'
-        ? (['entrepreneur', 'investor'] as const)
-        : ([classification.audience] as ('entrepreneur' | 'investor')[]);
-
-    const produced: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[] = [];
-    const verified: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
-    let itemCost = classifyCost;
-
-    for (const audience of audiences) {
-      const summary = await summarise(anthropic, deps.summaryModel, {
-        documentTitle: title,
-        documentBodyText: bodyText,
-        sourceNameTr: spec.nameTr,
-        sourceUrl: item.url,
-        ...(item.officialRef ? { officialRef: item.officialRef } : {}),
-        audience,
-        styles,
-      });
-
-      if (summary.usage) itemCost += estimateSummary(deps.summaryModel, summary.usage);
-
-      if (!summary.ok) {
-        deps.log({
-          event: 'summary_rejected', source: spec.key, url: item.url, reason: summary.reason,
-        });
-        continue;
-      }
-      if (summary.output.notRelevant) continue;
-
-      for (const s of summary.output.summaries) {
-        produced.push({ style: s.style, audience, subjectTr: s.subjectTr, bodyTr: s.bodyTr });
-      }
-      for (const c of summary.verifiedCitations) {
-        verified.push({
-          quote: c.quote,
-          startOffset: c.startOffset ?? null,
-          endOffset: c.endOffset ?? null,
-        });
-      }
-    }
-
-    result.totalCostUsd += itemCost - classifyCost;
-
-    /* ----------------------------- persist ---------------------------- */
-
-    // The document is stored whether or not a summary survived.
+    // Most sources hand back one document. A collection hands back its parts,
+    // each becoming its own document with its own classification and summary -
+    // which is the only way "did the Board license anything this week" gets an
+    // answer a lawyer can act on.
     //
-    // Storing only on success looked harmless and was not: an item we fetched
-    // and failed to summarise stayed absent from `documents`, so the next pass
-    // did not recognise it, fetched it again, failed again - an hourly download
-    // of the same document, for ever, against an institution we have promised to
-    // be light on. It also throws away work: the text is read and verified, and
-    // a later prompt version can summarise it without another request.
-    //
-    // Drafts are a different question and still gated on a surviving summary. A
-    // stored document nobody can summarise is a record; a draft with no summary
-    // would be an empty thing in a lawyer's inbox.
-    let draftIds: string[] = [];
-    if (!deps.dryRun && sourceId) {
-      const doc = await upsertDocument(deps.db, {
-        sourceId,
-        sourceUrl: item.url,
-        fetchedFromUrl: item.url,
-        title,
-        officialRef: item.officialRef,
-        publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
-        retrievedVia: 'structured/a',
-        bodyText,
-        // Carried into the row so the panel can say, next to every quote,
-        // whether it is the institution's sentence or our reading of a picture
-        // of it.
-        bodySource,
-      });
-      if (!doc.alreadyKnown) result.documentsStored += 1;
+    // Parts share the institution's URL with the part's key as a fragment. That
+    // is honest: it points at the real PDF the institution published, and it is
+    // unique, so the deduplication that keeps an hourly poll from re-reading a
+    // weekly bulletin still works part by part.
+    const parts =
+      spec.split && bodySource === 'published'
+        ? spec.split(bodyText).map((part) => ({
+            url: `${item.url}#${part.key}`,
+            title: `${title} — ${part.titleSuffixTr}`,
+            text: part.text,
+          }))
+        : [];
 
-      await upsertTags(deps.db, {
-        documentId: doc.id,
-        audience: classification.audience,
-        topics: classification.topics,
-        urgency: classification.urgency,
-        effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
-        confidence: classification.confidence,
-        classifierVersion: deps.classifyModel,
-      });
+    const units =
+      parts.length > 0 ? parts : [{ url: item.url, title, text: bodyText }];
 
-      const stored: StoredSummary[] = [];
-      for (const s of produced) {
-        const id = await persistSummary(deps.db, {
-          documentId: doc.id,
-          style: s.style,
-          audience: s.audience,
-          subjectTr: s.subjectTr,
-          bodyTr: s.bodyTr,
-          promptVersion: PROMPT_VERSION,
-          model: deps.summaryModel,
-          inputTokens: 0,
-          outputTokens: 0,
-          citations: verified,
-        });
-        stored.push({ id, style: s.style, audience: s.audience });
-      }
-
-      if (stored.length > 0) {
-        draftIds = await fanOutToSubscribers(deps, sourceId, doc.id, stored);
-      }
+    if (parts.length > 0) {
+      deps.log({ event: 'document_split', source: spec.key, url: item.url, parts: parts.length });
     }
 
-    result.outcomes.push({
-      item,
-      noteTr:
-        produced.length > 0
-          ? 'Özetlendi'
-          : 'Özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi',
-      summaries: produced.length,
-      draftIds,
-      costUsd: itemCost,
-    });
+    for (const unit of units) {
+      const unitOutcome = await processUnit(deps, spec, {
+        item, unit, sourceId, styles, classifier, anthropic, bodySource,
+      });
+      result.totalCostUsd += unitOutcome.costUsd;
+      result.documentsStored += unitOutcome.stored;
+      result.outcomes.push(unitOutcome.outcome);
+    }
   }
 
   await deps.db.execute(sql`
@@ -530,6 +400,232 @@ export async function runAnnouncementSource(
   `);
 
   return result;
+}
+
+/* ------------------------------------------------------------------ *
+ * One document: classify, summarise, store, fan out.
+ * ------------------------------------------------------------------ */
+
+interface UnitInput {
+  item: AnnouncementItem;
+  /** One document to process. Usually the fetched item; for a collection, a part. */
+  unit: { url: string; title: string; text: string };
+  sourceId: string | null;
+  styles: SummaryStyle[];
+  classifier: ReturnType<typeof createOpenAiClassifier>;
+  anthropic: ReturnType<typeof createAnthropic>;
+  bodySource: 'published' | 'ocr';
+}
+
+interface UnitResult {
+  outcome: AnnouncementItemOutcome;
+  costUsd: number;
+  /** 1 when a new row landed in `documents`, 0 when it was already known. */
+  stored: number;
+}
+
+/**
+ * Everything that happens to one document once we have its text.
+ *
+ * Pulled out of the fetch loop when collections arrived. A bulletin produces
+ * four of these from a single request, and leaving the work inline would have
+ * meant either duplicating it or wrapping the fetch in a loop that fetches once
+ * - the shape that looks fine and quietly re-requests the moment somebody edits
+ * it.
+ */
+async function processUnit(
+  deps: PipelineDeps,
+  spec: AnnouncementSourceSpec,
+  input: UnitInput,
+): Promise<UnitResult> {
+  const { item, unit, sourceId, styles, classifier, anthropic, bodySource } = input;
+  const blank: AnnouncementItemOutcome = {
+    item, noteTr: '', summaries: 0, draftIds: [], costUsd: 0,
+  };
+
+  /* ------------------------ already summarised? ------------------------ */
+
+  if (!deps.dryRun && sourceId) {
+    const existing = await findDocumentByUrl(deps.db, unit.url);
+    if (existing) {
+      const cached = await findCachedSummaries(
+        deps.db, existing.id, PROMPT_VERSION, styles, ['entrepreneur', 'investor'],
+      );
+      if (cached.length > 0) {
+        for (const c of cached) await bumpUseCount(deps.db, c.id);
+        const draftIds = await fanOutToSubscribers(
+          deps, sourceId, existing.id,
+          cached.map((c) => ({ id: c.id, style: c.style, audience: c.audience })),
+        );
+        return {
+          outcome: {
+            ...blank,
+            noteTr: `${unit.title}: önbellekten geldi — model çağrılmadı.`,
+            summaries: cached.length,
+            draftIds,
+          },
+          costUsd: 0,
+          stored: 0,
+        };
+      }
+    }
+  }
+
+  /* ------------------------------ classify ----------------------------- */
+
+  let classification;
+  let classifyUsage;
+  try {
+    const out = await classifier.classify({
+      sourceNameTr: spec.nameTr,
+      title: unit.title,
+      docType: null,
+      bodyText: unit.text,
+    });
+    classification = out.classification;
+    classifyUsage = out.usage;
+  } catch (error) {
+    // One document must never take the pass down with it: the items after this
+    // one are regulations a client would otherwise never hear about.
+    deps.log({ event: 'classify_failed', source: spec.key, url: unit.url, error: String(error) });
+    return {
+      outcome: {
+        ...blank,
+        noteTr: `${unit.title}: sınıflandırma başarısız — insan kontrolü gerekiyor`,
+      },
+      costUsd: 0,
+      stored: 0,
+    };
+  }
+
+  const classifyCost = estimateClassify(deps.classifyModel, classifyUsage);
+
+  if (classification.audience === 'none' || classification.topics.length === 0) {
+    return {
+      outcome: {
+        ...blank,
+        noteTr: `${unit.title}: kimseyi ilgilendirmiyor — özetlenmedi`,
+        costUsd: classifyCost,
+      },
+      costUsd: classifyCost,
+      stored: 0,
+    };
+  }
+
+  /* ----------------------------- summarise ----------------------------- */
+
+  const audiences =
+    classification.audience === 'both'
+      ? (['entrepreneur', 'investor'] as const)
+      : ([classification.audience] as ('entrepreneur' | 'investor')[]);
+
+  const produced: { style: SummaryStyle; audience: string; subjectTr: string; bodyTr: string }[] = [];
+  const verified: { quote: string; startOffset: number | null; endOffset: number | null }[] = [];
+  let cost = classifyCost;
+
+  for (const audience of audiences) {
+    const summary = await summarise(anthropic, deps.summaryModel, {
+      documentTitle: unit.title,
+      documentBodyText: unit.text,
+      sourceNameTr: spec.nameTr,
+      sourceUrl: unit.url,
+      ...(item.officialRef ? { officialRef: item.officialRef } : {}),
+      audience,
+      styles,
+    });
+
+    if (summary.usage) cost += estimateSummary(deps.summaryModel, summary.usage);
+
+    if (!summary.ok) {
+      deps.log({ event: 'summary_rejected', source: spec.key, url: unit.url, reason: summary.reason });
+      continue;
+    }
+    if (summary.output.notRelevant) continue;
+
+    for (const s of summary.output.summaries) {
+      produced.push({ style: s.style, audience, subjectTr: s.subjectTr, bodyTr: s.bodyTr });
+    }
+    for (const c of summary.verifiedCitations) {
+      verified.push({
+        quote: c.quote,
+        startOffset: c.startOffset ?? null,
+        endOffset: c.endOffset ?? null,
+      });
+    }
+  }
+
+  /* ------------------------------ persist ------------------------------ */
+
+  // Stored whether or not a summary survived. Storing only on success meant an
+  // item we fetched and failed to summarise stayed unknown, so the next pass
+  // fetched it again, and the next - an hourly download of the same document for
+  // ever. Drafts still require a surviving summary; a draft with no summary
+  // would be an empty thing in a lawyer's inbox.
+  let draftIds: string[] = [];
+  let stored = 0;
+
+  if (!deps.dryRun && sourceId) {
+    const doc = await upsertDocument(deps.db, {
+      sourceId,
+      sourceUrl: unit.url,
+      fetchedFromUrl: item.url,
+      title: unit.title,
+      officialRef: item.officialRef,
+      publishedAt: item.publishedAt ? new Date(`${item.publishedAt}T00:00:00+03:00`) : null,
+      retrievedVia: 'structured/a',
+      bodyText: unit.text,
+      // Carried into the row so the panel can say, next to every quote, whether
+      // it is the institution's sentence or our reading of a picture of it.
+      bodySource,
+    });
+    if (!doc.alreadyKnown) stored = 1;
+
+    await upsertTags(deps.db, {
+      documentId: doc.id,
+      audience: classification.audience,
+      topics: classification.topics,
+      urgency: classification.urgency,
+      effectiveFrom: classification.effectiveFrom ? new Date(classification.effectiveFrom) : null,
+      confidence: classification.confidence,
+      classifierVersion: deps.classifyModel,
+    });
+
+    const summaryIds: StoredSummary[] = [];
+    for (const s of produced) {
+      const id = await persistSummary(deps.db, {
+        documentId: doc.id,
+        style: s.style,
+        audience: s.audience,
+        subjectTr: s.subjectTr,
+        bodyTr: s.bodyTr,
+        promptVersion: PROMPT_VERSION,
+        model: deps.summaryModel,
+        inputTokens: 0,
+        outputTokens: 0,
+        citations: verified,
+      });
+      summaryIds.push({ id, style: s.style, audience: s.audience });
+    }
+
+    if (summaryIds.length > 0) {
+      draftIds = await fanOutToSubscribers(deps, sourceId, doc.id, summaryIds);
+    }
+  }
+
+  return {
+    outcome: {
+      item,
+      noteTr:
+        produced.length > 0
+          ? `${unit.title}: özetlendi`
+          : `${unit.title}: özet doğrulamayı geçemedi — belge kaydedildi, taslak üretilmedi`,
+      summaries: produced.length,
+      draftIds,
+      costUsd: cost,
+    },
+    costUsd: cost,
+    stored,
+  };
 }
 
 /* ------------------------------------------------------------------ *

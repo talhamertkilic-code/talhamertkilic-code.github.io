@@ -5,6 +5,7 @@ import {
   looksLikeTurkpatentDuyurular,
   looksLikeKvkkKararlar,
   looksLikeSgkDuyurular,
+  looksLikeSpkBulten,
   looksLikeSpkBultenler,
   parseBtkHaberler,
   parseKosgebDuyurular,
@@ -13,6 +14,7 @@ import {
   parseSpkBultenler,
   parseTicaretDuyurular,
   parseTurkpatentDuyurular,
+  splitSpkBulten,
 } from '@mr/sources';
 import type { AnnouncementSourceSpec } from './announcements.js';
 
@@ -61,6 +63,19 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
     ],
     parse: parseSpkBultenler,
     looksLikeIndex: looksLikeSpkBultenler,
+    // One bulletin is a week of unrelated decisions, and summarising it whole
+    // failed its citation check for the right reason: no sentence of a
+    // collection supports a claim about the collection. Cut along the seams the
+    // institution itself put in - its lettered sections - each becomes its own
+    // document with its own summary.
+    split: (bodyText) =>
+      looksLikeSpkBulten(bodyText)
+        ? splitSpkBulten(bodyText).map((section) => ({
+            key: section.letter,
+            titleSuffixTr: `${section.letter}. ${section.headingTr}`,
+            text: section.text,
+          }))
+        : [],
   },
   {
     key: 'sgk',
