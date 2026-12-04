@@ -301,6 +301,92 @@ const SWEEPS: Record<string, Sweep> = {
    * address survives to be reversed.
    */
   /**
+   * Invitations somebody accepted.
+   *
+   * Three years, because "who brought this person into the firm, and when" is a
+   * question a client's own audit can ask, and the answer is this row. The
+   * address in it is the one the invitation was sent to.
+   */
+  accepted_invitations: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from invitations
+       where accepted_at is not null and accepted_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from invitations where id in (
+        select id from invitations
+         where accepted_at is not null and accepted_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * Invitations nobody accepted: expired, revoked, or simply never clicked.
+   *
+   * Thirty days. There is no question these answer afterwards - nobody joined -
+   * and each one holds an address that was never ours to keep.
+   */
+  stale_invitations: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from invitations
+       where accepted_at is null
+         and coalesce(revoked_at, expires_at) < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from invitations where id in (
+        select id from invitations
+         where accepted_at is null
+           and coalesce(revoked_at, expires_at) < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * The record that a compliance reminder was sent.
+   *
+   * Its whole job is to stop the same lawyer being reminded twice about the same
+   * date, so it is worth exactly as long as the date is: a little over a year.
+   */
+  deadline_reminders: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from deadline_reminders
+       where sent_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from deadline_reminders where ctid in (
+        select ctid from deadline_reminders
+         where sent_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
+   * A firm's request to talk about Partner. Three years, like the contract it
+   * may have led to. No personal data beyond what the firm chose to write.
+   */
+  partner_inquiries: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from partner_inquiries
+       where created_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from partner_inquiries where id in (
+        select id from partner_inquiries
+         where created_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /** The watchman's own log. Ninety days of outage history, no personal data. */
+  watchdog_notices: {
+    count: async (db, days) => scalar(db, sql`
+      select count(*)::int as n from watchdog_notices
+       where sent_at < now() - ${ageInterval(days)}`),
+    apply: async (db, days, cap) => affected(db, sql`
+      delete from watchdog_notices where id in (
+        select id from watchdog_notices
+         where sent_at < now() - ${ageInterval(days)}
+         limit ${cap}
+      )`),
+  },
+
+  /**
    * Drafts nobody reviewed, about documents that stopped mattering.
    *
    * The product runs on what changed, and an inbox that keeps what changed last
