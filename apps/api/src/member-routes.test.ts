@@ -178,7 +178,7 @@ describe('the member list', () => {
     const s = await stubs();
     s.resolveMembership!.mockResolvedValue(owner);
     s.listMembers!.mockResolvedValue({
-      members: [{ userId: 'u-owner', email: 'sahip@buro.av.tr', fullName: null, role: 'owner', joinedAt: new Date() }],
+      members: [{ userId: 'u-owner', email: 'sahip@buro.av.tr', role: 'owner', joinedAt: new Date() }],
       invitations: [],
       seats: { limit: 2, used: 1 },
     });

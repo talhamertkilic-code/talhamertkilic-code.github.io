@@ -74,7 +74,6 @@ const sendable = {
   token_key_version: 1,
   scopes_granted: ['https://www.googleapis.com/auth/gmail.send'],
   daily_send_limit: 100,
-  firm_name: 'Örnek Hukuk',
   signature_tr: null,
   reply_to_address: null,
   privacy_notice_url: null,

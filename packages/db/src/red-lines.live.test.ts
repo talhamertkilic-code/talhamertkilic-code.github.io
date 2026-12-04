@@ -108,8 +108,8 @@ async function inRolledBackTx(body: (tx: Tx) => Promise<void>): Promise<void> {
  */
 async function firm(tx: Tx, slug: string, planKey: string): Promise<string> {
   const [org] = await tx`
-    insert into organizations (name, slug, dpa_accepted_at)
-    values (${`${slug} Hukuk`}, ${slug}, now())
+    insert into organizations (slug, dpa_accepted_at)
+    values (${slug}, now())
     returning id
   `;
   const orgId = String(org?.['id']);
@@ -466,7 +466,7 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   it('refuses client data from a firm that has not signed the DPA', async () => {
     await inRolledBackTx(async (tx) => {
       const [org] = await tx`
-        insert into organizations (name, slug) values ('Imzasiz Hukuk', 'probe-nodpa')
+        insert into organizations (slug) values ('probe-nodpa')
         returning id
       `;
       const orgId = String(org?.['id']);
@@ -613,9 +613,9 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
 
   /**
    * Red line #6, as a shape rather than a behaviour. The rule is not only that we
-   * do not collect more about a client than email, name and segment - it is that
-   * the schema has nowhere to put more, so it cannot be filled in later by
-   * somebody who never read the rule.
+   * do not collect more about a client than the address and the segment (the
+   * name went in 20260911150000) - it is that the schema has nowhere to put more,
+   * so it cannot be filled in later by somebody who never read the rule.
    *
    * Pinned against the live table rather than the schema file, because a column
    * added by hand to the database is exactly the one no reviewer would see. A
@@ -644,6 +644,33 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'unsubscribe_token',
       'updated_at',
     ]);
+  });
+
+  /**
+   * The same shape for the firm and the person (decided 2026-09-13, migration
+   * 20260913140000): no firm name, no person's name, no billing details. Data
+   * that is never held cannot be stolen, and a column that is not there cannot
+   * quietly start filling up again.
+   */
+  it('gives a firm and a person nowhere to hold a name', async () => {
+    if (!sql) return;
+    const columns = await sql`
+      select table_name, column_name from information_schema.columns
+       where table_schema = 'public' and table_name in ('organizations', 'users')
+       order by table_name, column_name
+    `;
+    const of = (table: string) => columns.filter((c) => c['table_name'] === table).map((c) => c['column_name']);
+
+    expect(of('organizations')).toEqual([
+      'client_delivery_frozen_at',
+      'created_at',
+      'dpa_accepted_at',
+      'dpa_accepted_by_user_id',
+      'id',
+      'slug',
+      'updated_at',
+    ]);
+    expect(of('users')).toEqual(['auth_subject', 'created_at', 'email', 'id', 'updated_at']);
   });
 
   /**

@@ -177,7 +177,6 @@ export interface SendableDelivery extends Record<string, unknown> {
   daily_send_limit: number;
   email_account_id: string;
   sent_today: number;
-  firm_name: string;
   signature_tr: string | null;
   reply_to_address: string | null;
   privacy_notice_url: string | null;
@@ -215,7 +214,6 @@ export async function loadSendableDelivery(
         ea.token_key_version,
         ea.scopes_granted,
         ea.daily_send_limit,
-        o.name             as firm_name,
         ods.signature_tr,
         ods.reply_to_address,
         ods.privacy_notice_url,

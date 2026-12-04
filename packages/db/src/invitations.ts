@@ -126,7 +126,6 @@ export interface PendingInvitation {
 export interface FirmMember {
   userId: string;
   email: string;
-  fullName: string | null;
   role: MembershipRole;
   joinedAt: Date;
 }
@@ -170,11 +169,10 @@ export async function listMembers(
     const memberRows = await tx.execute<{
       user_id: string;
       email: string;
-      full_name: string | null;
       role: MembershipRole;
       created_at: string | Date;
     }>(sql`
-      select m.user_id, u.email, u.full_name, m.role, m.created_at
+      select m.user_id, u.email, m.role, m.created_at
       from memberships m
       join users u on u.id = m.user_id
       where m.org_id = ${orgId}::uuid
@@ -211,7 +209,6 @@ export async function listMembers(
       members: memberRows.map((r) => ({
         userId: r.user_id,
         email: r.email,
-        fullName: r.full_name,
         role: r.role,
         joinedAt: asDate(r.created_at),
       })),
@@ -264,11 +261,11 @@ export interface AcceptedMembership {
  */
 export async function acceptInvitation(
   db: Database,
-  input: { token: string; authSubject: string; email: string; fullName: string | null },
+  input: { token: string; authSubject: string; email: string },
 ): Promise<AcceptedMembership> {
   const rows = await db.execute<{ org_id: string; user_id: string; role: MembershipRole }>(sql`
     select * from app.accept_invitation(
-      ${hashToken(input.token)}, ${input.authSubject}, ${input.email}, ${input.fullName}
+      ${hashToken(input.token)}, ${input.authSubject}, ${input.email}
     )
   `);
 
@@ -280,7 +277,7 @@ export async function acceptInvitation(
 /**
  * Take somebody out of the firm.
  *
- * Their user row stays: they may be a member of another firm, and their name is
+ * Their user row stays: they may be a member of another firm, and their id is
  * on drafts they approved. Only the membership goes, and with it their access.
  *
  * The last owner is protected by a database trigger rather than by a check here.

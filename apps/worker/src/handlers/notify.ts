@@ -6,7 +6,6 @@ import {
   dueNotifications,
   markNotified,
   notificationLines,
-  organisationName,
   raiseAlert,
   type Database,
   type DueNotification,
@@ -116,8 +115,6 @@ async function notifyOne(
 
   const base = deps.config.PUBLIC_BASE_URL.replace(/\/+$/, '');
   const rendered = renderNotification({
-    firmName: await organisationName(deps.db, person.orgId),
-    recipientName: person.fullName,
     pendingCount: person.pendingCount,
     drafts: lines,
     inboxUrl: `${base}/taslaklar`,
@@ -127,7 +124,7 @@ async function notifyOne(
   try {
     await deps.sender!.send({
       from: deps.from,
-      to: { address: person.email, name: person.fullName ?? undefined },
+      to: { address: person.email },
       subject: rendered.subjectTr,
       textBody: rendered.textBody,
       htmlBody: rendered.htmlBody,

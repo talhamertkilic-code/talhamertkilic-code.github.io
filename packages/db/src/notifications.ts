@@ -18,7 +18,6 @@ export interface DueNotification {
   userId: string;
   orgId: string;
   email: string;
-  fullName: string | null;
   cadence: NotificationCadence;
   pendingCount: number;
   criticalCount: number;
@@ -29,7 +28,6 @@ export async function dueNotifications(db: Database): Promise<DueNotification[]>
     user_id: string;
     org_id: string;
     email: string;
-    full_name: string | null;
     cadence: NotificationCadence;
     pending_count: number;
     critical_count: number;
@@ -39,7 +37,6 @@ export async function dueNotifications(db: Database): Promise<DueNotification[]>
     userId: r.user_id,
     orgId: r.org_id,
     email: r.email,
-    fullName: r.full_name,
     cadence: r.cadence,
     pendingCount: Number(r.pending_count),
     criticalCount: Number(r.critical_count),
@@ -234,10 +231,3 @@ export async function setNotificationPreference(
   });
 }
 
-/** The firm's name, for the message signature. */
-export async function organisationName(db: Database, orgId: string): Promise<string> {
-  const rows = await db.execute<{ name: string }>(sql`
-    select name from organizations where id = ${orgId}::uuid
-  `);
-  return rows[0]?.name ?? 'Mevzudar';
-}

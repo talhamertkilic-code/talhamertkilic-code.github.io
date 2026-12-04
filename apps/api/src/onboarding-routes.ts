@@ -29,15 +29,11 @@ export interface OnboardingDeps {
   log?: (event: Record<string, unknown>) => void;
 }
 
-const signUpSchema = z
-  .object({
-    // A name, not a slug. The handle is derived, because a firm typing its own
-    // subdomain is a firm typing a DNS label, and the two failure modes - taken,
-    // and not a legal label - are ours to handle rather than theirs.
-    buroAdi: z.string().trim().min(2, 'Büro adı en az iki karakter olmalı').max(120),
-    adSoyad: z.string().trim().min(1).max(120).optional(),
-  })
-  .strict();
+// Nothing to ask. The firm's name and the person's name used to be taken here;
+// neither decided anything, and a name that is never collected cannot leak
+// (decided 2026-09-13, migration 20260913140000). The identity comes from the
+// verified token, and `.strict()` refuses anything else a caller sends.
+const signUpSchema = z.object({}).strict();
 
 function json(status: number, payload: unknown): HttpResponse {
   return {
@@ -74,8 +70,6 @@ export async function postSignUp(
   const membership = await signUp(deps.db, {
     authSubject: verified.subject,
     email: verified.email,
-    fullName: parsed.data.adSoyad ?? null,
-    organizationName: parsed.data.buroAdi,
   });
 
   // Identifiers and the firm's own name, never the person's address: a log line
@@ -90,7 +84,6 @@ export async function postSignUp(
   return json(201, {
     buro: {
       id: membership.orgId,
-      ad: membership.orgName,
       kisaAd: membership.orgSlug,
     },
     rol: membership.role,
@@ -140,12 +133,10 @@ export async function getMe(
     kullanici: {
       id: context.userId,
       eposta: context.email,
-      adSoyad: context.fullName,
       rol: context.role,
     },
     buro: {
       id: context.orgId,
-      ad: context.orgName,
       kisaAd: context.orgSlug,
       // The firm is the data controller for its clients and we are the
       // processor; until this is signed they cannot add a recipient, and a

@@ -28,15 +28,15 @@ const tr = (d: Date | null) => {
 try {
   // A demo firm and a demo lawyer. Deleted at the end so the database stays clean.
   const org = await db.owner.execute<{ id: string }>(sql`
-    insert into organizations (name, slug) values ('Demo Hukuk Bürosu', 'demo-hukuk')
-    on conflict (slug) do update set name = excluded.name
+    insert into organizations (slug) values ('demo-hukuk')
+    on conflict (slug) do update set slug = excluded.slug
     returning id
   `);
   const orgId = org[0]!.id;
 
   const user = await db.owner.execute<{ id: string }>(sql`
-    insert into users (auth_subject, email, full_name)
-    values ('demo-subject', 'avukat@demo.test', 'Av. Demo')
+    insert into users (auth_subject, email)
+    values ('demo-subject', 'avukat@demo.test')
     on conflict (auth_subject) do update set email = excluded.email
     returning id
   `);

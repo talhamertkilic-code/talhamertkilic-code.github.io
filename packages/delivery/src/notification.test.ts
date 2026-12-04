@@ -3,8 +3,6 @@ import { renderNotification, type NotificationInput } from './notification.js';
 import { transportOptions } from './smtp.js';
 
 const base: NotificationInput = {
-  firmName: 'Buro Hukuk',
-  recipientName: 'Av. Mehmet Demir',
   pendingCount: 3,
   drafts: [
     {
@@ -80,9 +78,9 @@ describe('the subject line', () => {
 });
 
 describe('the body', () => {
-  it('greets by name, and neutrally when there is none', () => {
-    expect(render().textBody).toContain('Sayın Av. Mehmet Demir,');
-    expect(render({ recipientName: null }).textBody).toContain('Merhaba,');
+  it('greets neutrally: no name is kept for anyone', () => {
+    expect(render().textBody).toContain('Merhaba,');
+    expect(render().textBody).not.toContain('Sayın');
   });
 
   it('marks the critical ones', () => {

@@ -27,9 +27,6 @@ export interface PendingDraftLine {
 }
 
 export interface NotificationInput {
-  firmName: string;
-  /** The lawyer's own name, from `users`. Their data, not a client's. */
-  recipientName?: string | null;
   pendingCount: number;
   drafts: readonly PendingDraftLine[];
   /** Deep link into the product, where the details actually live. */
@@ -63,7 +60,8 @@ function buildSubject(input: NotificationInput): string {
 }
 
 export function renderNotification(input: NotificationInput): RenderedNotification {
-  const greeting = input.recipientName ? `Sayın ${input.recipientName},` : 'Merhaba,';
+  // No name is kept for anyone, so the greeting is the same for every reader.
+  const greeting = 'Merhaba,';
   const shown = input.drafts.slice(0, 5);
   const remaining = Math.max(input.pendingCount - shown.length, 0);
 
@@ -106,7 +104,7 @@ function renderText(
   parts.push('');
   parts.push('Özetler siz onaylamadan hiçbir müvekkile gönderilmez.');
   parts.push('');
-  parts.push(input.firmName);
+  parts.push('Mevzudar');
   parts.push('');
   parts.push(`Bu bildirimleri kapatmak için: ${input.settingsUrl}`);
 
@@ -155,7 +153,7 @@ function renderHtml(
     // around and the thing a lawyer needs to be sure of before trusting it.
     '<p style="color:#555;font-size:14px">Özetler siz onaylamadan hiçbir müvekkile gönderilmez.</p>',
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
-    `<p style="font-size:12px;color:#777">${escapeHtml(input.firmName)} · `,
+    '<p style="font-size:12px;color:#777">Mevzudar · ',
     `<a href="${safeHref(input.settingsUrl)}">bildirimleri kapat</a></p>`,
     '</div>',
   ].join('');

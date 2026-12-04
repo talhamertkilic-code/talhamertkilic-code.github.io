@@ -1,5 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { trialMailboxKey, uniqueSlug, type MembershipRole } from '@mr/core';
+import { trialMailboxKey, type MembershipRole } from '@mr/core';
 import type { Database } from './client.js';
 
 /**
@@ -17,19 +18,20 @@ import type { Database } from './client.js';
  * invitation from them.
  */
 
+/**
+ * No name - the person's or the firm's. Decided 2026-09-13: the product keeps
+ * the address it needs to sign someone in and write to them, and nothing it
+ * does not (migration 20260913140000 dropped both columns).
+ */
 export interface SignUpInput {
   /** The `sub` claim: the identity provider's id for this person. */
   authSubject: string;
   email: string;
-  fullName: string | null;
-  /** The firm's name as typed. The handle is derived from it. */
-  organizationName: string;
 }
 
 export interface Membership {
   userId: string;
   orgId: string;
-  orgName: string;
   orgSlug: string;
   role: MembershipRole;
   planKey: string;
@@ -67,11 +69,10 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     // than the email: a person may change the address on their account, and the
     // subject is the thing the provider promises is stable.
     const users = await tx.execute<{ id: string }>(sql`
-      insert into users (auth_subject, email, full_name)
-      values (${input.authSubject}, ${input.email}, ${input.fullName})
+      insert into users (auth_subject, email)
+      values (${input.authSubject}, ${input.email})
       on conflict (auth_subject) do update
         set email = excluded.email,
-            full_name = coalesce(excluded.full_name, users.full_name),
             updated_at = now()
       returning id
     `);
@@ -83,12 +84,11 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     // owning two organizations they did not mean to create.
     const existing = await tx.execute<{
       org_id: string;
-      name: string;
       slug: string;
       role: MembershipRole;
       plan_key: string | null;
     }>(sql`
-      select m.org_id, o.name, o.slug, m.role, p.key as plan_key
+      select m.org_id, o.slug, m.role, p.key as plan_key
       from memberships m
       join organizations o on o.id = m.org_id
       left join subscriptions s on s.org_id = m.org_id
@@ -112,25 +112,21 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
         trialEndsAt: endsAt,
         userId,
         orgId: already.org_id,
-        orgName: already.name,
         orgSlug: already.slug,
         role: already.role,
         planKey: already.plan_key ?? 'solo',
       };
     }
 
-    // The slug is also the sending subdomain, so it has to be a free DNS label.
-    // Read inside the transaction: two firms signing up at once with the same
-    // name would otherwise both see the name as free, and the second insert
-    // would fail on the unique index rather than taking the next suffix.
+    // The slug is also the sending subdomain, so it has to be a free DNS label -
+    // and it is random, because there is no name to make it from and a slug
+    // made from one would be the name again. Read inside the transaction so two
+    // signups at once cannot both take the same one.
     const takenRows = await tx.execute<{ slug: string }>(sql`select slug from organizations`);
-    const slug = uniqueSlug(
-      input.organizationName,
-      new Set(takenRows.map((r) => r.slug)),
-    );
+    const slug = freeSlug(new Set(takenRows.map((r) => r.slug)));
 
     const orgs = await tx.execute<{ id: string }>(sql`
-      insert into organizations (name, slug) values (${input.organizationName}, ${slug})
+      insert into organizations (slug) values (${slug})
       returning id
     `);
     const orgId = orgs[0]?.id;
@@ -196,7 +192,6 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
     return {
       userId,
       orgId,
-      orgName: input.organizationName,
       orgSlug: slug,
       role: 'owner',
       planKey: 'solo',
@@ -209,9 +204,7 @@ export async function signUp(db: Database, input: SignUpInput): Promise<Membersh
 export interface CurrentContext {
   userId: string;
   email: string;
-  fullName: string | null;
   orgId: string;
-  orgName: string;
   orgSlug: string;
   role: MembershipRole;
   planKey: string;
@@ -246,9 +239,7 @@ export async function currentContext(
   const rows = await db.execute<{
     user_id: string;
     email: string;
-    full_name: string | null;
     org_id: string;
-    org_name: string;
     org_slug: string;
     role: MembershipRole;
     plan_key: string | null;
@@ -263,8 +254,8 @@ export async function currentContext(
     seats_used: number;
   }>(sql`
     select
-      u.id as user_id, u.email, u.full_name,
-      o.id as org_id, o.name as org_name, o.slug as org_slug,
+      u.id as user_id, u.email,
+      o.id as org_id, o.slug as org_slug,
       m.role,
       p.key as plan_key, p.name_tr as plan_name_tr, p.pricing_mode::text as pricing_mode,
       s.status::text as subscription_status,
@@ -297,9 +288,7 @@ export async function currentContext(
   return {
     userId: row.user_id,
     email: row.email,
-    fullName: row.full_name,
     orgId: row.org_id,
-    orgName: row.org_name,
     orgSlug: row.org_slug,
     role: row.role,
     planKey: row.plan_key ?? 'solo',
@@ -356,4 +345,18 @@ export async function orgsSubscribedTo(
     preferredStyle: r.preferred_style,
     topicFilter: r.topic_filter ?? [],
   }));
+}
+
+/**
+ * A random DNS label for a new firm: `b` and ten hex characters, e.g.
+ * `b3f9a1c2d7e`. Starts with a letter so it is a valid hostname label on its
+ * own, and says nothing about who the firm is.
+ */
+export function freeSlug(taken: ReadonlySet<string>): string {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const candidate = `b${randomBytes(5).toString('hex')}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  // Twenty collisions in a 2^40 space is a broken random source, not bad luck.
+  throw new Error('could not find a free organization slug');
 }

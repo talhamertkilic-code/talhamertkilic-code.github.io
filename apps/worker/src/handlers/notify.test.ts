@@ -29,7 +29,6 @@ vi.mock('@mr/db', async (importOriginal) => {
     digestFingerprint: vi.fn(),
     alreadySent: vi.fn(),
     markNotified: vi.fn(),
-    organisationName: vi.fn(),
     raiseAlert: vi.fn(),
   };
 });
@@ -53,7 +52,6 @@ const lawyer = {
   orgId: '7f3a1c22-0000-4000-8000-0000000000a1',
   userId: '7f3a1c22-0000-4000-8000-0000000000c3',
   email: 'avukat@buro.example',
-  fullName: 'Av. Deniz Arslan',
   pendingCount: 3,
   criticalCount: 1,
 };
@@ -98,7 +96,6 @@ beforeEach(async () => {
   ]);
   s['digestFingerprint']?.mockReturnValue('fp-1');
   s['alreadySent']?.mockResolvedValue(false);
-  s['organisationName']?.mockResolvedValue('Örnek Hukuk');
 });
 
 describe('notifying a lawyer', () => {

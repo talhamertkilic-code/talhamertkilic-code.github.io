@@ -19,7 +19,7 @@ Bunlar tartışmaya kapalıdır. Bir değişiklik bunlardan birini ihlal ediyors
 değişiklik yanlıştır — kural değil.
 
 1. **Claude'a asla kişisel veri gönderilmez.** Özetleme ve sınıflandırma girdisi
-   yalnızca kamuya açık mevzuat metnidir. Alıcı adı/e-postası gönderim anında,
+   yalnızca kamuya açık mevzuat metnidir. Alıcının e-postası gönderim anında,
    bizim tarafımızda şablon değişkeni olarak eklenir.
 2. **Hukukçu onayı olmadan hiçbir e-posta gönderilmez.** Onay hem metni hem
    alıcı listesini kapsar.
@@ -30,8 +30,12 @@ değişiklik yanlıştır — kural değil.
    `X-Crawler-Info` başlıklarında taşınır. Ayrıntı: `docs/specs/` ve `packages/fetcher`.
 5. **Proxy/IP rotasyonu yapılmaz.** Sabit, ters-DNS'li tek çıkış IP'si kullanılır.
    Rotasyon kaçınmadır; kurumlarla dürüst ilişki kurma tercihimize aykırıdır.
-6. **Alıcıdan e-posta, ad ve segment dışında veri toplanmaz.** Şemaya da başka
-   alan eklenmez ki sonradan doldurulamasın.
+6. **Gerekenden fazla veri tutulmaz.** Alıcıdan (müvekkil) yalnızca e-posta,
+   segment ve onay kaydı; kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
+   müvekkilin, ne kullanıcının, ne büronun (2026-09-13, `20260913140000_no_names`).
+   Adres, vergi numarası, fatura bilgisi de tutulmaz; ödeme ve fatura ödeme
+   kuruluşunda kalır. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
+   tutulmayan veri çalınamaz.
 7. **Gmail okuma ve taslak scope'ları istenmez** — `gmail.readonly`, `gmail.modify`,
    `gmail.compose`, `https://mail.google.com/`. Sadece `gmail.send` (Google
    sınıfı: sensitive) ve Microsoft Graph `Mail.Send` kullanılır. `gmail.compose`

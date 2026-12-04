@@ -68,8 +68,8 @@ async function inRolledBackTx(body: (tx: Database) => Promise<void>): Promise<vo
 /** A firm on a package that includes client delivery, with the DPA signed. */
 async function firm(tx: Database, slug: string): Promise<string> {
   const org = await tx.execute<{ id: string }>(sql`
-    insert into organizations (name, slug, dpa_accepted_at)
-    values (${`${slug} Hukuk`}, ${slug}, now())
+    insert into organizations (slug, dpa_accepted_at)
+    values (${slug}, now())
     returning id
   `);
   const orgId = String(org[0]?.id);

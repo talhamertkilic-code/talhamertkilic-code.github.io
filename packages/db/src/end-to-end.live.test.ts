@@ -79,8 +79,8 @@ interface Firm {
  */
 async function firmWithADraftWaiting(tx: Database, slug: string): Promise<Firm> {
   const org = await tx.execute<{ id: string }>(sql`
-    insert into organizations (name, slug, dpa_accepted_at)
-    values (${`${slug} Hukuk`}, ${slug}, now())
+    insert into organizations (slug, dpa_accepted_at)
+    values (${slug}, now())
     returning id
   `);
   const orgId = String(org[0]?.id);

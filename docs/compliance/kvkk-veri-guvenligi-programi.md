@@ -151,7 +151,7 @@ Toplanmayan veri sızmaz. Bu ürünün en güçlü savunması.
 
 | # | Tedbir |
 |---|---|
-| 2.3.1 | Alıcıdan **yalnızca e-posta, ad, segment** alınır. Telefon, T.C. kimlik no, adres, doğum tarihi **şemada bile yok.** |
+| 2.3.1 | Alıcıdan **yalnızca e-posta ve segment** (ve onay kaydı) alınır; ad 2026-09-11'de şemadan çıktı. Kullanıcıdan yalnızca e-posta; kullanıcı adı ve büro adı 2026-09-13'te şemadan çıktı. Telefon, T.C. kimlik no, adres, doğum tarihi, fatura bilgisi **şemada bile yok.** |
 | 2.3.2 | **Claude'a asla kişisel veri gitmez.** Özet girdisi yalnızca kamuya açık mevzuat metni; alıcı adı gönderim anında şablon değişkeniyle bizde eklenir. |
 | 2.3.3 | **Gmail okuma yetkisi hiç istenmez**, sadece `gmail.send`. Okunamayan veri sızamaz. |
 | 2.3.4 | Özel nitelikli kişisel veri (sağlık, ceza mahkûmiyeti, din, sendika…) **hiç işlenmez**; ürün buna izin vermez |
@@ -272,7 +272,7 @@ Tasarım kararı olarak alındı, ek iş gerektirmiyor:
 
 1. **Claude'a kişisel veri gitmiyor** → en ağır aktarım riski yok.
 2. **Posta kutusu okunmuyor** → okunamayan veri sızamaz.
-3. **Alıcıdan 3 alan toplanıyor** → sızsa bile etki sınırlı.
+3. **Hiç kimsenin adı tutulmuyor** — alıcıdan e-posta ve segment, kullanıcıdan e-posta; büro adı ve fatura bilgisi yok → sızsa bile etki sınırlı.
 4. **Özel nitelikli veri hiç işlenmiyor** → en ağır ceza kategorisi devre dışı.
 5. **RLS ile kiracı izolasyonu** → bir uygulama hatası tüm müşteriyi açığa çıkarmıyor.
 6. **Denetim logu baştan var** → Kurul sorduğunda cevap hazır.

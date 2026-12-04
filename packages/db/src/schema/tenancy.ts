@@ -5,7 +5,6 @@ import { orgIdColumn, primaryId, timestamps } from './_shared.js';
 /** A law firm. The tenant boundary of the whole system. */
 export const organizations = pgTable('organizations', {
   id: primaryId(),
-  name: text('name').notNull(),
   /** URL-safe handle, also used for the Mode 3 sending subdomain. */
   slug: text('slug').notNull().unique(),
   /**
@@ -39,7 +38,6 @@ export const users = pgTable('users', {
   /** Subject claim from the auth provider, behind our own AuthProvider interface. */
   authSubject: text('auth_subject').notNull().unique(),
   email: text('email').notNull(),
-  fullName: text('full_name'),
   ...timestamps,
 });
 

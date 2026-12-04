@@ -12,7 +12,6 @@ const entry: DigestEntry = {
 
 function render(over: Partial<DigestInput> = {}) {
   return renderDigest({
-    firmName: 'Buro Hukuk',
     entries: [entry],
     unsubscribeUrl: 'https://mevzudar.example/abonelik/tok',
     now: new Date('2026-09-08T09:00:00+03:00'),
@@ -38,11 +37,6 @@ describe('escaping', () => {
     const { htmlBody } = render({ entries: [{ ...entry, title: '<img src=x onerror=alert(1)>' }] });
     expect(htmlBody).not.toContain('<img');
     expect(htmlBody).toContain('&lt;img');
-  });
-
-  it('escapes the firm name', () => {
-    const { htmlBody } = render({ firmName: '<i>Buro</i>' });
-    expect(htmlBody).not.toContain('<i>');
   });
 
   it('escapes a signature without letting it carry markup', () => {

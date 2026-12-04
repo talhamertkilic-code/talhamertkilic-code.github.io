@@ -81,7 +81,6 @@ const inviteSchema = z
 const acceptSchema = z
   .object({
     davetKodu: z.string().trim().min(20).max(200),
-    adSoyad: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 
@@ -196,7 +195,6 @@ export async function getMembers(
     uyeler: members.map((m) => ({
       id: m.userId,
       eposta: m.email,
-      adSoyad: m.fullName,
       rol: m.role,
       katilmaTarihi: m.joinedAt.toISOString(),
       kendisi: m.userId === user.userId,
@@ -256,7 +254,6 @@ export async function postAcceptInvitation(
       token: parsed.data.davetKodu,
       authSubject: verified.subject,
       email: verified.email,
-      fullName: parsed.data.adSoyad ?? null,
     });
 
     deps.log?.({

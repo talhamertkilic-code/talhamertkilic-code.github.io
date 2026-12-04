@@ -39,8 +39,7 @@ async function bearer(email = 'avukat@buro.av.tr'): Promise<string> {
 const created = {
   userId: 'u1',
   orgId: ORG,
-  orgName: 'Yılmaz Hukuk Bürosu',
-  orgSlug: 'yilmaz-hukuk-burosu',
+  orgSlug: 'b3f9a1c2d7e',
   role: 'owner' as const,
   planKey: 'solo',
 };
@@ -48,10 +47,8 @@ const created = {
 const context = {
   userId: 'u1',
   email: 'avukat@buro.av.tr',
-  fullName: 'Av. Test',
   orgId: ORG,
-  orgName: 'Yılmaz Hukuk Bürosu',
-  orgSlug: 'yilmaz-hukuk-burosu',
+  orgSlug: 'b3f9a1c2d7e',
   role: 'owner' as const,
   planKey: 'solo',
   planNameTr: 'Solo',
@@ -72,18 +69,16 @@ describe('creating a firm', () => {
    * be refused by every endpoint forever, because `app.resolve_membership` had
    * nothing to resolve.
    */
-  it('creates the firm from a valid token and a name', async () => {
+  it('creates the firm from a valid token alone', async () => {
     const s = await stubs();
     s.signUp.mockResolvedValue(created);
 
-    const response = await postSignUp(deps(), await bearer(), { buroAdi: 'Yılmaz Hukuk Bürosu' });
+    const response = await postSignUp(deps(), await bearer(), {});
 
     expect(response.status).toBe(201);
     expect(s.signUp).toHaveBeenCalledWith({}, {
       authSubject: 'auth-subject-1',
       email: 'avukat@buro.av.tr',
-      fullName: null,
-      organizationName: 'Yılmaz Hukuk Bürosu',
     });
   });
 
@@ -96,7 +91,6 @@ describe('creating a firm', () => {
     s.signUp.mockResolvedValue(created);
 
     await postSignUp(deps(), await bearer(), {
-      buroAdi: 'Bir Büro',
       authSubject: 'baskasi',
       email: 'baskasi@x.com',
     } as unknown);
@@ -106,18 +100,20 @@ describe('creating a firm', () => {
   });
 
   it('refuses a caller with no token', async () => {
-    await expect(postSignUp(deps(), undefined, { buroAdi: 'X' })).rejects.toThrow();
+    await expect(postSignUp(deps(), undefined, {})).rejects.toThrow();
   });
 
-  it('refuses a name too short to be one', async () => {
+  /**
+   * No firm name and no person's name are asked for or kept (2026-09-13). A
+   * caller that still sends one is refused rather than having it silently
+   * dropped, so an old client cannot believe the name was stored.
+   */
+  it('refuses a firm name or a person name instead of storing it', async () => {
     const s = await stubs();
 
-    expect((await postSignUp(deps(), await bearer(), { buroAdi: 'A' })).status).toBe(400);
+    expect((await postSignUp(deps(), await bearer(), { buroAdi: 'Yılmaz Hukuk' })).status).toBe(400);
+    expect((await postSignUp(deps(), await bearer(), { adSoyad: 'Av. Test' })).status).toBe(400);
     expect(s.signUp).not.toHaveBeenCalled();
-  });
-
-  it('refuses a missing name rather than inventing one', async () => {
-    expect((await postSignUp(deps(), await bearer(), {})).status).toBe(400);
   });
 
   /**
@@ -130,7 +126,7 @@ describe('creating a firm', () => {
     s.signUp.mockResolvedValue(created);
 
     const body = JSON.parse(
-      (await postSignUp(deps(), await bearer(), { buroAdi: 'Yılmaz Hukuk' })).body as string,
+      (await postSignUp(deps(), await bearer(), {})).body as string,
     );
 
     expect(body.paket).toBe('solo');
@@ -142,8 +138,8 @@ describe('creating a firm', () => {
     const s = await stubs();
     s.signUp.mockResolvedValue(created);
 
-    const first = await postSignUp(deps(), await bearer(), { buroAdi: 'Yılmaz Hukuk' });
-    const second = await postSignUp(deps(), await bearer(), { buroAdi: 'Yılmaz Hukuk' });
+    const first = await postSignUp(deps(), await bearer(), {});
+    const second = await postSignUp(deps(), await bearer(), {});
 
     expect(first.status).toBe(201);
     expect(second.status).toBe(201);
@@ -155,9 +151,7 @@ describe('creating a firm', () => {
     s.signUp.mockResolvedValue(created);
     const logged: Record<string, unknown>[] = [];
 
-    await postSignUp(deps({ log: (e) => logged.push(e) }), await bearer(), {
-      buroAdi: 'Yılmaz Hukuk',
-    });
+    await postSignUp(deps({ log: (e) => logged.push(e) }), await bearer(), {});
 
     expect(JSON.stringify(logged)).not.toContain('@');
     expect(logged[0]).toMatchObject({ event: 'organization_created', orgId: ORG });
@@ -171,7 +165,9 @@ describe('who am I', () => {
 
     const body = JSON.parse((await getMe(deps(), await bearer())).body as string);
 
-    expect(body.buro.kisaAd).toBe('yilmaz-hukuk-burosu');
+    expect(body.buro.kisaAd).toBe('b3f9a1c2d7e');
+    expect(body.buro).not.toHaveProperty('ad');
+    expect(body.kullanici).not.toHaveProperty('adSoyad');
     expect(body.paket).toMatchObject({ anahtar: 'solo', muvekkileGonderim: false });
     expect(body.kaynaklar).toMatchObject({ acik: 2, toplam: 2 });
   });

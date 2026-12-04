@@ -26,11 +26,13 @@ export interface DigestEntry {
 }
 
 export interface DigestInput {
-  /** Null is normal; plenty of client records carry only an address. */
-  firmName: string;
   entries: readonly DigestEntry[];
   unsubscribeUrl: string;
-  /** The firm's own sign-off, shown verbatim. */
+  /**
+   * The firm's own sign-off, shown verbatim - and the only place the firm is
+   * named in the body. No firm name is stored (2026-09-13); the message comes
+   * from the firm's own address, and the signature is theirs to write.
+   */
   signatureTr?: string | null;
   /**
    * The firm's KVKK privacy notice, rendered when present.
@@ -163,8 +165,6 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
   }
 
   if (input.signatureTr) parts.push(input.signatureTr, '');
-  parts.push(input.firmName);
-  parts.push('');
   // Required by ETK and, just as practically, by the reader: somebody who cannot
   // find the way out uses the spam button instead, and that lands on the firm's
   // own domain reputation rather than ours.
@@ -221,7 +221,6 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
     input.signatureTr
       ? `<p style="white-space:pre-line">${escapeHtml(input.signatureTr)}</p>`
       : '',
-    `<p style="margin-top:24px">${escapeHtml(input.firmName)}</p>`,
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
     'Bu bilgilendirmeleri almak istemiyorsanız ',

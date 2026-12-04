@@ -62,7 +62,6 @@ const fullExport = {
   subject: {
     recipientId: RECIPIENT,
     email: 'muvekkil@example.com',
-    fullName: 'Ayşe Yılmaz',
     segments: ['investor'],
     topicInterests: [],
     createdAt: new Date('2026-01-01'),

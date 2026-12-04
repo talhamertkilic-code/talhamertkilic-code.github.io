@@ -233,7 +233,6 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
   }
 
   const rendered = renderDigest({
-    firmName: delivery.firm_name,
     entries: entries.map(toEntry),
     unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
     signatureTr: delivery.signature_tr,
@@ -255,7 +254,8 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
       : createGmailSender({ accessToken: token.accessToken });
 
     const result = await sender.send({
-      from: { address: delivery.sender_address, name: delivery.firm_name },
+      // No display name: none is stored, and the address is the firm's own.
+      from: { address: delivery.sender_address },
       to: { address: delivery.recipient_email },
       replyTo: delivery.reply_to_address ? { address: delivery.reply_to_address } : undefined,
       subject: rendered.subjectTr,
