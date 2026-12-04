@@ -213,6 +213,20 @@ export type PoliteResult<T> =
   | { ok: true; value: T }
   | { ok: false; reason: PoliteFailure };
 
+/**
+ * The result of checking an index page, which has a third outcome the others
+ * do not: nothing has changed since last time.
+ *
+ * Worth its own variant rather than an empty parse result, because "unchanged"
+ * is the answer we want most often and the one that costs the institution least.
+ * A caller that cannot tell it apart from "no items today" has to re-parse and
+ * re-query on every poll to find out, which throws away the entire saving.
+ */
+export type PoliteIndexResult<T> =
+  | { ok: true; unchanged: true }
+  | { ok: true; unchanged: false; value: T }
+  | { ok: false; reason: PoliteFailure };
+
 /** A summary variant available for a document, with the id it was stored under. */
 export interface StoredSummary {
   id: string;
@@ -302,7 +316,7 @@ async function fanOutToSubscribers(
  * host that is blocking it. Making parsing part of the fetch means the circuit
  * breaker sees what actually happened, and it cannot be forgotten at a call site.
  */
-async function politeFetch<T>(
+async function runFetch<T>(
   deps: PipelineDeps,
   url: string,
   sourceId: string | null,
@@ -310,7 +324,15 @@ async function politeFetch<T>(
   /** May be async: reading a PDF is. */
   parse: (body: Uint8Array) => T | null | Promise<T | null>,
   plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
-): Promise<PoliteResult<T>> {
+  /**
+   * Send the validators this URL gave us last time, and report `unchanged` when
+   * the server says nothing has moved.
+   *
+   * Only for index pages. A document is fetched once, so a conditional request
+   * for one would spend a round trip proving something we already knew.
+   */
+  conditional = false,
+): Promise<PoliteIndexResult<T>> {
   const domain = domainOf(url);
 
   // Before the lease, because a request robots.txt forbids should not consume a
@@ -392,17 +414,69 @@ async function politeFetch<T>(
     return { ok: false, reason: 'politeness' };
   }
 
+  // What the server told us last time. Sent back verbatim: normalising a weak
+  // validator into a strong one makes it stop matching, and every poll would
+  // quietly download the whole page again while appearing to be conditional.
+  const previous =
+    conditional && sourceId
+      ? (
+          await deps.db.execute<{ etag: string | null; last_modified: string | null; content_hash: string | null }>(sql`
+            select etag, last_modified, content_hash
+              from index_fingerprints
+             where source_id = ${sourceId}::uuid and url = ${url}
+          `)
+        )[0]
+      : undefined;
+
   const outcome = await fetchOnce(url, {
     identity: deps.identity,
     timeoutMs: 30_000,
+    ...(previous?.etag ? { ifNoneMatch: previous.etag } : {}),
+    ...(previous?.last_modified ? { ifModifiedSince: previous.last_modified } : {}),
     ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
   });
+
+  // 304: the cheapest possible answer, and the reason the probe can run often.
+  // The lease is released as a success - the request worked exactly as intended
+  // - and nothing downstream runs at all.
+  if (conditional && outcome.status === 304) {
+    await deps.db.execute(sql`
+      insert into fetch_attempts
+        (crawl_run_id, source_id, domain, url, plan, strategy, http_status,
+         duration_ms, response_bytes, identity_headers_sent)
+      values (
+        ${crawlRunId}::uuid, ${sourceId}::uuid, ${domain}, ${url}, ${plan}::fallback_plan,
+        ${'structured'}, 304, ${outcome.durationMs}, 0, true
+      )
+    `);
+    await deps.db.execute(sql`
+      select app.release_domain_lease(p_domain => ${domain}, p_succeeded => true)
+    `);
+    if (sourceId) {
+      await deps.db.execute(sql`
+        select app.record_index_check(
+          ${sourceId}::uuid, ${url}, ${'not_modified'},
+          ${outcome.etag ?? null}, ${outcome.lastModified ?? null}, null
+        )
+      `);
+    }
+    deps.log({ event: 'index_not_modified', url, durationMs: outcome.durationMs });
+    return { ok: true, unchanged: true };
+  }
+
+  // Servers that offer no validators at all - the Gazette returns `no-store` -
+  // still cost only the download. Comparing the hash skips the parse, both model
+  // calls and every write behind them, which is where the real expense lives.
+  const bodyHash = outcome.body
+    ? contentHash(new TextDecoder('latin1').decode(outcome.body))
+    : null;
+  const sameAsLast = conditional && bodyHash !== null && bodyHash === previous?.content_hash;
 
   // Parse before releasing the lease, so the breaker judges the content rather
   // than the status line. A parser that throws is an unusable response too, not
   // a crash: whatever came back was not the page we asked for.
   let parsed: T | null = null;
-  if (outcome.ok && outcome.body) {
+  if (outcome.ok && outcome.body && !sameAsLast) {
     try {
       parsed = await parse(outcome.body);
     } catch (error) {
@@ -411,8 +485,10 @@ async function politeFetch<T>(
     }
   }
 
-  const emptyParse = outcome.ok && outcome.body != null && parsed === null;
-  const succeeded = outcome.ok && parsed !== null;
+  const emptyParse = outcome.ok && outcome.body != null && parsed === null && !sameAsLast;
+  // An unchanged page is a successful request. Counting it as a failure would
+  // open the circuit breaker on the quietest, healthiest sources we have.
+  const succeeded = outcome.ok && (parsed !== null || sameAsLast);
 
   await deps.db.execute(sql`
     insert into fetch_attempts
@@ -424,7 +500,7 @@ async function politeFetch<T>(
       ${'structured'}, ${outcome.status ?? null},
       ${outcome.failureKind ?? (emptyParse ? 'empty_parse' : null)}::fetch_failure_kind,
       ${outcome.durationMs}, ${outcome.body?.byteLength ?? null},
-      ${outcome.body ? contentHash(new TextDecoder('latin1').decode(outcome.body)) : null},
+      ${bodyHash},
       true, ${outcome.retryAfterMs ?? null}
     )
   `);
@@ -456,9 +532,70 @@ async function politeFetch<T>(
   }
   if (!succeeded) {
     deps.log({ event: 'fetch_failed', url, status: outcome.status, kind: outcome.failureKind });
+    if (conditional && sourceId) {
+      await deps.db.execute(sql`
+        select app.record_index_check(${sourceId}::uuid, ${url}, ${'error'}, null, null, null)
+      `);
+    }
     return { ok: false, reason: 'fetch' };
   }
-  return { ok: true, value: parsed as T };
+
+  if (conditional && sourceId) {
+    await deps.db.execute(sql`
+      select app.record_index_check(
+        ${sourceId}::uuid, ${url}, ${sameAsLast ? 'same_hash' : 'changed'},
+        ${outcome.etag ?? null}, ${outcome.lastModified ?? null}, ${bodyHash}
+      )
+    `);
+  }
+
+  if (sameAsLast) {
+    deps.log({ event: 'index_same_hash', url, bytes: outcome.body?.byteLength });
+    return { ok: true, unchanged: true };
+  }
+
+  return { ok: true, unchanged: false, value: parsed as T };
+}
+
+/**
+ * Fetch a document. One request, no validators, no third outcome.
+ *
+ * A document is read once and then stored, so asking the server whether it has
+ * changed would spend a round trip to be told something we are not going to act
+ * on either way.
+ */
+async function politeFetch<T>(
+  deps: PipelineDeps,
+  url: string,
+  sourceId: string | null,
+  crawlRunId: string | null,
+  parse: (body: Uint8Array) => T | null | Promise<T | null>,
+  plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
+): Promise<PoliteResult<T>> {
+  const result = await runFetch(deps, url, sourceId, crawlRunId, parse, plan, false);
+  if (!result.ok) return result;
+  // Unreachable with `conditional` false, and narrowing the type here is
+  // cheaper than making every document call site handle an outcome it cannot
+  // receive.
+  if (result.unchanged) return { ok: false, reason: 'empty_parse' };
+  return { ok: true, value: result.value };
+}
+
+/**
+ * Check an index page, sending back the validators it gave us last time.
+ *
+ * The caller must handle `unchanged`, and that is the point: it is the common
+ * case, it is nearly free, and everything after it can be skipped.
+ */
+async function politeFetchIndex<T>(
+  deps: PipelineDeps,
+  url: string,
+  sourceId: string | null,
+  crawlRunId: string | null,
+  parse: (body: Uint8Array) => T | null | Promise<T | null>,
+  plan: 'a' | 'b' | 'c' | 'd' | 'e' = 'a',
+): Promise<PoliteIndexResult<T>> {
+  return runFetch(deps, url, sourceId, crawlRunId, parse, plan, true);
 }
 
 export interface ProcessedItem {
@@ -508,7 +645,7 @@ export async function runResmiGazete(
   // The index is UTF-8 even though the item pages are Windows-1254. Parsing runs
   // inside the polite fetch so that a challenge page - 200 OK, no gazette in it -
   // is recorded as a failure and counts towards the circuit breaker.
-  const indexResult = await politeFetch(
+  const indexResult = await politeFetchIndex(
     deps,
     `${RG_BASE}/fihrist?tarih=${date}`,
     sourceId,
@@ -531,6 +668,33 @@ export async function runResmiGazete(
         notes_tr = ${notes[indexResult.reason]} where id = ${crawlRunId}::uuid
     `);
     throw new Error(`fihrist could not be fetched: ${indexResult.reason}`);
+  }
+
+  // The index for this date has not moved since we last looked. Nothing was
+  // published in between, so there is nothing to parse, classify or summarise -
+  // and the pass ends having spent one conditional request.
+  //
+  // This is what lets the off-window probe run hourly instead of four-hourly. A
+  // supplementary issue that appears at five in the afternoon used to be able to
+  // hide until the evening; now the longest it can hide is until the next hour.
+  if (indexResult.unchanged) {
+    await deps.db.execute(sql`
+      update crawl_runs
+         set finished_at = now(), outcome = 'success', plan_used = 'a',
+             documents_found = 0, documents_new = 0,
+             notes_tr = ${'Fihrist değişmemiş (koşullu istek) — ayrıştırma ve model çağrısı yapılmadı.'}
+       where id = ${crawlRunId}::uuid
+    `);
+    return {
+      date,
+      issueNumber: null,
+      itemsInIndex: 0,
+      itemsAfterStructuralFilter: 0,
+      processed: [],
+      documentsStored: 0,
+      documentsAlreadyKnown: 0,
+      totalCostUsd: 0,
+    };
   }
 
   const fihrist = indexResult.value;
@@ -896,7 +1060,7 @@ export async function runMevzuat(deps: PipelineDeps, date: string): Promise<Mevz
   // Parsing is the fetch's success test. mevzuat.gov.tr sits behind a WAF and a
   // challenge page returns 200 with no table in it; counting that as success
   // would keep us requesting a host that is refusing us.
-  const result = await politeFetch(deps, MEVZUAT_HOME, sourceId, crawlRunId, (body) => {
+  const result = await politeFetchIndex(deps, MEVZUAT_HOME, sourceId, crawlRunId, (body) => {
     const html = new TextDecoder('utf-8').decode(body);
     // An empty table is a quiet day, not a failure - so the gate asks whether the
     // tab is there, not whether it has rows in it.
@@ -915,6 +1079,20 @@ export async function runMevzuat(deps: PipelineDeps, date: string): Promise<Mevz
         notes_tr = ${notes[result.reason]} where id = ${crawlRunId}::uuid
     `);
     throw new Error(`mevzuat home page could not be fetched: ${result.reason}`);
+  }
+
+  // Unchanged since the last poll. The institution rewrites this table as the
+  // day goes on, so an unchanged page is a genuine answer - nothing has been
+  // consolidated since we last asked - and it costs one 304.
+  if (result.unchanged) {
+    await deps.db.execute(sql`
+      update crawl_runs
+         set finished_at = now(), outcome = 'success', plan_used = 'a',
+             documents_found = 0, documents_new = 0,
+             notes_tr = ${'Güncellenenler tablosu değişmemiş (koşullu istek).'}
+       where id = ${crawlRunId}::uuid
+    `);
+    return { date, listed: 0, recorded: 0 };
   }
 
   const updates = result.value;

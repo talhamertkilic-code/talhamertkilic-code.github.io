@@ -57,6 +57,20 @@ export interface FetchOutcome {
   durationMs: number;
   /** Where we ended up, when redirected. */
   finalUrl: string;
+
+  /**
+   * The server's own change validators, returned so the caller can send them
+   * back next time.
+   *
+   * These are what makes checking often affordable. A source we may only ask
+   * about every four hours - because each ask costs a full page - is a source
+   * that can hide a publication for four hours. A source that answers `304 Not
+   * Modified` costs the institution a few hundred bytes, so we can ask every
+   * hour and still be a lighter visitor than we were before. The polling rhythm
+   * is set by the price of looking, and this is the price of looking.
+   */
+  etag: string | undefined;
+  lastModified: string | undefined;
 }
 
 export interface PoliteFetchOptions {
@@ -98,6 +112,10 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
         contentType: response.headers.get('content-type') ?? undefined,
         failureKind: undefined, retryAfterMs: undefined, durationMs,
         finalUrl: response.url || url,
+        // Echoed back on a 304 by most servers; when absent, the ones we sent
+        // are still valid, and the caller keeps what it had.
+        etag: response.headers.get('etag') ?? undefined,
+        lastModified: response.headers.get('last-modified') ?? undefined,
       };
     }
 
@@ -109,6 +127,7 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
         ok: false, status: response.status, body: undefined,
         contentType: response.headers.get('content-type') ?? undefined,
         failureKind, retryAfterMs, durationMs, finalUrl: response.url || url,
+        etag: undefined, lastModified: undefined,
       };
     }
 
@@ -118,6 +137,8 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
       contentType: response.headers.get('content-type') ?? undefined,
       failureKind: undefined, retryAfterMs: undefined, durationMs,
       finalUrl: response.url || url,
+      etag: response.headers.get('etag') ?? undefined,
+      lastModified: response.headers.get('last-modified') ?? undefined,
     };
   } catch (error) {
     const durationMs = Date.now() - started;
@@ -126,6 +147,7 @@ export async function fetchOnce(url: string, options: PoliteFetchOptions): Promi
       ok: false, status: undefined, body: undefined, contentType: undefined,
       failureKind: aborted ? 'timeout' : 'connection',
       retryAfterMs: undefined, durationMs, finalUrl: url,
+      etag: undefined, lastModified: undefined,
     };
   } finally {
     clearTimeout(timer);
