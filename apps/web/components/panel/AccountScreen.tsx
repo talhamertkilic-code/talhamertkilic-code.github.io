@@ -14,9 +14,8 @@ import { usePanel } from './PanelContext';
  * for the same reason). The three fields are the API's: `siklik`,
  * `gunlukSaat`, `kritikHemen`.
  *
- * Product news is separate from all of them and off by default. A notification
- * about one's own account is a service message; news about the product is a
- * commercial electronic message under ETK and needs its own, revocable yes.
+ * There is no product-news opt-in: we send no marketing mail, so there is no
+ * consent to collect and keep (removed 2026-09-13).
  *
  * Closing the account says what goes and what stays before it happens: the
  * audit trail and the trial marker outlive the account, and a person deleting
@@ -36,7 +35,6 @@ export function AccountScreen() {
   const [cadence, setCadence] = useState<Cadence>('daily');
   const [hour, setHour] = useState(8);
   const [critical, setCritical] = useState(true);
-  const [news, setNews] = useState(false);
   const [saved, setSaved] = useState(false);
   const [signOutAll, setSignOutAll] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -50,7 +48,7 @@ export function AccountScreen() {
       disaAktarimTarihi: new Date().toISOString(),
       kullanici: { eposta: CURRENT_USER.email, rol: CURRENT_USER.roleTr },
       buro: { paket: panel.plan.nameTr },
-      bildirimTercihleri: { siklik: cadence, gunlukSaat: hour, kritikHemen: critical, urunHaberleri: news },
+      bildirimTercihleri: { siklik: cadence, gunlukSaat: hour, kritikHemen: critical },
       girisYontemi: 'Google',
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -162,15 +160,6 @@ export function AccountScreen() {
             }}
             title="Kritik mevzuatı beklemeden bildir"
             note="Son tarihli bir yükümlülük getiren düzenleme, günlük özeti beklemez."
-          />
-          <Toggle
-            checked={news}
-            onChange={(v) => {
-              setNews(v);
-              setSaved(false);
-            }}
-            title="Ürün haberleri ve duyurular (isteğe bağlı)"
-            note="Yeni kaynaklar ve özellikler hakkında ayda en fazla birkaç e-posta. Bu, ticari elektronik ileti onayıdır; istediğiniz an buradan ya da her iletideki bağlantıdan geri alabilirsiniz."
           />
         </div>
 

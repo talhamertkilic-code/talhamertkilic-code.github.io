@@ -112,7 +112,7 @@ export default function KvkkNoticePage() {
                     </tr>
                     <tr>
                       <td>İşlem güvenliği</td>
-                      <td>Oturum bilgileri, denetim kaydı (hangi işlemi ne zaman yaptığınız), IP adresi ve istek kayıtları</td>
+                      <td>Oturum bilgileri ve denetim kaydı (hangi işlemi ne zaman yaptığınız). IP adresiniz yalnızca aşırı istekleri sınırlamak için kısa süre bellekte tutulur; kaydedilmez</td>
                       <td>Hesap ve veri güvenliği, kötüye kullanımın önlenmesi, hesap verebilirlik</td>
                       <td>m.5/2-ç hukuki yükümlülük (KVKK m.12); m.5/2-f meşru menfaat</td>
                     </tr>
@@ -136,15 +136,9 @@ export default function KvkkNoticePage() {
                     </tr>
                     <tr>
                       <td>Talep ve yazışma</td>
-                      <td>Bize yazdıklarınız; Partner görüşme talebinde telefon ve açıklama</td>
+                      <td>Bize yazdıklarınız; Partner görüşme talebinde açıklamanız ve tahmini kullanıcı sayısı</td>
                       <td>Talebin cevaplanması, teklif görüşmesi</td>
                       <td>m.5/2-c (sözleşme öncesi); m.5/2-f</td>
-                    </tr>
-                    <tr>
-                      <td>Pazarlama (isteğe bağlı)</td>
-                      <td>Ürün haberleri e-postası tercihiniz</td>
-                      <td>Yeni kaynak ve özelliklerin duyurulması</td>
-                      <td>m.5/1 açık rıza; ayrıca 6563 sayılı Kanun kapsamında onay</td>
                     </tr>
                     <tr>
                       <td>Çerez tercihi</td>
@@ -156,8 +150,8 @@ export default function KvkkNoticePage() {
                 </table>
               </div>
               <p>
-                <strong>Tutmadıklarımız:</strong> adınız, büronuzun adı, adresiniz, kimlik numaranız, fatura ve kart
-                bilgileriniz. Ücretli abonelikte ödeme ve fatura işlemleri ödeme kuruluşunun kendi sayfasında yürür;
+                <strong>Tutmadıklarımız:</strong> adınız, büronuzun adı, adresiniz, telefonunuz, kimlik numaranız,
+                vergi, fatura ve kart bilgileriniz. Size pazarlama e-postası da göndermeyiz. Ücretli abonelikte ödeme ve fatura işlemleri ödeme kuruluşunun kendi sayfasında yürür;
                 bu bilgiler Mevzudar sistemlerine kaydedilmez. Müvekkillerinizin de yalnızca e-posta adresini ve
                 segmentini tutarız, adlarını tutmayız. Özel nitelikli kişisel veri (sağlık, ceza mahkûmiyeti, din,
                 sendika üyeliği vb.) işlemeyiz.
@@ -240,10 +234,6 @@ export default function KvkkNoticePage() {
                     <tr>
                       <td>Denetim kaydı</td>
                       <td>3 yıl (KVKK hesap verebilirlik)</td>
-                    </tr>
-                    <tr>
-                      <td>İstek ve güvenlik kayıtları</td>
-                      <td>1 yıl</td>
                     </tr>
                     <tr>
                       <td>Kabul edilmiş davetler</td>

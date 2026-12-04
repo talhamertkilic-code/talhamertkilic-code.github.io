@@ -13,6 +13,10 @@ import { CONTACT } from './product';
  * So every unknown is `null`, and the pages render a null as a visible
  * "doldurulacak" marker rather than as an empty string: a missing MERSİS number
  * that nobody can see is a missing MERSİS number that ships.
+ *
+ * These are our own company's public details, not anything collected from a
+ * customer. Only what a site is required to show is here: no tax office and no
+ * tax number, which no page needs (removed 2026-09-13).
  */
 export interface Company {
   /** Ticaret sicilindeki unvan. */
@@ -21,8 +25,6 @@ export interface Company {
   brandTr: string;
   addressTr: string | null;
   mersisNo: string | null;
-  taxOfficeTr: string | null;
-  taxNo: string | null;
   kepAddress: string | null;
   phone: string | null;
   email: string;
@@ -35,8 +37,6 @@ export const COMPANY: Company = {
   brandTr: 'Mevzudar',
   addressTr: null,
   mersisNo: null,
-  taxOfficeTr: null,
-  taxNo: null,
   kepAddress: null,
   phone: null,
   email: CONTACT.email,

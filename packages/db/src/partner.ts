@@ -15,10 +15,13 @@ import { withTenant, type Database } from './client.js';
  * cannot quietly fail.
  */
 
+/**
+ * What a firm tells us when it asks. No phone number (2026-09-13): the request
+ * comes from a signed-in member, and we answer at the address we already hold.
+ */
 export interface PartnerInquiryInput {
   messageTr: string | null;
   expectedSeats: number | null;
-  contactPhone: string | null;
 }
 
 export interface PartnerInquiry {
@@ -46,8 +49,7 @@ export async function requestPartnerConversation(
 ): Promise<string> {
   const rows = await db.execute<{ id: string }>(sql`
     select app.raise_partner_inquiry(
-      ${orgId}::uuid, ${userId}::uuid, ${input.messageTr},
-      ${input.expectedSeats}, ${input.contactPhone}
+      ${orgId}::uuid, ${userId}::uuid, ${input.messageTr}, ${input.expectedSeats}
     ) as id
   `);
 

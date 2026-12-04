@@ -78,13 +78,6 @@ export default function ContactPage() {
                     </td>
                   </tr>
                   <tr>
-                    <td>Vergi dairesi / numarası</td>
-                    <td>
-                      <CompanyField field="taxOfficeTr" label="vergi dairesi" /> /{' '}
-                      <CompanyField field="taxNo" label="vergi numarası" />
-                    </td>
-                  </tr>
-                  <tr>
                     <td>KEP adresi</td>
                     <td>
                       <CompanyField field="kepAddress" label="KEP adresi" />

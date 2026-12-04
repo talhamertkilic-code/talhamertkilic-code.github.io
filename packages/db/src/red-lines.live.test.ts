@@ -647,16 +647,17 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
   });
 
   /**
-   * The same shape for the firm and the person (decided 2026-09-13, migration
-   * 20260913140000): no firm name, no person's name, no billing details. Data
+   * The same shape for the firm and the person (decided 2026-09-13, migrations
+   * 20260913140000 and 20260913150000): no firm name, no person's name, no
+   * phone number, no billing details. Data
    * that is never held cannot be stolen, and a column that is not there cannot
    * quietly start filling up again.
    */
-  it('gives a firm and a person nowhere to hold a name', async () => {
+  it('gives a firm and a person nowhere to hold a name or a phone number', async () => {
     if (!sql) return;
     const columns = await sql`
       select table_name, column_name from information_schema.columns
-       where table_schema = 'public' and table_name in ('organizations', 'users')
+       where table_schema = 'public' and table_name in ('organizations', 'users', 'partner_inquiries')
        order by table_name, column_name
     `;
     const of = (table: string) => columns.filter((c) => c['table_name'] === table).map((c) => c['column_name']);
@@ -671,6 +672,20 @@ describe.skipIf(!sql)('red lines, tried against the database itself', () => {
       'updated_at',
     ]);
     expect(of('users')).toEqual(['auth_subject', 'created_at', 'email', 'id', 'updated_at']);
+    // The Partner request carries what the firm wrote and a seat estimate; the
+    // phone number went in 20260913150000.
+    expect(of('partner_inquiries')).toEqual([
+      'created_at',
+      'expected_seats',
+      'id',
+      'internal_note',
+      'message_tr',
+      'org_id',
+      'requested_by_user_id',
+      'responded_at',
+      'status',
+      'updated_at',
+    ]);
   });
 
   /**

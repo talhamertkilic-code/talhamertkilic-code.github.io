@@ -33,7 +33,7 @@ const SAMPLES: Record<string, string> = {
   action_list: '☐ Kimlik akışına canlılık adımı eklensin — BT · 01.01.2027',
   before_after: 'Eski: “görüntülü görüşme” · Yeni: “görüntülü görüşme ve canlılık doğrulaması”',
   risk_card: 'İhlal: idari para cezası. Uyum takvimi: 4 ay. Sorumlu: uyum birimi.',
-  client_letter: 'Sayın …, ödeme kuruluşlarını ilgilendiren bir değişikliği bilginize sunmak isteriz…',
+  client_letter: 'Sayın Yetkili, ödeme kuruluşlarını ilgilendiren bir değişikliği bilginize sunmak isteriz…',
   faq: '“Mevcut müşterilerimizi yeniden doğrulamak zorunda mıyız?” — Hayır.',
   technical: 'm.12/3’te yapılan değişiklik, geçici m.4 ile birlikte okunmalıdır. Atıf: RG 33364.',
 };

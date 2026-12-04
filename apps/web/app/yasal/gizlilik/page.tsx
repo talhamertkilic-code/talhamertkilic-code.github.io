@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               </p>
               <p>
                 <strong>Kullanım:</strong> hangi taslağı kimin ne zaman düzenleyip onayladığı — hukuki bir onayın
-                kaydı olduğu için tutulur. Güvenlik amacıyla IP adresi ve istek kayıtları.
+                kaydı olduğu için tutulur. IP adresiniz kaydedilmez.
               </p>
               <p>
                 <strong>Gönderim (Büro paketi):</strong> bağladığınız Gmail adresi ve Google’ın verdiği erişim

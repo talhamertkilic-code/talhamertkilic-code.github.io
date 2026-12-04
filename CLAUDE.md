@@ -33,8 +33,8 @@ değişiklik yanlıştır — kural değil.
 6. **Gerekenden fazla veri tutulmaz.** Alıcıdan (müvekkil) yalnızca e-posta,
    segment ve onay kaydı; kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
    müvekkilin, ne kullanıcının, ne büronun (2026-09-13, `20260913140000_no_names`).
-   Adres, vergi numarası, fatura bilgisi de tutulmaz; ödeme ve fatura ödeme
-   kuruluşunda kalır. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
+   Telefon (`20260913150000`), adres, vergi numarası, fatura bilgisi de
+   tutulmaz; ödeme ve fatura ödeme kuruluşunda kalır. Pazarlama e-postası yok. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
    tutulmayan veri çalınamaz.
 7. **Gmail okuma ve taslak scope'ları istenmez** — `gmail.readonly`, `gmail.modify`,
    `gmail.compose`, `https://mail.google.com/`. Sadece `gmail.send` (Google

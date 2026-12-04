@@ -85,8 +85,9 @@ export default function KvkkApplicationPage() {
                 <li>talebinizin konusu</li>
               </ol>
               <p>
-                bulunmalıdır. Talebinizle ilgili belgeleri ekleyebilirsiniz. Kimliğinizi doğrulayabilmemiz için,
-                başvuru hesabınızda kayıtlı olmayan bir adresten gelirse ek bilgi isteyebiliriz.
+                bulunmalıdır. Bu liste Tebliğ’in başvuru için aradığı bilgilerdir; bunları yalnızca başvurunuzu
+                sonuçlandırmak için kullanırız ve ürünün veritabanına kaydetmeyiz. Başvuru hesabınızda kayıtlı
+                olmayan bir adresten gelirse kimliğinizi doğrulamak için ek bilgi isteyebiliriz.
               </p>
             </>
           ),

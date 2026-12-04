@@ -41,10 +41,6 @@ export default function DistanceContractPage() {
                 Adres: <CompanyField field="addressTr" label="adres" />
               </li>
               <li>
-                Vergi dairesi / numarası: <CompanyField field="taxOfficeTr" label="vergi dairesi" /> /{' '}
-                <CompanyField field="taxNo" label="vergi numarası" />
-              </li>
-              <li>
                 MERSİS: <CompanyField field="mersisNo" label="MERSİS no" />
               </li>
               <li>

@@ -388,10 +388,9 @@ const partnerSchema = z
     // Roughly how many people, so the first reply can be a real one rather than
     // a request for more information.
     tahminiKullanici: z.number().int().min(1).max(10_000).optional(),
-    // The only contact detail we ask for. We already know the address of the
-    // person asking; a firm that would rather be called deserves to say so, and
-    // nothing else about them is any of our business.
-    telefon: z.string().trim().min(7).max(32).optional(),
+    // No contact details at all. We already hold the address of the member
+    // asking and answer there; a phone number would be one more thing to keep
+    // (removed 2026-09-13). `.strict()` refuses a `telefon` sent anyway.
   })
   .strict();
 
@@ -419,12 +418,11 @@ export async function postPartnerInquiry(
   const id = await requestPartnerConversation(deps.acceptDb, user.orgId, user.userId, {
     messageTr: parsed.data.mesaj ?? null,
     expectedSeats: parsed.data.tahminiKullanici ?? null,
-    contactPhone: parsed.data.telefon ?? null,
   });
 
-  // Identifiers and the seat estimate. Not the phone number and not the message:
-  // both are things a person wrote about their own firm, and a log line lives
-  // under a different retention rule from the table they are in.
+  // Identifiers and the seat estimate. Not the message: it is what a person
+  // wrote about their own firm, and a log line lives under a different
+  // retention rule from the table it is in.
   deps.log?.({
     event: 'partner_inquiry_raised',
     orgId: user.orgId,

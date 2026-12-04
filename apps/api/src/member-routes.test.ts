@@ -395,8 +395,8 @@ describe('asking about Partner', () => {
     expect(body.iletisim).toEqual({ eposta: 'infomevzudar@gmail.com' });
   });
 
-  /** The phone number and the message are the firm's own words about itself. */
-  it('logs the request without the phone number or the message', async () => {
+  /** The message is the firm's own words about itself. */
+  it('logs the request without the message', async () => {
     const s = await stubs();
     s.resolveMembership!.mockResolvedValue(owner);
     s.requestPartnerConversation!.mockResolvedValue('inq-3');
@@ -404,14 +404,23 @@ describe('asking about Partner', () => {
 
     await postPartnerInquiry(deps({ log: (e) => logged.push(e) }), await bearer(), {
       mesaj: 'Gizli bir şey yazdım',
-      telefon: '+90 555 000 00 00',
       tahminiKullanici: 15,
     });
 
     const line = JSON.stringify(logged);
-    expect(line).not.toContain('555');
     expect(line).not.toContain('Gizli');
     expect(logged[0]).toMatchObject({ event: 'partner_inquiry_raised', expectedSeats: 15 });
+  });
+
+  /** No phone number is kept (2026-09-13); one sent anyway is refused, not stored. */
+  it('refuses a phone number rather than storing it', async () => {
+    const s = await stubs();
+    s.resolveMembership!.mockResolvedValue(owner);
+
+    const response = await postPartnerInquiry(deps(), await bearer(), { telefon: '+90 555 000 00 00' });
+
+    expect(response.status).toBe(400);
+    expect(s.requestPartnerConversation).not.toHaveBeenCalled();
   });
 
   it('refuses a lawyer, since entering a commercial conversation is the owner’s', async () => {
