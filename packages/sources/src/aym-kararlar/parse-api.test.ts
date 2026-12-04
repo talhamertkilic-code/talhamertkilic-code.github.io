@@ -6,11 +6,11 @@ import {
   aymDetailRequestBody,
   aymIdFromUrl,
   aymListRequestBody,
-  htmlToText,
   looksLikeAymList,
   parseAymList,
   readAymDecision,
 } from './parse-api.js';
+import { htmlToText } from '../announcement.js';
 
 function fixture(name: string): string {
   return readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');

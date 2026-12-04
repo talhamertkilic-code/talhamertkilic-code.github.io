@@ -30,6 +30,19 @@ export interface AnnouncementItem {
   unitTr: string | null;
   /** A link to a PDF is read differently from a link to a page. */
   isPdf: boolean;
+  /**
+   * The item's own content, when the list already carried it.
+   *
+   * Some institutions publish through an API whose list response includes each
+   * post in full - MASAK's WordPress endpoint returns the whole announcement
+   * body alongside its title. Fetching the item again to read what is already in
+   * hand would be a request per item spent to learn nothing, against a host we
+   * promised to be light on. So the list hands the body over, and the pass reads
+   * it without asking.
+   *
+   * Absent - the normal case - the item is fetched from its URL.
+   */
+  inlineHtml?: string;
 }
 
 /* ------------------------------------------------------------------ *
@@ -178,4 +191,39 @@ export function officialRefIn(text: string): string | null {
   const matches = [...decodeEntities(text).matchAll(/\b(20\d{2})[/-](\d{1,5})\b/g)];
   const last = matches.at(-1);
   return last ? `${last[1]}/${last[2]}` : null;
+}
+
+/**
+ * HTML to text, without breaking words the institution split.
+ *
+ * The Court's editor emits formatting as adjacent inline spans, and it splits
+ * words across them: "ileri sürülerek" arrives as
+ * `<span>sür</span><span>ül</span><span>erek</span>`. Replacing every tag with a
+ * space - the usual shortcut, and the first version of this - produces
+ * "ileri sür ül erek".
+ *
+ * That is not cosmetic here. Every claim in a summary is verified by finding its
+ * quote verbatim in this text. The model quotes the sentence as a reader sees
+ * it, "ileri sürülerek", which does not appear in "sür ül erek" - so correct
+ * summaries fail verification, and the failures look like the model's fault.
+ *
+ * So inline tags vanish without a trace, and only block-level tags become
+ * line breaks.
+ */
+export function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(?:p|div|li|tr|h[1-6]|table|ul|ol)>/gi, '\n')
+      .replace(/<(?:p|div|li|tr|h[1-6]|table|ul|ol)\b[^>]*>/gi, '')
+      // Inline tags: removed outright. This is the line that keeps words whole.
+      .replace(/<[^>]+>/g, ''),
+  )
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line, i, lines) => line !== '' || (i > 0 && lines[i - 1] !== ''))
+    .join('\n')
+    .trim();
 }

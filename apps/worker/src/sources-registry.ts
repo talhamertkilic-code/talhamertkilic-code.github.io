@@ -1,4 +1,7 @@
 import {
+  hmbPortalListUrl,
+  looksLikeHmbPortalPosts,
+  parseHmbPortalPosts,
   AYM_API,
   aymDetailRequestBody,
   aymIdFromUrl,
@@ -157,6 +160,48 @@ export const ANNOUNCEMENT_SOURCES: readonly AnnouncementSourceSpec[] = [
         : null;
     },
     readItem: (body) => readAymDecision(new TextDecoder('utf-8').decode(body)),
+  },
+  {
+    key: 'masak',
+    nameTr: 'Mali Suçları Araştırma Kurulu',
+    // AML and counter-terrorist-financing guidance, the annual administrative
+    // penalty amounts, and the typologies a bank's compliance team is expected
+    // to know. A firm advising any obliged party - banks, payment institutions,
+    // exchanges, notaries, lawyers themselves - reads this or answers for it.
+    //
+    // Filed under the browser channel: every page is a 78-character shell.
+    // Rendering it showed the application reads its lists from a public JSON
+    // endpoint that answers a plain GET, and each post arrives with its full
+    // body - so one request per pass reads the whole list, where a browser would
+    // have spent a render plus a request per item.
+    indexes: [
+      {
+        url: hmbPortalListUrl('https://masak.hmb.gov.tr', 'duyurular'),
+        labelTr: 'Duyurular',
+      },
+    ],
+    parse: parseHmbPortalPosts,
+    looksLikeIndex: looksLikeHmbPortalPosts,
+  },
+  {
+    key: 'hmb',
+    nameTr: 'Hazine ve Maliye Bakanlığı',
+    // The same portal software as MASAK, on its own host. Press notices carry
+    // the borrowing strategy and the auction calendar; ministry notices carry
+    // the rest. Many press notices are a single line and a PDF - the pass
+    // follows the one attachment and reads that.
+    indexes: [
+      {
+        url: hmbPortalListUrl('https://www.hmb.gov.tr', 'basin-duyurulari'),
+        labelTr: 'Basın Duyuruları',
+      },
+      {
+        url: hmbPortalListUrl('https://www.hmb.gov.tr', 'bakanlik-duyurulari'),
+        labelTr: 'Bakanlık Duyuruları',
+      },
+    ],
+    parse: parseHmbPortalPosts,
+    looksLikeIndex: looksLikeHmbPortalPosts,
   },
   {
     key: 'tcmb',

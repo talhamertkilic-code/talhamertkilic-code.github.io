@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { decodeEntities, type AnnouncementItem } from '../announcement.js';
+import { htmlToText, type AnnouncementItem } from '../announcement.js';
 
 /**
  * The Anayasa Mahkemesi decision database, read through its own public API.
@@ -142,41 +142,6 @@ export function readAymDecision(json: string): { title: string | null; bodyText:
     title: entry.kararNo ? `K.${entry.kararNo}` : null,
     bodyText,
   };
-}
-
-/**
- * Decision HTML to text, without breaking words the institution split.
- *
- * The Court's editor emits formatting as adjacent inline spans, and it splits
- * words across them: "ileri sürülerek" arrives as
- * `<span>sür</span><span>ül</span><span>erek</span>`. Replacing every tag with a
- * space - the usual shortcut, and the first version of this - produces
- * "ileri sür ül erek".
- *
- * That is not cosmetic here. Every claim in a summary is verified by finding its
- * quote verbatim in this text. The model quotes the sentence as a reader sees
- * it, "ileri sürülerek", which does not appear in "sür ül erek" - so correct
- * summaries fail verification, and the failures look like the model's fault.
- *
- * So inline tags vanish without a trace, and only block-level tags become
- * line breaks.
- */
-export function htmlToText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(?:p|div|li|tr|h[1-6]|table|ul|ol)>/gi, '\n')
-      .replace(/<(?:p|div|li|tr|h[1-6]|table|ul|ol)\b[^>]*>/gi, '')
-      // Inline tags: removed outright. This is the line that keeps words whole.
-      .replace(/<[^>]+>/g, ''),
-  )
-    .replace(/\u00a0/g, ' ')
-    .replace(/[ \t]+/g, ' ')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line, i, lines) => line !== '' || (i > 0 && lines[i - 1] !== ''))
-    .join('\n')
-    .trim();
 }
 
 function safeJson(text: string): unknown {

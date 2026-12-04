@@ -261,12 +261,12 @@ describe('the kill switch wins races', () => {
   });
 
   it('does not retry a source with no adapter', async () => {
-    // `masak` is in the catalogue and has no adapter: measured 2026-09-11, the
-    // site sends an application shell and its list arrives by script, so it
-    // waits for the browser channel. Picking a key that genuinely has none
-    // matters - this test used to name `spk`, and the day SPK got an adapter the
-    // test started timing out against a real pass instead of asserting anything.
-    const { db } = fakeDb({ key: 'masak' });
+    // A key no adapter will ever have. This test named real sources twice - `spk`,
+    // then `masak` - and broke both times on the day that source got an adapter,
+    // timing out against a real pass instead of asserting anything. What it
+    // tests is catalogue drift, and drift does not need a real institution to
+    // happen to.
+    const { db } = fakeDb({ key: 'katalogda-var-adaptoru-yok' });
     const result = await createCrawlHandler(deps(db), fallback)(
       message({ sourceId: SOURCE_ID, tier: 'in_window' }),
     );

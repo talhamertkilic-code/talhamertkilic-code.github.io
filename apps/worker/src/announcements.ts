@@ -3,6 +3,7 @@ import {
   extractArticle,
   extractPdf,
   looksLikeArticle,
+  readInlineContent,
   type AnnouncementItem,
   type ArticleExtraction,
 } from '@mr/sources';
@@ -307,8 +308,45 @@ export async function runAnnouncementSource(
       continue;
     }
 
-    let fetched = item.isPdf
-      ? await politeFetch(deps, item.url, sourceId, crawlRunId, readPdf)
+    // The body came with the list. Read it without asking again.
+    //
+    // The Hazine ve Maliye portal and MASAK return each post in full inside the
+    // list answer, so a request for the item would be a request per item spent
+    // to learn nothing. Only a post that is a wrapper around one PDF costs a
+    // request, and that request is for the document itself.
+    let inlineAttachment: string | null = null;
+    if (item.inlineHtml !== undefined) {
+      const inline = readInlineContent(item.inlineHtml, item.url);
+
+      if (inline.kind === 'unreadable') {
+        result.outcomes.push({ item, noteTr: inline.reasonTr, summaries: 0, draftIds: [], costUsd: 0 });
+        continue;
+      }
+
+      if (inline.kind === 'text') {
+        const unitOutcome = await processUnit(deps, spec, {
+          item,
+          unit: { url: item.url, title: item.title, text: inline.bodyText },
+          sourceId, styles, classifier, anthropic, bodySource: 'published',
+        });
+        result.totalCostUsd += unitOutcome.costUsd;
+        result.documentsStored += unitOutcome.stored;
+        result.outcomes.push(unitOutcome.outcome);
+        continue;
+      }
+
+      inlineAttachment = inline.url;
+      deps.log({ event: 'following_attachment', source: spec.key, url: inlineAttachment });
+    }
+
+    // Whether what is about to be fetched is a PDF. Not simply `item.isPdf`: an
+    // inline wrapper's attachment is a PDF under an item that is not, and the
+    // wrapper-following below would otherwise read a PDF extraction as a page
+    // and look for links in it.
+    const fetchingPdf = item.isPdf || inlineAttachment !== null;
+
+    let fetched = fetchingPdf
+      ? await politeFetch(deps, inlineAttachment ?? item.url, sourceId, crawlRunId, readPdf)
       : await politeFetch(deps, item.url, sourceId, crawlRunId, (body) => {
           // Kept even when it is not usable prose, so the PDF links survive: the
           // page may be a wrapper whose document is one level down.
@@ -326,7 +364,7 @@ export async function runAnnouncementSource(
     // Exactly one: a page offering three attachments has not told us which is
     // the announcement, and guessing would put the wrong text under the right
     // title. That case is left unread and said out loud.
-    if (!item.isPdf && fetched.ok && !looksLikeArticle(fetched.value as ArticleExtraction)) {
+    if (!fetchingPdf && fetched.ok && !looksLikeArticle(fetched.value as ArticleExtraction)) {
       const attachments = (fetched.value as ArticleExtraction).pdfLinks;
       if (attachments.length === 1) {
         deps.log({ event: 'following_attachment', source: spec.key, url: attachments[0] });

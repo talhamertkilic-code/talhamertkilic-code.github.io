@@ -15,3 +15,5 @@ export * from './ticaret-bakanligi/parse-duyurular.js';
 export * from './turkpatent/parse-duyurular.js';
 export * from './tcmb/parse-basin.js';
 export * from './aym-kararlar/parse-api.js';
+export * from './inline-content.js';
+export * from './hmb-portal/parse-posts.js';
