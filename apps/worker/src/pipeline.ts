@@ -479,7 +479,12 @@ export interface PipelineResult {
   issueNumber: number | null;
   itemsInIndex: number;
   itemsAfterStructuralFilter: number;
+  /** Every item the pass touched, including the ones it could not use. */
   processed: ProcessedItem[];
+  /** Documents this pass put in the database. The number that means "it worked". */
+  documentsStored: number;
+  /** Recognised by content hash and not stored again. */
+  documentsAlreadyKnown: number;
   totalCostUsd: number;
 }
 
@@ -567,6 +572,17 @@ export async function runResmiGazete(
 
   const processed: ProcessedItem[] = [];
   let totalCost = 0;
+  /**
+   * Documents this pass actually put in the database, and ones it recognised.
+   *
+   * Counted rather than inferred from `processed`, which holds every item the
+   * pass touched - the ones that could not be fetched, the scanned PDFs with no
+   * readable text, the ones the classifier dropped as irrelevant. Reporting that
+   * length as `documents_new` is what had crawl_runs claiming three new
+   * documents on a day the table gained none.
+   */
+  let documentsStored = 0;
+  let documentsAlreadyKnown = 0;
 
   for (const item of candidates) {
     // Extraction is the fetch's success test, not a step after it. HTTP said 200
@@ -781,6 +797,8 @@ export async function runResmiGazete(
         retrievedVia: 'structured/a',
         bodyText: extracted.bodyText,
       });
+      if (doc.alreadyKnown) documentsAlreadyKnown += 1;
+      else documentsStored += 1;
 
       await upsertTags(deps.db, {
         documentId: doc.id,
@@ -825,7 +843,7 @@ export async function runResmiGazete(
   await deps.db.execute(sql`
     update crawl_runs
       set finished_at = now(), outcome = 'success', plan_used = 'a',
-          documents_found = ${fihrist.items.length}, documents_new = ${processed.length}
+          documents_found = ${fihrist.items.length}, documents_new = ${documentsStored}
     where id = ${crawlRunId}::uuid
   `);
 
@@ -835,6 +853,8 @@ export async function runResmiGazete(
     itemsInIndex: fihrist.items.length,
     itemsAfterStructuralFilter: relevantItems(fihrist).length,
     processed,
+    documentsStored,
+    documentsAlreadyKnown,
     totalCostUsd: totalCost,
   };
 }

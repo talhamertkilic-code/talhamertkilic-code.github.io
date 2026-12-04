@@ -60,9 +60,20 @@ const ADAPTERS: Record<string, Adapter> = {
         // answer it, and the window learner does the rest on its own schedule.
         maxItems: tier === 'off_window' ? 1 : 5,
       }),
-    describe: (r: { itemsInIndex: number; processed: unknown[]; totalCostUsd: number }) => ({
+    describe: (r: {
+      itemsInIndex: number;
+      processed: unknown[];
+      documentsStored: number;
+      documentsAlreadyKnown: number;
+      totalCostUsd: number;
+    }) => ({
       itemsInIndex: r.itemsInIndex,
-      processed: r.processed.length,
+      // Attempted and produced, separately. `processed` counts everything the
+      // pass touched - unfetchable items, scanned PDFs, classifier drops - so
+      // reporting it alone reads as output when it is only effort.
+      attempted: r.processed.length,
+      stored: r.documentsStored,
+      alreadyKnown: r.documentsAlreadyKnown,
       costUsd: Number(r.totalCostUsd.toFixed(4)),
     }),
   },

@@ -93,6 +93,8 @@ const emptyRun = {
   itemsInIndex: 7,
   itemsAfterStructuralFilter: 4,
   processed: [],
+  documentsStored: 0,
+  documentsAlreadyKnown: 0,
   totalCostUsd: 0,
 };
 
@@ -312,5 +314,59 @@ describe('failures', () => {
     await createCrawlHandler(deps(db), fallback)(message({ sourceId: SOURCE_ID, tier: 'in_window' }));
 
     expect(statements.some((s) => s.includes('mark_source_polled'))).toBe(true);
+  });
+});
+
+/**
+ * What the log line claims the pass achieved.
+ *
+ * Found on the live database: crawl_runs said three new documents on a day the
+ * documents table gained none, because the count was `processed.length` - every
+ * item the pass touched, including the ones it could not fetch, the scanned PDFs
+ * with no readable text, and the ones the classifier dropped as irrelevant.
+ * Effort reported as output, which is the shape of failure this project spends
+ * most of its effort refusing.
+ */
+describe('what the pass reports it produced', () => {
+  const busyRun = {
+    ...emptyRun,
+    // Five items attempted: two stored, one recognised from a previous pass,
+    // two that produced nothing at all.
+    processed: [{}, {}, {}, {}, {}],
+    documentsStored: 2,
+    documentsAlreadyKnown: 1,
+  };
+
+  it('separates what it attempted from what it stored', async () => {
+    const pipeline = await pipelineStub();
+    pipeline.runResmiGazete.mockResolvedValue(busyRun);
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+    const logged: Record<string, unknown>[] = [];
+
+    await createCrawlHandler(deps(db, { log: (e) => logged.push(e) }), fallback)(
+      message({ sourceId: SOURCE_ID, tier: 'in_window' }),
+    );
+
+    const done = logged.find((l) => l['attempted'] !== undefined);
+    expect(done).toMatchObject({ attempted: 5, stored: 2, alreadyKnown: 1 });
+  });
+
+  /** A pass that produced nothing has to say nothing, not five. */
+  it('reports nothing stored when nothing was stored', async () => {
+    const pipeline = await pipelineStub();
+    pipeline.runResmiGazete.mockResolvedValue({
+      ...emptyRun,
+      processed: [{}, {}, {}],
+      documentsStored: 0,
+    });
+    const { db } = fakeDb({ key: 'resmi-gazete' });
+    const logged: Record<string, unknown>[] = [];
+
+    await createCrawlHandler(deps(db, { log: (e) => logged.push(e) }), fallback)(
+      message({ sourceId: SOURCE_ID, tier: 'in_window' }),
+    );
+
+    const done = logged.find((l) => l['attempted'] !== undefined);
+    expect(done).toMatchObject({ attempted: 3, stored: 0 });
   });
 });
