@@ -13,10 +13,16 @@
  *   every page (the footer's "Çerez tercihleri").
  *
  * What the site actually sets today is small, and the registry below says so:
- * the necessary category lists its cookies, and the optional categories are
- * empty. They exist so that adding an analytics tool is one entry here plus a
- * `<ConsentGate>`, and so the tool cannot load before someone agreed to it -
- * not so the banner has something to ask about.
+ * the necessary category and nothing else. Until 2026-10-09 it also listed an
+ * analytics and a marketing category with no tool in either, and the banner
+ * asked visitors to accept or refuse them - a choice that changed nothing. The
+ * Board's principle decision 2026/347 calls consent asked where none is needed
+ * misleading, so the empty categories went, and with nothing optional the notice
+ * only informs (`ASKS_CONSENT`).
+ *
+ * Adding an analytics tool brings the question back by itself: add its category
+ * here with its cookies, wrap its script in `<ConsentGate>` so it cannot load
+ * before someone agreed, and the banner returns to Reddet / Kabul et.
  *
  * The choice lives in one first-party cookie, `mz_cerez`, holding a version,
  * two bits and a timestamp. No identifier, nothing sent anywhere: the cookie
@@ -73,7 +79,9 @@ export const CATEGORIES: readonly CategoryInfo[] = [
       {
         name: CONSENT_COOKIE,
         providerTr: 'Mevzudar (birinci taraf)',
-        purposeTr: 'Çerez tercihinizi hatırlamak. Yalnızca seçiminizi ve tarihini tutar; sizi tanımlayan bir bilgi içermez.',
+        purposeTr:
+          'Çerez bildirimini kapattığınızı (ve varsa tercihinizi) hatırlamak, böylece her sayfada yeniden ' +
+          'sorulmaz. Yalnızca bunu ve tarihini tutar; sizi tanımlayan bir bilgi içermez.',
         durationTr: `${CONSENT_MAX_AGE_DAYS} gün`,
       },
       {
@@ -86,7 +94,9 @@ export const CATEGORIES: readonly CategoryInfo[] = [
         purposeTr:
           'Giriş yaptığınızda oturumunuzu açık tutmak. Çerez değil, tarayıcınızın yerel depolamasında ' +
           'tutulan oturum jetonudur; giriş yapmayan ziyaretçide oluşmaz.',
-        durationTr: 'Çıkış yapana kadar (en çok 30 gün)',
+        // Each refresh issues a new thirty-day token (REFRESH_TOKEN_TTL_SECONDS),
+        // so the limit is thirty days without use, not thirty days in all.
+        durationTr: 'Çıkış yapana kadar; 30 gün hiç kullanılmazsa kendiliğinden biter',
       },
       {
         // lib/letterhead.ts. The firm's logo, name and signature never reach the
@@ -101,23 +111,17 @@ export const CATEGORIES: readonly CategoryInfo[] = [
       },
     ],
   },
-  {
-    key: 'analytics',
-    titleTr: 'Analitik çerezler',
-    descriptionTr: 'Sitenin nasıl kullanıldığını ölçmemize yardımcı olur.',
-    basisTr: 'KVKK m.5/1 (açık rıza)',
-    required: false,
-    cookies: [],
-  },
-  {
-    key: 'marketing',
-    titleTr: 'Pazarlama çerezleri',
-    descriptionTr: 'Size ilgili içerik ve reklam göstermek için kullanılır.',
-    basisTr: 'KVKK m.5/1 (açık rıza)',
-    required: false,
-    cookies: [],
-  },
 ];
+
+/**
+ * Whether there is anything to ask.
+ *
+ * True only when an optional category is registered with at least one cookie or
+ * tool in it. Until then the notice says the site uses only what it needs to
+ * work, with one button that closes it, and the preferences dialog lists what is
+ * stored without switches that would switch nothing.
+ */
+export const ASKS_CONSENT = CATEGORIES.some((category) => !category.required && category.cookies.length > 0);
 
 /** `1.10.1757750400` - version, analytics bit, marketing bit, seconds since epoch. */
 export function serializeChoice(choice: Omit<ConsentChoice, 'decidedAt'>, now: Date = new Date()): string {

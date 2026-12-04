@@ -82,6 +82,30 @@ export function clearSession(): void {
   }
 }
 
+/**
+ * Sign out: this device forgets the session, and the API ends it.
+ *
+ * Until 2026-10-09 "Çıkış yap" only navigated to `/giris?cikis=1`, which said
+ * "Oturumunuz bu cihazda kapandı" and did neither: the session stayed in local
+ * storage, the next visit to /panel walked straight back in, and the refresh
+ * token stayed live for thirty days - on what is often a shared office computer.
+ *
+ * The device forgets first, so a failed request cannot leave anyone signed in.
+ * `POST /cikis` is idempotent and answers 200 for a token that is already dead;
+ * when it cannot be reached the token is still gone from here, and it can no
+ * longer be refreshed by anyone who does not already hold a copy.
+ */
+export async function signOut(): Promise<void> {
+  const session = loadSession();
+  clearSession();
+  if (!session) return;
+  try {
+    await api('/cikis', { method: 'POST', auth: false, body: { yenilemeJetonu: session.refreshToken } });
+  } catch {
+    /* see above: this device has already forgotten it */
+  }
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -199,13 +223,23 @@ async function liveSession(): Promise<Session | null> {
     };
     saveSession(next);
     return next;
-  } catch {
+  } catch (error) {
+    // A dropped connection, a rate limit or a server error says nothing about
+    // the token, which is still good. Until 2026-10-09 those cleared the session
+    // too, so a second without a network signed the person out - not what the
+    // cookie policy promises ("until you sign out").
+    if (error instanceof ApiError && isTransient(error.status)) throw error;
     // The refresh token was spent, revoked, or reused by somebody else - in
     // which case the API has just ended every session on the account. Either
     // way the answer is the same: sign in again.
     clearSession();
     return null;
   }
+}
+
+/** Unreachable, rate-limited or failing on the server's side: try again later, keep the session. */
+function isTransient(status: number): boolean {
+  return status === 0 || status === 429 || status >= 500;
 }
 
 /** What every successful sign-in and registration returns. */

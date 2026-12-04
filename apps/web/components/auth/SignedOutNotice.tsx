@@ -1,6 +1,8 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
+import { signOut } from '@/lib/api';
 
 /**
  * Confirms a sign-out, so the login screen reads as the reason it happened
@@ -12,12 +14,23 @@ import { useSearchParams } from 'next/navigation';
  * "you signed out" would not be true. A third since 2026-10-05: the member
  * changed their password in the panel (`durum=sifre-degisti`), which ends every
  * session, this one included.
+ *
+ * `cikis=1` is also where signing out happens. Every "Çıkış yap" in the panel
+ * links here, and until 2026-10-09 this page only said the session had ended
+ * while the session stayed in local storage and the refresh token stayed live.
+ * `signOut` is idempotent, so a reload of this page or a session already
+ * cleared by the caller costs nothing.
  */
 export function SignedOutNotice() {
   const params = useSearchParams();
   const durum = params.get('durum');
+  const signingOut = params.get('cikis') === '1';
 
-  if (params.get('cikis') === '1') {
+  useEffect(() => {
+    if (signingOut) void signOut();
+  }, [signingOut]);
+
+  if (signingOut) {
     return (
       <p role="status" className="rounded-xl border border-verdict-500/30 bg-verdict-500/[0.06] px-4 py-3 text-[13px] text-text-on-paper">
         Çıkış yaptınız. Oturumunuz bu cihazda kapandı.

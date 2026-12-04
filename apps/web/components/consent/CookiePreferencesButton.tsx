@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { openCookiePreferences } from '@/lib/consent';
+import { ASKS_CONSENT, openCookiePreferences } from '@/lib/consent';
 
 /**
  * Opens the cookie preferences from anywhere on the site.
@@ -11,7 +11,7 @@ import { openCookiePreferences } from '@/lib/consent';
  */
 export function CookiePreferencesButton({
   className = '',
-  children = 'Çerez tercihleri',
+  children = ASKS_CONSENT ? 'Çerez tercihleri' : 'Çerezler',
 }: {
   className?: string;
   children?: ReactNode;

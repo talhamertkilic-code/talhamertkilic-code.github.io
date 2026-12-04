@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CATEGORIES, CONSENT_COOKIE, parseChoice, readConsentCookie, serializeChoice } from './consent';
+import { ASKS_CONSENT, CATEGORIES, CONSENT_COOKIE, parseChoice, readConsentCookie, serializeChoice } from './consent';
 
 /**
  * The stored cookie choice.
@@ -54,6 +54,16 @@ describe('reading the cookie header', () => {
 describe('the registry', () => {
   it('never pre-ticks: only the necessary category is required', () => {
     expect(CATEGORIES.filter((c) => c.required).map((c) => c.key)).toEqual(['necessary']);
+  });
+
+  /**
+   * Until 2026-10-09 the banner asked visitors to accept or refuse an analytics
+   * and a marketing category with nothing in either, so the answer changed
+   * nothing. A category is listed because something in it is stored.
+   */
+  it('lists no category with nothing in it, and asks nothing while nothing is optional', () => {
+    expect(CATEGORIES.filter((c) => c.cookies.length === 0).map((c) => c.key)).toEqual([]);
+    expect(ASKS_CONSENT).toBe(CATEGORIES.some((c) => !c.required));
   });
 
   it('lists the consent cookie itself, so the policy page cannot omit it', () => {

@@ -12,7 +12,7 @@ import {
 } from '@/lib/panel-data';
 import { planAllows, type GatedFeature, type PlanKey } from '@/lib/plan';
 import { planByKey, type Plan } from '@/lib/product';
-import { ApiError, api, clearSession, loadSession } from '@/lib/api';
+import { ApiError, api, clearSession, loadSession, signOut } from '@/lib/api';
 import { UpgradeDialog } from './UpgradeDialog';
 import { DpaDialog } from './DpaDialog';
 import {
@@ -526,8 +526,8 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           pending={pendingLegal}
           onAccept={acceptLegal}
           onSignOut={() => {
-            clearSession();
-            router.push('/giris');
+            void signOut();
+            router.push('/giris?cikis=1');
           }}
         />
       ) : locked ? (
@@ -536,8 +536,8 @@ export function PanelProvider({ children }: { children: ReactNode }) {
           planNameTr={locked.planNameTr}
           endsAt={locked.endsAt}
           onSignOut={() => {
-            clearSession();
-            router.push('/giris');
+            void signOut();
+            router.push('/giris?cikis=1');
           }}
         />
       ) : (

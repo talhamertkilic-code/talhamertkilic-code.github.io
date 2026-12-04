@@ -3,6 +3,7 @@ import { Logo } from '@/components/ui/Logo';
 import { HomeLink } from './HomeLink';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
 import { COMPANY } from '@/lib/company';
+import { ASKS_CONSENT } from '@/lib/consent';
 import { CONTACT } from '@/lib/product';
 import { GUIDES } from '@/lib/guides';
 import { localePath, type Locale } from '@/lib/i18n';
@@ -101,7 +102,8 @@ export function SiteFooter({ copy, locale }: { copy: SiteCopy; locale: Locale })
               {copy.footer.rights(new Date().getFullYear(), COMPANY.legalNameTr ?? COMPANY.brandTr)}
             </p>
             <CookiePreferencesButton className="underline-offset-4 transition-colors duration-300 hover:text-text-on-ink hover:underline">
-              {copy.footer.cookiePreferences}
+              {/* "Preferences" only while there is something to prefer. */}
+              {ASKS_CONSENT ? copy.footer.cookiePreferences : copy.cookies.titleNecessaryOnly}
             </CookiePreferencesButton>
             <Link href="/yasal/kvkk-basvuru" className="underline-offset-4 transition-colors duration-300 hover:text-text-on-ink hover:underline">
               {copy.footer.kvkkRequest}

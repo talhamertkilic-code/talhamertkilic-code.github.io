@@ -45,9 +45,9 @@ const { chromium } = require('playwright');
 
 const SITE = process.env['E2E_SITE'] ?? 'http://localhost:3000';
 // The API is reached through the page's own fetch, from the browser, because that
-// is the call this script exists to test. Nothing here talks to it directly.
+// is the call this script exists to test. The one direct call - asking whether a
+// signed-out refresh token still works - is also made from inside the page.
 const API = process.env['E2E_API'] ?? 'http://localhost:3001';
-void API;
 const stamp = Date.now().toString(36);
 const user = `probe_e2e_${stamp}`;
 const password = 'e2e-probe-sifresi-uzun-1';
@@ -80,9 +80,12 @@ async function visit(path) {
   return r?.status() ?? 0;
 }
 
-/** Decline the non-essential cookies, the way the privacy rule says to. */
+/**
+ * Close the cookie notice: decline when it asks (an optional tool is
+ * registered), or acknowledge when it only informs (necessary cookies only).
+ */
 async function settleCookies() {
-  const reject = page.getByRole('button', { name: /^Reddet$/ }).first();
+  const reject = page.getByRole('button', { name: /^(Reddet|Tamam)$/ }).first();
   if (await reject.count()) {
     await reject.click().catch(() => {});
     await page.waitForTimeout(300);
@@ -109,7 +112,20 @@ async function passLegalGate() {
 try {
   // -------------------------------------------------------------- registration
   await visit('/kayit?paket=solo&donem=monthly');
+
+  // ------------------------------------------------------- the cookie notice
+  // Necessary cookies only, so it informs and does not ask (2026-10-09): until
+  // then it asked visitors to accept categories with nothing in them.
+  const notice = page.getByRole('region', { name: 'Çerez bildirimi' });
+  check('çerez notu yalnızca gerekli çerezleri söylüyor',
+    /yalnızca çalışması için gerekli/i.test((await notice.textContent().catch(() => '')) ?? ''));
+  check('çerez notunda boş bir onay sorusu yok',
+    (await notice.getByRole('button', { name: /^Kabul et$/ }).count()) === 0);
   await settleCookies();
+  const consentCookie = (await context.cookies()).find((c) => c.name === 'mz_cerez');
+  check('"Tamam" notun görüldüğünü hatırlıyor', Boolean(consentCookie), consentCookie?.value ?? 'çerez yok');
+  await visit('/kayit?paket=solo&donem=monthly');
+  check('not ikinci sayfada yeniden çıkmıyor', (await notice.count()) === 0);
 
   await page.locator('#kullaniciAdi').fill(user);
   await page.locator('#sifre').fill(password);
@@ -214,6 +230,33 @@ try {
     check('giriş isteği API tarafina gitti', Boolean(signInCall?.includes(':3001')), signInCall ?? 'yok');
     check('giriş kabul edildi', Boolean(signInCall?.endsWith('-> 200')), signInCall ?? '');
   }
+
+  // ----------------------------------------------------------------- sign out
+  // Until 2026-10-09 "Çıkış yap" only navigated here and said the session had
+  // ended; the session stayed in local storage and /panel walked straight back in.
+  const before = await page.evaluate(() => window.localStorage.getItem('mevzudar.session'));
+  check('girişten sonra oturum kaydı var', Boolean(before));
+  await visit('/giris?cikis=1'); // the href of every "Çıkış yap" in the panel
+  await page.waitForTimeout(1500);
+  check('çıkış oturum kaydını siliyor',
+    (await page.evaluate(() => window.localStorage.getItem('mevzudar.session'))) === null);
+  check('çıkış sunucuda oturumu kapatıyor', apiCalls.some((c) => c.includes('/cikis') && c.endsWith('-> 200')),
+    apiCalls.filter((c) => c.includes('/cikis')).join(', ') || 'POST /cikis görülmedi');
+  if (before) {
+    const { refreshToken } = JSON.parse(before);
+    const status = await page.evaluate(async ([api, token]) => {
+      const r = await fetch(`${api}/oturum/yenile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ yenilemeJetonu: token }),
+      });
+      return r.status;
+    }, [API, refreshToken]);
+    check('çıkıştan sonra eski yenileme jetonu işe yaramıyor', status === 401, `HTTP ${status}`);
+  }
+  await visit('/panel');
+  await page.waitForTimeout(2000);
+  check('çıkıştan sonra panel girişe yönlendiriyor', page.url().includes('/giris'), page.url());
 } finally {
   console.log('\n--- konsol hataları ---');
   console.log(consoleErrors.length === 0 ? '(yok)' : [...new Set(consoleErrors)].slice(0, 12).join('\n'));

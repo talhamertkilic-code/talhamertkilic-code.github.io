@@ -121,6 +121,46 @@ describe('what counts as a successful answer', () => {
   });
 
   /** An HTML error page from a proxy is the same problem wearing a 502. */
+  /**
+   * The session survives a dropped connection. A refresh that never reached the
+   * API, or reached it while it was failing, says nothing about the token - and
+   * clearing it there signed the person out for a second without a network.
+   */
+  it.each([
+    ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server error', () => Promise.resolve({ ok: false, status: 503, text: async () => '{"error":"x"}' })],
+  ])('keeps the stored session when the refresh is %s', async (_label, answer) => {
+    process.env['NEXT_PUBLIC_API_ORIGIN'] = 'https://api.mevzudar.test';
+    const expired = JSON.stringify({
+      accessToken: 'a', refreshToken: 'r', expiresAt: '2020-01-01T00:00:00Z', username: 'avukat',
+    });
+    const removeItem = vi.fn();
+    vi.stubGlobal('window', {
+      location: { origin: ORIGIN, hostname: 'panel.mevzudar.test' },
+      localStorage: { getItem: () => expired, setItem: () => undefined, removeItem },
+    });
+    vi.stubGlobal('fetch', vi.fn(answer));
+
+    await expect(api('/ben')).rejects.toBeInstanceOf(ApiError);
+    expect(removeItem).not.toHaveBeenCalled();
+  });
+
+  it('ends the session when the API refuses the refresh token', async () => {
+    process.env['NEXT_PUBLIC_API_ORIGIN'] = 'https://api.mevzudar.test';
+    const expired = JSON.stringify({
+      accessToken: 'a', refreshToken: 'r', expiresAt: '2020-01-01T00:00:00Z', username: 'avukat',
+    });
+    const removeItem = vi.fn();
+    vi.stubGlobal('window', {
+      location: { origin: ORIGIN, hostname: 'panel.mevzudar.test' },
+      localStorage: { getItem: () => expired, setItem: () => undefined, removeItem },
+    });
+    mockFetch('{"error":"Oturum geçersiz."}', { status: 401 });
+
+    await expect(api('/ben')).rejects.toThrow(/Oturumunuz sona ermiş/);
+    expect(removeItem).toHaveBeenCalledWith('mevzudar.session');
+  });
+
   it('does not mistake a proxy error page for an API error message', async () => {
     process.env['NEXT_PUBLIC_API_ORIGIN'] = 'https://api.mevzudar.test';
     mockFetch('<html><head><title>502 Bad Gateway</title></head></html>', { status: 502 });

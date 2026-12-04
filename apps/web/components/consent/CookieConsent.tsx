@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Dialog, DialogButton } from '@/components/ui/Dialog';
-import { CATEGORIES, OPEN_PREFERENCES_EVENT, saveChoice, type OptionalCategory } from '@/lib/consent';
+import { ASKS_CONSENT, CATEGORIES, OPEN_PREFERENCES_EVENT, saveChoice, type OptionalCategory } from '@/lib/consent';
 import { COOKIE_COPY, type CookieCopy } from '@/lib/copy/cookies';
 import { LOCALE_TAG, localeFromPathname, type Locale } from '@/lib/i18n';
 import { useConsent } from './useConsent';
@@ -24,6 +24,10 @@ import { useConsent } from './useConsent';
  *
  * The notice sits in the root layout, which is shared by all three languages,
  * so it reads its own from the path - as the skip link does.
+ *
+ * With nothing optional in use (`ASKS_CONSENT` false) there is nothing to
+ * accept or refuse, and the notice says so: one sentence and "Tamam", which
+ * stores that it was seen so it is not shown on every page.
  */
 export function CookieConsent() {
   const { ready, choice } = useConsent();
@@ -48,28 +52,34 @@ export function CookieConsent() {
           className="anim-rise fixed inset-x-3 bottom-3 z-[70] rounded-[18px] border border-white/12 bg-ink-850/96 p-5 text-text-on-ink shadow-[0_30px_90px_-30px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:max-w-[400px]"
         >
           <p className="text-[13.5px] leading-[1.6] text-text-on-ink-muted">
-            {text.noticeBefore}
+            {ASKS_CONSENT ? text.noticeBefore : text.noticeNecessaryOnly}
             <Link href="/yasal/cerez-politikasi" className="text-text-on-ink underline underline-offset-4">
               {text.policy}
             </Link>
             {text.noticeAfter}
           </p>
 
-          <div className="mt-4 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setPreferencesOpen(true)}
-              className="mr-auto text-[12.5px] text-text-on-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-text-on-ink"
-            >
-              {text.settings}
-            </button>
-            <ChoiceButton onClick={() => saveChoice({ analytics: false, marketing: false })}>
-              {text.reject}
-            </ChoiceButton>
-            <ChoiceButton onClick={() => saveChoice({ analytics: true, marketing: true })}>
-              {text.accept}
-            </ChoiceButton>
-          </div>
+          {ASKS_CONSENT ? (
+            <div className="mt-4 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPreferencesOpen(true)}
+                className="mr-auto text-[12.5px] text-text-on-ink-muted underline underline-offset-4 transition-colors duration-200 hover:text-text-on-ink"
+              >
+                {text.settings}
+              </button>
+              <ChoiceButton onClick={() => saveChoice({ analytics: false, marketing: false })}>
+                {text.reject}
+              </ChoiceButton>
+              <ChoiceButton onClick={() => saveChoice({ analytics: true, marketing: true })}>
+                {text.accept}
+              </ChoiceButton>
+            </div>
+          ) : (
+            <div className="mt-4 flex justify-end">
+              <ChoiceButton onClick={() => saveChoice({ analytics: false, marketing: false })}>{text.ok}</ChoiceButton>
+            </div>
+          )}
         </section>
       )}
 
@@ -112,7 +122,8 @@ function PreferencesDialog({
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState(initial);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // Open on what is stored when there is nothing to choose: the list is the whole point then.
+  const [expanded, setExpanded] = useState<string | null>(ASKS_CONSENT ? null : 'necessary');
 
   function commit(next: Record<OptionalCategory, boolean>) {
     saveChoice(next);
@@ -125,11 +136,11 @@ function PreferencesDialog({
       onClose={onClose}
       tone="ink"
       size="lg"
-      title={text.title}
+      title={ASKS_CONSENT ? text.title : text.titleNecessaryOnly}
       description={
         <>
-          {text.description}
-          {decidedAt && (
+          {ASKS_CONSENT ? text.description : text.descriptionNecessaryOnly}
+          {ASKS_CONSENT && decidedAt && (
             <span className="cite mt-2 block">
               {text.lastChoice(
                 decidedAt.toLocaleDateString(LOCALE_TAG[locale], {
@@ -143,17 +154,23 @@ function PreferencesDialog({
         </>
       }
       footer={
-        <>
+        ASKS_CONSENT ? (
+          <>
+            <DialogButton tone="ink" onClick={() => commit({ analytics: false, marketing: false })}>
+              {text.rejectAll}
+            </DialogButton>
+            <DialogButton tone="ink" onClick={() => commit(selection)}>
+              {text.save}
+            </DialogButton>
+            <DialogButton tone="ink" onClick={() => commit({ analytics: true, marketing: true })}>
+              {text.acceptAll}
+            </DialogButton>
+          </>
+        ) : (
           <DialogButton tone="ink" onClick={() => commit({ analytics: false, marketing: false })}>
-            {text.rejectAll}
+            {text.close}
           </DialogButton>
-          <DialogButton tone="ink" onClick={() => commit(selection)}>
-            {text.save}
-          </DialogButton>
-          <DialogButton tone="ink" onClick={() => commit({ analytics: true, marketing: true })}>
-            {text.acceptAll}
-          </DialogButton>
-        </>
+        )
       }
     >
       <ul className="space-y-3">

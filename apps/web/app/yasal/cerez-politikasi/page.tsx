@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { CompanyName, LegalPage } from '@/components/legal/LegalPage';
 import { CookiePreferencesButton } from '@/components/consent/CookiePreferencesButton';
-import { CATEGORIES, CONSENT_MAX_AGE_DAYS } from '@/lib/consent';
+import { ASKS_CONSENT, CATEGORIES, CONSENT_MAX_AGE_DAYS } from '@/lib/consent';
 
 export const metadata: Metadata = {
   title: 'Çerez Politikası',
@@ -28,16 +28,19 @@ export default function CookiePolicyPage() {
           Rehberi’ne göre hazırlanmıştır.
         </p>
       }
-      version="1.0"
+      version="1.1"
       aside={
-        <CookiePreferencesButton className="w-full rounded-full bg-ink-900 px-4 py-2.5 text-[13px] font-semibold text-text-on-ink transition-transform hover:-translate-y-0.5">
-          Çerez tercihlerimi değiştir
-        </CookiePreferencesButton>
+        // A preferences button only while there is something to prefer.
+        ASKS_CONSENT ? (
+          <CookiePreferencesButton className="w-full rounded-full bg-ink-900 px-4 py-2.5 text-[13px] font-semibold text-text-on-ink transition-transform hover:-translate-y-0.5">
+            Çerez tercihlerimi değiştir
+          </CookiePreferencesButton>
+        ) : undefined
       }
       sections={[
         {
           id: 'cerez-nedir',
-          title: 'Çerez nedir',
+          title: 'Çerez nedir?',
           content: (
             <p>
               Çerez, bir sitenin tarayıcınıza kaydettiği küçük bir metin dosyasıdır. Aynı amaçla kullanılan yerel
@@ -48,7 +51,7 @@ export default function CookiePolicyPage() {
         },
         {
           id: 'kullandiklarimiz',
-          title: 'Kullandığımız çerezler',
+          title: 'Hangi çerezleri, hangi amaçla kullanıyoruz?',
           content: (
             <>
               {CATEGORIES.map((category) => (
@@ -92,8 +95,22 @@ export default function CookiePolicyPage() {
           ),
         },
         {
+          id: 'zorunlu-mu',
+          title: 'Çerez kullanımı zorunlu mu?',
+          content: (
+            <p>
+              Yalnızca zorunlu olanlar: onlar olmadan çerez bildirimi her sayfada yeniden çıkar, panelde oturumunuz
+              açık tutulamaz ve girdiğiniz antet dışa aktarımlarda kullanılamaz. Bu yüzden izninize bağlı
+              değildirler.{' '}
+              {ASKS_CONSENT
+                ? 'Diğer çerezler zorunlu değildir; yalnızca izin verirseniz kullanılır, reddetmeniz siteyi ya da paneli kullanmanızı engellemez.'
+                : 'Bu sitede zorunlu olmayan çerez yoktur: ölçüm ya da reklam çerezi kullanmıyoruz. Böyle bir araç eklersek, kullanmadan önce izninizi sorarız.'}
+            </p>
+          ),
+        },
+        {
           id: 'ucuncu-taraflar',
-          title: 'Üçüncü taraf siteler',
+          title: 'Üçüncü taraf çerezi var mı?',
           content: (
             <p>
               Mevzudar’a girmek için başka bir sağlayıcının sayfasına geçmezsiniz: giriş adı ve şifre
@@ -105,8 +122,8 @@ export default function CookiePolicyPage() {
         },
         {
           id: 'tercih',
-          title: 'Tercihinizi nasıl yönetirsiniz',
-          content: (
+          title: 'Çerezleri nasıl kontrol edebilir veya silebilirsiniz?',
+          content: ASKS_CONSENT ? (
             <>
               <p>
                 Siteye ilk girişinizde zorunlu olmayan çerezler için izninizi sorarız; “Reddet” ve “Kabul et” eşit
@@ -120,6 +137,20 @@ export default function CookiePolicyPage() {
               <p>
                 Çerezleri tarayıcınızın ayarlarından da silebilir ya da engelleyebilirsiniz; zorunlu çerezleri
                 engellerseniz giriş yapamayabilirsiniz.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                Zorunlu olmayan çerez kullanmadığımız için sizden bir izin istemeyiz. İlk girişinizde yalnızca
+                bilgilendirme notu çıkar; “Tamam” dediğinizde not {CONSENT_MAX_AGE_DAYS} gün boyunca yeniden
+                gösterilmez.
+              </p>
+              <p>
+                Her kaydı kendiniz silebilirsiniz: panelde <strong>Çıkış yap</strong> oturum kaydını bu tarayıcıdan
+                siler ve oturumu sunucuda da kapatır; antet ekranındaki <strong>Temizle</strong> antedi siler.
+                Tarayıcınızın ayarlarından çerezleri ve site verilerini de silebilir ya da engelleyebilirsiniz; o
+                zaman panele yeniden giriş yapmanız ve antedi yeniden girmeniz gerekir.
               </p>
             </>
           ),
