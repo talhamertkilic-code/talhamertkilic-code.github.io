@@ -61,6 +61,7 @@ import {
   patchNotificationSettings,
 } from './notification-routes.js';
 import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relevance-routes.js';
+import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery-settings-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { getMe, postSignUp, type OnboardingDeps } from './onboarding-routes.js';
 import {
@@ -660,6 +661,18 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             return;
           }
           send(res, await postDraftRecipient(product, req.headers.authorization, draftId, body));
+          return;
+        }
+      }
+
+      // When and in which colour the firm's client emails go out.
+      if (url.pathname === '/ayarlar/gonderim') {
+        if (method === 'GET') {
+          send(res, await getDeliverySettingsRoute(product, req.headers.authorization));
+          return;
+        }
+        if (method === 'PATCH') {
+          send(res, await patchDeliverySettingsRoute(product, req.headers.authorization, await readJsonBody(req)));
           return;
         }
       }

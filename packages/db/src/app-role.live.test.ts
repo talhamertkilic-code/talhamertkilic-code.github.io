@@ -10,6 +10,7 @@ import { calendarFeedItems, hasCalendarFeed, listCalendar, setCalendarFeed } fro
 import { importClients } from './client-import.js';
 import { addClient, listClients, removeClient, updateClient } from './clients.js';
 import { createDatabase, type Database } from './client.js';
+import { getDeliverySettings, setDeliverySettings } from './delivery-settings.js';
 import { discardDraft, draftRecipients, listDrafts } from './draft-inbox.js';
 import { editDraft, getDraftView } from './drafts.js';
 import { exportSubjectData, recordDsrRequest } from './dsr.js';
@@ -230,6 +231,8 @@ describe.skipIf(!handles)('a firm’s first day, on the production connection', 
       await setNotificationPreference(tx, firm.orgId, firm.userId, { cadence: 'immediate' });
       await listMembers(tx, firm.orgId);
       await inviteMember(tx, firm.orgId, firm.userId, { email: 'meslektas@probe.test', role: 'lawyer' });
+      expect((await getDeliverySettings(tx, firm.orgId)).digestCadence).toBe('daily');
+      await setDeliverySettings(tx, firm.orgId, { digestCadence: 'weekly', digestWeekday: 5, brandColor: '#1f4e79' });
       await getSendingDomain(tx, firm.orgId, 'gonderim.mevzudar.test');
       await setSendingDomain(tx, firm.orgId, 'bulten.buro-probe.test');
       await recordDsrRequest(tx, firm.orgId, { type: 'access', subjectEmail: 'yatirimci@probe.test', actorUserId: firm.userId });

@@ -110,8 +110,17 @@ export const orgDeliverySettings = pgTable('org_delivery_settings', {
    * question that is legally not ours.
    */
   privacyNoticeUrl: text('privacy_notice_url'),
-  /** Signature block appended to every client email, in Turkish. */
-  signatureTr: text('signature_tr'),
+  /**
+   * `daily` at `digest_hour_local`, or `weekly` on `digest_weekday` (ISO,
+   * Monday = 1) at the same hour. Critical items go out on approval either way.
+   */
+  digestCadence: text('digest_cadence').notNull().default('daily'),
+  digestWeekday: integer('digest_weekday').notNull().default(5),
+  /**
+   * The one letterhead element held: a colour. No signature, name or address
+   * (red line 6) - the message comes from the firm's own mailbox.
+   */
+  brandColor: text('brand_color'),
   ...timestamps,
 });
 

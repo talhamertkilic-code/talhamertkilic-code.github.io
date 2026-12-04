@@ -145,6 +145,29 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
+    id: 'web-sitesi',
+    title: 'Onayladığım yazıyı web sitemde nasıl yayımlarım?',
+    body: (
+      <>
+        <p>
+          Onaylanan yazıda <strong>Web sitesi için dışa aktar</strong>’a basın. <strong>Metni kopyala</strong>, yazıyı
+          başlıkları, listesi ve kaynak bağlantısıyla panoya alır. WordPress’te yeni yazı açın, başlığı başlık alanına,
+          metni içerik alanına yapıştırın; Wix, Squarespace ve Webflow’un metin kutusunda da aynı şekilde çalışır.
+          Metin sitenizin yazı tipini ve renklerini alır, yayımlamadan önce orada istediğiniz gibi düzenlersiniz.
+        </p>
+        <p>
+          Siteniz Markdown kullanıyorsa (Hugo, Jekyll, Astro, Ghost) <strong>Markdown</strong>’u, sitenizi bir ajans ya da
+          çalışanınız yönetiyorsa antetli <strong>Word</strong> dosyasını gönderin. Haftanın yazılarını tek yazıda
+          toplamak için <Link href="/panel/derleme">Haftalık derleme</Link> sayfasını kullanın.
+        </p>
+        <p>
+          Sitenize biz bir şey yayımlamayız; sitenizin şifresini de istemeyiz. Antetiniz (logo, büro adı, imza) yalnızca
+          kendi tarayıcınızda saklanır: <Link href="/panel/ayarlar#antet">Ayarlar → Antet</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
     id: 'paketler',
     title: 'Solo ile Büro arasındaki fark ne?',
     body: (

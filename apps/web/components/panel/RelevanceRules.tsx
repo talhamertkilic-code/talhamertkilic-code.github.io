@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { CURRENT_USER } from '@/lib/panel-data';
 import { subjectLabelTr, type RelevanceRule } from '@/lib/relevance';
-import { useRelevance } from './RelevanceContext';
+import { useInbox } from './InboxContext';
 
 /**
  * The rules a firm accepted, and the suggestions it said no to - each one
@@ -16,15 +16,15 @@ function formatDate(iso: string): string {
 }
 
 export function RelevanceRules() {
-  const relevance = useRelevance();
+  const inbox = useInbox();
   const [note, setNote] = useState<string | null>(null);
   const canDecide = CURRENT_USER.role !== 'assistant';
-  const active = relevance.rules.filter((r) => r.state === 'active');
-  const declined = relevance.rules.filter((r) => r.state === 'declined');
+  const active = inbox.rules.filter((r) => r.state === 'active');
+  const declined = inbox.rules.filter((r) => r.state === 'declined');
 
   function toggle(rule: RelevanceRule) {
     const next = rule.state === 'active' ? 'declined' : 'active';
-    const { moved } = relevance.setRuleState(rule.id, next);
+    const { moved } = inbox.setRuleState(rule.id, next);
     const label = subjectLabelTr(rule);
     setNote(
       next === 'active'
@@ -54,7 +54,7 @@ export function RelevanceRules() {
       ) : (
         <ul className="mt-5 divide-y divide-black/6">
           {[...active, ...declined].map((rule) => {
-            const held = relevance.heldBy(rule.id);
+            const held = inbox.heldBy(rule.id);
             return (
               <li key={rule.id} className="flex flex-wrap items-center gap-4 py-3.5 first:pt-0">
                 <div className="min-w-0 flex-1 basis-[240px]">

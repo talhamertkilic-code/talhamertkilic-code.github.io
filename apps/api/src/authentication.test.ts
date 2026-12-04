@@ -28,6 +28,7 @@ import {
 import { getDomainSettings, putDomainSettings, verifyDomain } from './domain-routes.js';
 import { getNotificationSettings, patchNotificationSettings } from './notification-routes.js';
 import { getRelevance, patchRelevanceRule, postRelevanceDecision } from './relevance-routes.js';
+import { getDeliverySettingsRoute, patchDeliverySettingsRoute } from './delivery-settings-routes.js';
 import { getLegislationUpdates } from './legislation-routes.js';
 import { exportSubject, eraseSubject } from './dsr-routes.js';
 import { getMe } from './onboarding-routes.js';
@@ -126,6 +127,9 @@ const endpoints: Record<string, () => Promise<unknown>> = {
   'GET /ayarlar/oncelik': () => getRelevance(deps, NOTHING),
   'POST /ayarlar/oncelik': () => postRelevanceDecision(deps, NOTHING, {}),
   'PATCH /ayarlar/oncelik/:id': () => patchRelevanceRule(deps, NOTHING, ID, {}),
+
+  'GET /ayarlar/gonderim': () => getDeliverySettingsRoute(deps, NOTHING),
+  'PATCH /ayarlar/gonderim': () => patchDeliverySettingsRoute(deps, NOTHING, {}),
 
   'GET /mevzuat/guncellenenler': () => getLegislationUpdates(deps, NOTHING, new URLSearchParams()),
 

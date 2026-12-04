@@ -39,9 +39,11 @@ describe('escaping', () => {
     expect(htmlBody).toContain('&lt;img');
   });
 
-  it('escapes a signature without letting it carry markup', () => {
-    const { htmlBody } = render({ signatureTr: 'Saygılarımızla<script>x</script>' });
-    expect(htmlBody).not.toContain('<script>');
+  it('puts only a real colour into a style attribute', () => {
+    expect(render({ brandColor: '#1f4e79' }).htmlBody).toContain('border-top:3px solid #1f4e79');
+    const hostile = render({ brandColor: 'red;background:url(https://x.test/p)' }).htmlBody;
+    expect(hostile).not.toContain('url(');
+    expect(hostile).not.toContain('border-top:3px');
   });
 
   it('handles the ampersand-first ordering, so escaping is not applied twice', () => {
@@ -215,5 +217,31 @@ describe('the digest in English', () => {
   it('escapes English text like any other model output', () => {
     const { htmlBody } = render({ language: 'en', entries: [{ ...english, bodyEn: '<img src=x onerror=alert(1)>' }] });
     expect(htmlBody).not.toContain('<img');
+  });
+});
+
+describe('a weekly compilation', () => {
+  const weekly = (over: Partial<DigestInput> = {}) => render({ cadence: 'weekly', ...over });
+
+  it('says "this week" in the subject and the opening, even for one item', () => {
+    const out = weekly();
+    expect(out.subjectTr).toBe('Bu haftanın mevzuat değişiklikleri — 8 Eylül 2026');
+    expect(out.textBody).toContain('Bu hafta sizi ilgilendirdiğini düşündüğümüz bir mevzuat değişikliğini');
+  });
+
+  it('keeps "Acil" in front when one of the week’s items is critical', () => {
+    expect(weekly({ entries: [entry, { ...entry, isCritical: true }] }).subjectTr).toMatch(/^Acil: Bu haftanın/);
+  });
+
+  it('reads as this week in English too', () => {
+    const out = weekly({ language: 'en' });
+    expect(out.subjectTr).toBe("This week's regulatory updates — 8 September 2026");
+    expect(out.textBody).toContain('a regulatory change this week');
+  });
+
+  it('holds no signature: the letter names nobody we store', () => {
+    const { htmlBody, textBody } = render({ brandColor: '#1f4e79' });
+    expect(htmlBody).not.toContain('white-space:pre-line');
+    expect(textBody.split('\n').at(-1)).toContain('abonelik/tok');
   });
 });

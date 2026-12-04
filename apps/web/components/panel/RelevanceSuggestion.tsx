@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { CURRENT_USER } from '@/lib/panel-data';
 import { subjectLabelTr, suggestionSentenceTr, type Suggestion } from '@/lib/relevance';
-import { useRelevance } from './RelevanceContext';
+import { useInbox } from './InboxContext';
 
 /**
  * The question the inbox asks once a pattern shows - and only asks.
@@ -14,14 +14,14 @@ import { useRelevance } from './RelevanceContext';
  * question makes sense, not a week later on a settings page nobody opens.
  */
 export function RelevanceSuggestion({ suggestion, tone = 'inbox' }: { suggestion: Suggestion; tone?: 'inbox' | 'rail' }) {
-  const relevance = useRelevance();
+  const inbox = useInbox();
   // Where the card outlives the question (the review rail), it answers in place;
   // in the inbox it leaves with the question and the inbox says what happened.
   const [done, setDone] = useState(false);
   const label = subjectLabelTr(suggestion);
   const canDecide = CURRENT_USER.role !== 'assistant';
 
-  if (done && relevance.notice) return <DecisionNotice text={relevance.notice} />;
+  if (done && inbox.notice) return <DecisionNotice text={inbox.notice} />;
 
   return (
     <section
@@ -42,7 +42,7 @@ export function RelevanceSuggestion({ suggestion, tone = 'inbox' }: { suggestion
             <button
               type="button"
               onClick={() => {
-                relevance.decide(suggestion, true);
+                inbox.decide(suggestion, true);
                 setDone(true);
               }}
               className="rounded-full bg-ink-900 px-4 py-2.5 text-[13px] font-semibold text-text-on-ink transition-colors hover:bg-ink-800"
@@ -52,7 +52,7 @@ export function RelevanceSuggestion({ suggestion, tone = 'inbox' }: { suggestion
             <button
               type="button"
               onClick={() => {
-                relevance.decide(suggestion, false);
+                inbox.decide(suggestion, false);
                 setDone(true);
               }}
               className="rounded-full border border-black/15 px-4 py-2.5 text-[13px] text-text-on-paper-muted transition-colors hover:border-black/30 hover:text-text-on-paper"

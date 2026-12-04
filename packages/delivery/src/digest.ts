@@ -37,11 +37,17 @@ export interface DigestInput {
   /** The client's language. English readers get English around every entry. */
   language?: 'tr' | 'en';
   /**
-   * The firm's own sign-off, shown verbatim - and the only place the firm is
-   * named in the body. No firm name is stored (2026-09-13); the message comes
-   * from the firm's own address, and the signature is theirs to write.
+   * The firm's colour: a thin rule above the letter and the colour of its links.
+   * The whole of the letterhead we hold - no name, address or signature is
+   * stored (red line 6); the message comes from the firm's own mailbox and
+   * carries its name from there.
    */
-  signatureTr?: string | null;
+  brandColor?: string | null;
+  /**
+   * `weekly` for a firm that sends one compilation a week: the subject and the
+   * opening say "this week" rather than naming a day.
+   */
+  cadence?: 'daily' | 'weekly';
   /**
    * The firm's KVKK privacy notice, rendered when present.
    *
@@ -118,15 +124,29 @@ export function digestSubject(
   entries: readonly DigestEntry[],
   now: Date = new Date(),
   language: 'tr' | 'en' = 'tr',
+  cadence: 'daily' | 'weekly' = 'daily',
 ): string {
-  if (language === 'en') return englishSubject(entries, now);
+  if (language === 'en') return englishSubject(entries, now, cadence);
   const first = entries[0];
+  if (cadence === 'weekly') {
+    const head = `Bu haftanın mevzuat değişiklikleri — ${formatDate(now)}`;
+    return entries.some((e) => e.isCritical) ? `Acil: ${head}` : head;
+  }
   if (entries.length === 1 && first) {
     return first.isCritical ? `Acil: ${first.title}` : first.title;
   }
   const critical = entries.some((e) => e.isCritical);
   const head = `${entries.length} mevzuat değişikliği — ${formatDate(now)}`;
   return critical ? `Acil: ${head}` : head;
+}
+
+/**
+ * A colour for a style attribute, or nothing. The database already refuses
+ * anything but lower-case hex; this is the second lock on the same door, since
+ * a value that reaches `style="…"` unchecked is markup.
+ */
+export function brandColorOrNull(value: string | null | undefined): string | null {
+  return value && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : null;
 }
 
 export function renderDigest(input: DigestInput): RenderedDigest {
@@ -137,17 +157,18 @@ export function renderDigest(input: DigestInput): RenderedDigest {
   // it is their words rather than a field we made them fill in.
   const greeting = 'Merhaba,';
 
+  const weekly = input.cadence === 'weekly';
   const intro =
     input.entries.length === 1
       // A letter from their lawyer, not a newsletter. "Bülten" and "abonelik"
       // are the words a marketing list uses, and a client who reads them stops
       // reading the message as advice - which is the whole thing the firm is
       // paying for.
-      ? 'Sizi ilgilendirdiğini düşündüğümüz bir mevzuat değişikliğini bilginize sunarız:'
-      : `Sizi ilgilendirdiğini düşündüğümüz ${input.entries.length} mevzuat değişikliğini bilginize sunarız:`;
+      ? `${weekly ? 'Bu hafta sizi' : 'Sizi'} ilgilendirdiğini düşündüğümüz bir mevzuat değişikliğini bilginize sunarız:`
+      : `${weekly ? 'Bu hafta sizi' : 'Sizi'} ilgilendirdiğini düşündüğümüz ${input.entries.length} mevzuat değişikliğini bilginize sunarız:`;
 
   return {
-    subjectTr: digestSubject(input.entries, now),
+    subjectTr: digestSubject(input.entries, now, 'tr', input.cadence ?? 'daily'),
     textBody: renderText(input, greeting, intro),
     htmlBody: renderHtml(input, greeting, intro),
   };
@@ -178,7 +199,6 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
     parts.push('');
   }
 
-  if (input.signatureTr) parts.push(input.signatureTr, '');
   // Required by ETK and, just as practically, by the reader: somebody who cannot
   // find the way out uses the spam button instead, and that lands on the firm's
   // own domain reputation rather than ours.
@@ -193,7 +213,16 @@ function renderText(input: DigestInput, greeting: string, intro: string): string
   return parts.join('\n');
 }
 
+/** The letterhead's one line, and the link colour that goes with it. */
+function brandStyles(input: DigestInput): { rule: string; link: string } {
+  const color = brandColorOrNull(input.brandColor);
+  return color
+    ? { rule: `border-top:3px solid ${color};padding-top:20px;`, link: ` style="color:${color}"` }
+    : { rule: '', link: '' };
+}
+
 function renderHtml(input: DigestInput, greeting: string, intro: string): string {
+  const brand = brandStyles(input);
   const items = input.entries
     .map((entry) => {
       const meta = [
@@ -220,7 +249,7 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
         `<h2 style="font-size:16px;margin:0 0 8px">${escapeHtml(entry.title)}</h2>`,
         body,
         `<p style="margin:0;font-size:13px;color:#555">${meta} &middot; `,
-        `<a href="${safeHref(entry.sourceUrl)}">Resmî metni görüntüle</a></p>`,
+        `<a href="${safeHref(entry.sourceUrl)}"${brand.link}>Resmî metni görüntüle</a></p>`,
         '</li>',
       ].join('');
     })
@@ -228,13 +257,10 @@ function renderHtml(input: DigestInput, greeting: string, intro: string): string
 
   return [
     '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;',
-    'font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px">',
+    `font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px;${brand.rule}">`,
     `<p>${escapeHtml(greeting)}</p>`,
     `<p>${escapeHtml(intro)}</p>`,
     `<ol style="padding-left:18px;margin:24px 0">${items}</ol>`,
-    input.signatureTr
-      ? `<p style="white-space:pre-line">${escapeHtml(input.signatureTr)}</p>`
-      : '',
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
     'Bu bilgilendirmeleri almak istemiyorsanız ',
@@ -261,8 +287,12 @@ function formatDateEn(date: Date): string {
  * are counted. The Turkish title never leads an English subject line - an
  * English reader deciding whether to open it cannot read it.
  */
-function englishSubject(entries: readonly DigestEntry[], now: Date): string {
+function englishSubject(entries: readonly DigestEntry[], now: Date, cadence: 'daily' | 'weekly' = 'daily'): string {
   const first = entries[0];
+  if (cadence === 'weekly') {
+    const head = `This week's regulatory updates — ${formatDateEn(now)}`;
+    return entries.some((e) => e.isCritical) ? `Urgent: ${head}` : head;
+  }
   if (entries.length === 1 && first) {
     const head = first.subjectEn ?? first.title;
     return first.isCritical ? `Urgent: ${head}` : head;
@@ -282,10 +312,12 @@ function englishSubject(entries: readonly DigestEntry[], now: Date): string {
  * title, because it is the name the client will be asked about.
  */
 function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
+  const brand = brandStyles(input);
+  const week = input.cadence === 'weekly' ? ' this week' : '';
   const intro =
     input.entries.length === 1
-      ? 'We would like to bring to your attention a regulatory change we believe is relevant to you:'
-      : `We would like to bring to your attention ${input.entries.length} regulatory changes we believe are relevant to you:`;
+      ? `We would like to bring to your attention a regulatory change${week} we believe is relevant to you:`
+      : `We would like to bring to your attention ${input.entries.length} regulatory changes${week} we believe are relevant to you:`;
 
   const text: string[] = ['Hello,', '', intro, ''];
   for (const [index, entry] of input.entries.entries()) {
@@ -302,7 +334,6 @@ function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
     if (entry.publishedAt) text.push(`   Published: ${formatDateEn(entry.publishedAt)}`);
     text.push(`   ${entry.sourceUrl}`, '', '---', '');
   }
-  if (input.signatureTr) text.push(input.signatureTr, '');
   text.push(`To stop receiving these updates, use this one-click link: ${input.unsubscribeUrl}`);
   if (input.privacyNoticeUrl) text.push('', `How your personal data is processed: ${input.privacyNoticeUrl}`);
 
@@ -332,7 +363,7 @@ function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
         `<p style="margin:0 0 10px;font-size:13px;color:#555">Official title (Turkish): <span lang="tr">${escapeHtml(entry.title)}</span></p>`,
         body,
         `<p style="margin:0;font-size:13px;color:#555">${meta} &middot; `,
-        `<a href="${safeHref(entry.sourceUrl)}">View the official text</a></p>`,
+        `<a href="${safeHref(entry.sourceUrl)}"${brand.link}>View the official text</a></p>`,
         '</li>',
       ].join('');
     })
@@ -340,11 +371,10 @@ function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
 
   const html = [
     '<div lang="en" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;',
-    'font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px">',
+    `font-size:15px;line-height:1.6;color:#1a1a1a;max-width:640px;${brand.rule}">`,
     '<p>Hello,</p>',
     `<p>${escapeHtml(intro)}</p>`,
     `<ol style="padding-left:18px;margin:24px 0">${items}</ol>`,
-    input.signatureTr ? `<p style="white-space:pre-line">${escapeHtml(input.signatureTr)}</p>` : '',
     '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">',
     '<p style="font-size:12px;color:#777">',
     `To stop receiving these updates, <a href="${safeHref(input.unsubscribeUrl)}">unsubscribe with one click</a>.`,
@@ -355,5 +385,5 @@ function renderEnglish(input: DigestInput, now: Date): RenderedDigest {
     '</div>',
   ].join('');
 
-  return { subjectTr: englishSubject(input.entries, now), textBody: text.join('\n'), htmlBody: html };
+  return { subjectTr: englishSubject(input.entries, now, input.cadence ?? 'daily'), textBody: text.join('\n'), htmlBody: html };
 }

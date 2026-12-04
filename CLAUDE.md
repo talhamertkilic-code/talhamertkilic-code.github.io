@@ -36,7 +36,10 @@ değişiklik yanlıştır — kural değil.
    de sınırlı; serbest metin profil alanı açılmaz); kullanıcıdan yalnızca e-posta. **Ad tutulmaz** — ne
    müvekkilin, ne kullanıcının, ne büronun (2026-09-13, `20260913140000_no_names`).
    Telefon (`20260913150000`), adres, vergi numarası, fatura bilgisi de
-   tutulmaz; ödeme ve fatura ödeme kuruluşunda kalır. Pazarlama e-postası yok. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
+   tutulmaz; ödeme ve fatura ödeme kuruluşunda kalır. İmza da tutulmaz
+   (`20260914140000`): büro kimliğinden sunucuda yalnızca marka rengi durur;
+   logo, büro adı ve imza (antet) kullanıcının tarayıcısında kalır ve web/Word
+   dışa aktarımı orada üretilir (`apps/web/lib/letterhead.ts`). Pazarlama e-postası yok. Şemaya da başka alan eklenmez ki sonradan doldurulamasın:
    tutulmayan veri çalınamaz.
 7. **Gmail okuma ve taslak scope'ları istenmez** — `gmail.readonly`, `gmail.modify`,
    `gmail.compose`, `https://mail.google.com/`. Sadece `gmail.send` (Google

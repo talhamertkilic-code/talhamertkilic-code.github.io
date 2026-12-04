@@ -8,7 +8,7 @@ import { CURRENT_USER } from '@/lib/panel-data';
 import { PLANS } from '@/lib/product';
 import type { GatedFeature, PlanKey } from '@/lib/plan';
 import { usePanel } from './PanelContext';
-import { useRelevance } from './RelevanceContext';
+import { useInbox } from './InboxContext';
 
 /**
  * The working panel's shell.
@@ -46,6 +46,7 @@ const NAV: NavItem[] = [
     exact: true,
   },
   { href: '/panel/takvim', label: 'Uyum takvimi', icon: CalendarIcon },
+  { href: '/panel/derleme', label: 'Haftalık derleme', icon: CompilationIcon },
   { href: '/panel/muvekkiller', label: 'Müvekkiller', icon: ClientIcon, feature: 'clients' },
   { href: '/panel/kaynaklar', label: 'Kaynaklar', icon: SourceIcon },
   { href: '/panel/uyeler', label: 'Ekip', icon: TeamIcon },
@@ -73,7 +74,7 @@ export function Shell({
   const panel = usePanel();
   // What is waiting on a decision - the number the inbox header says too. Not
   // what the firm's own rules moved aside: that waits in its own tab.
-  const waiting = useRelevance().waiting;
+  const waiting = useInbox().waiting;
 
   return (
     <div className="min-h-screen bg-paper-100 [color-scheme:light] lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
@@ -392,6 +393,15 @@ function CalendarIcon({ active }: IconProps) {
       <rect x="2.6" y="3.6" width="11.8" height="10.8" rx="1.6" stroke={stroke(active)} strokeWidth="1.4" />
       <path d="M2.6 7h11.8M5.8 2.2v2.6M11.2 2.2v2.6" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
       <path d="M6 10.4h1.4M9.6 10.4H11" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function CompilationIcon({ active }: IconProps) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 17 17" fill="none" aria-hidden>
+      <rect x="3.2" y="2.4" width="10.6" height="12.2" rx="1.4" stroke={stroke(active)} strokeWidth="1.4" />
+      <path d="M5.8 5.6h5.4M5.8 8.4h5.4M5.8 11.2h3.2" stroke={stroke(active)} strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   );
 }

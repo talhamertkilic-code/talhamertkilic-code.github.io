@@ -11,6 +11,7 @@ import {
   type PublishedChange,
 } from '@/lib/panel-data';
 import { englishFor, englishIsStale, type EnglishText } from '@/lib/english';
+import { articleFrom, englishArticleFrom } from '@/lib/export/from-panel';
 import { discardReason, subjectLabelTr, type Suggestion } from '@/lib/relevance';
 import { summaryFor } from '@/lib/summaries';
 import type { TargetDocument } from '@/lib/targeting';
@@ -20,7 +21,8 @@ import { StylePicker } from './StylePicker';
 import { RecipientPicker, chosenRecipients, type RecipientSelection } from './RecipientPicker';
 import { usePanel } from './PanelContext';
 import { DiscardDialog } from './DiscardDialog';
-import { useRelevance } from './RelevanceContext';
+import { ExportDialog } from './ExportDialog';
+import { useInbox } from './InboxContext';
 import { RelevanceSuggestion } from './RelevanceSuggestion';
 
 type Lens = GeneratedSummary['audience'];
@@ -57,11 +59,19 @@ const LENS_LABEL: Record<Lens, string> = {
  * 2) and it should be read at the moment it is given.
  */
 export function ReviewChange({ change }: { change: PublishedChange }) {
-  const [summary, setSummary] = useState<GeneratedSummary>(change.flash);
+  const inbox = useInbox();
+  // An approved draft opens on the words that were approved, not on the flash
+  // bulletin it started from.
+  const [initial] = useState(() => inbox.approvalOf(change));
+  const [summary, setSummary] = useState<GeneratedSummary>(() =>
+    initial && initial.style !== change.flash.style
+      ? summaryFor(change, initial.style, change.suggestedAudience === 'none' ? 'practice' : change.suggestedAudience === 'entrepreneur' ? 'entrepreneur' : 'investor')
+      : change.flash,
+  );
   const [generating, setGenerating] = useState<string | null>(null);
-  const [produced, setProduced] = useState<string[]>(['flash']);
-  const [body, setBody] = useState(change.flash.bodyTr);
-  const [subject, setSubject] = useState(change.flash.subjectTr);
+  const [produced, setProduced] = useState<string[]>(() => (initial ? [...new Set(['flash', initial.style])] : ['flash']));
+  const [body, setBody] = useState(initial?.body ?? change.flash.bodyTr);
+  const [subject, setSubject] = useState(initial?.subject ?? change.flash.subjectTr);
   const [editing, setEditing] = useState(false);
   // English, for clients who read English: the shared machine translation, the
   // firm's own English once saved, and when each language was last touched.
@@ -87,14 +97,16 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
   const practiceOnly = change.suggestedAudience === 'none';
   const [selection, setSelection] = useState<RecipientSelection>({ removed: new Set(), added: new Set() });
   const [confirming, setConfirming] = useState(false);
-  const [approved, setApproved] = useState<null | { at: Date; count: number; queued: boolean }>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [exporting, setExporting] = useState(false);
   // The suggestion this discard completed, asked right here rather than later.
   const [followUp, setFollowUp] = useState<Suggestion | null>(null);
   const panel = usePanel();
-  const relevance = useRelevance();
-  const closed = relevance.closedOf(change);
-  const demotedBy = relevance.demotedBy(change);
+  const closed = inbox.closedOf(change);
+  // Held by the inbox rather than here, so an approval outlives this screen: the
+  // inbox tab, the weekly compilation and a return visit all see it.
+  const approved = inbox.approvalOf(change);
+  const demotedBy = inbox.demotedBy(change);
   const delivers = panel.allows('delivery') && !practiceOnly;
 
   // The lens the summary is written through. A document for both audiences is
@@ -311,8 +323,10 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 )}
                 <button
                   type="button"
+                  disabled={approved !== null}
+                  title={approved ? 'Onaylanan metin değiştirilemez; onay bu metni kapsadı.' : undefined}
                   onClick={() => (lang === 'en' ? setEditingEnglish((v) => !v) : setEditing((v) => !v))}
-                  className="rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03]"
+                  className="rounded-lg border border-black/12 px-3 py-1.5 text-[12.5px] text-text-on-paper transition-colors duration-200 hover:border-black/25 hover:bg-black/[0.03] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
                 >
                   {(lang === 'en' ? editingEnglish : editing) ? 'Düzenlemeyi bitir' : 'Düzenle'}
                 </button>
@@ -559,6 +573,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
           </section>
 
           {/* --------------------------- style picker -------------------------- */}
+          {!approved && (
           <section className="rounded-card border border-black/8 bg-paper-50 p-6">
             <h3 className="display text-[17px] text-text-on-paper">Başka bir biçimde yaz</h3>
             <p className="mt-1.5 max-w-[62ch] text-[13px] leading-[1.65] text-text-on-paper-muted">
@@ -575,6 +590,7 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               />
             </div>
           </section>
+          )}
         </div>
 
         {/* ------------------------------ right rail ------------------------- */}
@@ -657,12 +673,21 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 {!delivers
                   ? 'Taslak onaylandı ve arşive alındı.'
                   : approved.queued
-                    ? `${approved.count} müvekkile gönderim kuyruğa alındı.`
-                    : `${approved.count} müvekkile gönderim, posta kutusu bağlanınca başlayacak.`}
+                    ? `${approved.recipients ?? chosen.length} müvekkile gönderim kuyruğa alındı.`
+                    : `${approved.recipients ?? chosen.length} müvekkile gönderim, posta kutusu bağlanınca başlayacak.`}
               </p>
               <p className="cite mt-1.5 text-text-on-paper-muted">
-                {formatDateTimeTr(approved.at.toISOString())} · {summary.styleNameTr}
+                {formatDateTimeTr(approved.at)} · {approved.styleNameTr}
               </p>
+              {/* The firm's website is where many of these end up: the approved
+                  words, ready to paste, edited there as the firm already does. */}
+              <button
+                type="button"
+                onClick={() => setExporting(true)}
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-ink-900 px-4 py-2.5 text-[13px] font-semibold text-text-on-ink transition-colors hover:bg-ink-800"
+              >
+                Web sitesi için dışa aktar
+              </button>
               {delivers && !approved.queued && (
                 <button
                   type="button"
@@ -705,7 +730,19 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
               <button
                 type="button"
                 disabled={(delivers && chosen.length === 0) || generating !== null || englishBlocks}
-                onClick={() => (delivers ? setConfirming(true) : setApproved({ at: new Date(), count: 0, queued: false }))}
+                onClick={() =>
+                  delivers
+                    ? setConfirming(true)
+                    : inbox.approve(change, {
+                        at: new Date().toISOString(),
+                        subject,
+                        body,
+                        style: summary.style,
+                        styleNameTr: summary.styleNameTr,
+                        recipients: 0,
+                        queued: false,
+                      })
+                }
                 className="seal-gradient glass-sweep mt-4 flex w-full items-center justify-center rounded-full px-5 py-3.5 text-[14.5px] font-semibold text-white transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_14px_38px_-14px_rgba(246,27,49,0.65)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0 disabled:hover:shadow-none"
               >
                 <span className="relative z-10">
@@ -745,11 +782,20 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
           )}
         </aside>
 
+        {exporting && approved && (
+          <ExportDialog
+            turkish={articleFrom(change, { subject: approved.subject, body: approved.body })}
+            english={englishArticleFrom(change, approved.style)}
+            accent={panel.delivery.brandColor}
+            onClose={() => setExporting(false)}
+          />
+        )}
+
         {discarding && (
           <DiscardDialog
             onClose={() => setDiscarding(false)}
             onDiscard={(reason, note) => {
-              setFollowUp(relevance.discard(change, reason, note));
+              setFollowUp(inbox.discard(change, reason, note));
               setDiscarding(false);
             }}
           />
@@ -771,7 +817,15 @@ export function ReviewChange({ change }: { change: PublishedChange }) {
                 <DialogButton
                   variant="primary"
                   onClick={() => {
-                    setApproved({ at: new Date(), count: chosen.length, queued: panel.mailbox !== null });
+                    inbox.approve(change, {
+                      at: new Date().toISOString(),
+                      subject,
+                      body,
+                      style: summary.style,
+                      styleNameTr: summary.styleNameTr,
+                      recipients: chosen.length,
+                      queued: panel.mailbox !== null,
+                    });
                     setConfirming(false);
                   }}
                 >

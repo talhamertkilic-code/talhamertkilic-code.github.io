@@ -20,9 +20,9 @@ import {
 } from '@/lib/relevance';
 
 /**
- * What the inbox has learned, shared by every screen that shows it: the inbox
- * tabs and the rail's count, the review screen's "İlgilendirmiyor", and the
- * rules in Settings.
+ * The state of the firm's drafts, shared by every screen that shows it: the
+ * inbox tabs and the rail's count, the review screen's approval and
+ * "İlgilendirmiyor", the weekly compilation, and the rules in Settings.
  *
  * Fed by the stand-in data today. Wired to the API, `discard` is
  * `POST /taslaklar/:id/reddet` (whose reply carries the suggestions), `decide`
@@ -37,11 +37,26 @@ export interface Closed {
   at: string;
 }
 
+/** What a lawyer approved: the text as it stood, and when. */
+export interface Approval {
+  at: string;
+  subject: string;
+  body: string;
+  /** The summary style's key, for the English that goes with it. */
+  style: string;
+  styleNameTr: string;
+  /** Clients the approval covers; null for an example approved before this session. */
+  recipients: number | null;
+  queued: boolean;
+}
+
 interface RelevanceState {
   rules: RelevanceRule[];
   suggestions: Suggestion[];
   statusOf: (change: PublishedChange) => DraftStatus;
   closedOf: (change: PublishedChange) => Closed | null;
+  approvalOf: (change: PublishedChange) => Approval | null;
+  approve: (change: PublishedChange, approval: Approval) => void;
   /** The rule holding an open publication in low priority, or null. */
   demotedBy: (change: PublishedChange) => RelevanceRule | null;
   /** Open and not moved aside - the number the rail and the header show. */
@@ -61,13 +76,13 @@ interface RelevanceState {
   heldBy: (ruleId: string) => number;
 }
 
-const RelevanceContext = createContext<RelevanceState | null>(null);
+const InboxContext = createContext<RelevanceState | null>(null);
 
 const OPEN: readonly DraftStatus[] = ['pending_review', 'edited'];
 
 function lowOpen(
   rules: readonly RelevanceRule[],
-  closed: Record<string, Closed>,
+  closed: Record<string, unknown>,
 ): Map<string, RelevanceRule> {
   const out = new Map<string, RelevanceRule>();
   for (const change of CHANGES) {
@@ -86,15 +101,18 @@ function movedBetween(before: Map<string, RelevanceRule>, after: Map<string, Rel
   return moved;
 }
 
-export function RelevanceProvider({ children }: { children: ReactNode }) {
+export function InboxProvider({ children }: { children: ReactNode }) {
   const [rules, setRules] = useState<RelevanceRule[]>(RELEVANCE_RULES);
   const [decisions, setDecisions] = useState<Decision[]>(DECISIONS);
   const [closed, setClosed] = useState<Record<string, Closed>>({});
   const [notice, setNotice] = useState<string | null>(null);
+  const [approvals, setApprovals] = useState<Record<string, Approval>>({});
 
   const now = useMemo(() => new Date(STAND_IN_NOW), []);
   const suggestions = useMemo(() => suggestionsFrom(decisions, rules, now), [decisions, rules, now]);
-  const low = useMemo(() => lowOpen(rules, closed), [rules, closed]);
+  // Closed or approved in this session: no longer waiting, so no longer low.
+  const decidedIds = useMemo(() => ({ ...closed, ...approvals }), [closed, approvals]);
+  const low = useMemo(() => lowOpen(rules, decidedIds), [rules, decidedIds]);
 
   const discard = useCallback(
     (change: PublishedChange, reason: DiscardReasonKey, note: string) => {
@@ -122,7 +140,7 @@ export function RelevanceProvider({ children }: { children: ReactNode }) {
       };
       const next = [...rules, rule];
       setRules(next);
-      const moved = movedBetween(low, lowOpen(next, closed));
+      const moved = movedBetween(low, lowOpen(next, decidedIds));
       setNotice(
         !accept
           ? 'Tamam, bunu bir daha sormayacağız.'
@@ -132,28 +150,48 @@ export function RelevanceProvider({ children }: { children: ReactNode }) {
       );
       return { moved };
     },
-    [rules, low, closed],
+    [rules, low, decidedIds],
   );
 
   const clearNotice = useCallback(() => setNotice(null), []);
+
+  const approve = useCallback((change: PublishedChange, approval: Approval) => {
+    setApprovals((prev) => ({ ...prev, [change.id]: approval }));
+  }, []);
 
   const setRuleState = useCallback(
     (ruleId: string, state: RelevanceRule['state']) => {
       const next = rules.map((r) => (r.id === ruleId ? { ...r, state, decidedAt: new Date().toISOString() } : r));
       setRules(next);
-      return { moved: movedBetween(low, lowOpen(next, closed)) };
+      return { moved: movedBetween(low, lowOpen(next, decidedIds)) };
     },
-    [rules, low, closed],
+    [rules, low, decidedIds],
   );
 
   const value = useMemo<RelevanceState>(() => {
-    const statusOf = (change: PublishedChange): DraftStatus => (closed[change.id] ? 'discarded' : change.status);
+    const statusOf = (change: PublishedChange): DraftStatus =>
+      closed[change.id] ? 'discarded' : approvals[change.id] ? 'approved' : change.status;
+    const approvalOf = (change: PublishedChange): Approval | null =>
+      approvals[change.id] ??
+      (change.status === 'approved' && change.approvedAt
+        ? {
+            at: change.approvedAt,
+            subject: change.flash.subjectTr,
+            body: change.flash.bodyTr,
+            style: change.flash.style,
+            styleNameTr: change.flash.styleNameTr,
+            recipients: null,
+            queued: true,
+          }
+        : null);
     const open = CHANGES.filter((c) => OPEN.includes(statusOf(c)));
     return {
       rules,
       suggestions,
       statusOf,
       closedOf: (change) => closed[change.id] ?? null,
+      approvalOf,
+      approve,
       demotedBy: (change) => low.get(change.id) ?? null,
       waiting: open.filter((c) => !low.has(c.id)).length,
       lowWaiting: open.filter((c) => low.has(c.id)).length,
@@ -164,13 +202,13 @@ export function RelevanceProvider({ children }: { children: ReactNode }) {
       setRuleState,
       heldBy: (ruleId) => [...low.values()].filter((r) => r.id === ruleId).length,
     };
-  }, [rules, suggestions, closed, low, discard, decide, notice, clearNotice, setRuleState]);
+  }, [rules, suggestions, closed, approvals, low, discard, decide, notice, clearNotice, approve, setRuleState]);
 
-  return <RelevanceContext.Provider value={value}>{children}</RelevanceContext.Provider>;
+  return <InboxContext.Provider value={value}>{children}</InboxContext.Provider>;
 }
 
-export function useRelevance(): RelevanceState {
-  const state = useContext(RelevanceContext);
-  if (!state) throw new Error('useRelevance outside RelevanceProvider');
+export function useInbox(): RelevanceState {
+  const state = useContext(InboxContext);
+  if (!state) throw new Error('useInbox outside InboxProvider');
   return state;
 }

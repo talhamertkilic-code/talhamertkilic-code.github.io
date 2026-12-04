@@ -87,6 +87,8 @@ export interface PublishedChange {
    * and not counted in the "waiting for you" email.
    */
   origin: 'live' | 'backfill';
+  /** When a lawyer approved it; set for the approved examples. */
+  approvedAt?: string;
   title: string;
   sourceNameTr: string;
   sourceDomain: string;
@@ -272,8 +274,9 @@ export const CHANGES: PublishedChange[] = [
   },
   {
     id: 'd-2',
-    status: 'pending_review',
+    status: 'approved',
     origin: 'live',
+    approvedAt: '2026-09-10T16:05:00+03:00',
     title:
       'Veri Sorumluları Siciline Kayıt Yükümlülüğüne İlişkin İstisna Kriterlerinin Belirlenmesi Hakkında Kurul Kararı',
     sourceNameTr: 'Mevzuat Bilgi Sistemi',
@@ -371,8 +374,9 @@ export const CHANGES: PublishedChange[] = [
   },
   {
     id: 'd-4',
-    status: 'pending_review',
+    status: 'approved',
     origin: 'live',
+    approvedAt: '2026-09-11T14:20:00+03:00',
     title: 'Arabuluculuk Asgari Ücret Tarifesinde Değişiklik Yapılmasına Dair Tebliğ',
     sourceNameTr: 'Resmî Gazete',
     sourceDomain: 'resmigazete.gov.tr',

@@ -192,8 +192,13 @@ export interface SendableDelivery extends Record<string, unknown> {
   daily_send_limit: number;
   email_account_id: string;
   sent_today: number;
-  signature_tr: string | null;
   reply_to_address: string | null;
+  /** `#rrggbb`, or null for none. */
+  brand_color: string | null;
+  /** How the delivery is worded: a weekly compilation or an evening digest. */
+  digest_cadence: 'daily' | 'weekly';
+  /** Sent on approval rather than with the digest. */
+  is_immediate: boolean;
   privacy_notice_url: string | null;
   /** The firm's own domain when verified, otherwise ours. */
   unsubscribe_base: string;
@@ -230,8 +235,10 @@ export async function loadSendableDelivery(
         ea.token_key_version,
         ea.scopes_granted,
         ea.daily_send_limit,
-        ods.signature_tr,
         ods.reply_to_address,
+        ods.brand_color,
+        coalesce(ods.digest_cadence, 'daily') as digest_cadence,
+        del.is_immediate,
         ods.privacy_notice_url,
         -- Resolved in SQL so the fallback cannot be forgotten at a call site: a
         -- firm mid-setup would otherwise get a link to a domain that does not

@@ -12,7 +12,7 @@ import {
 } from '@/lib/panel-data';
 import { subjectLabelTr, type RelevanceRule } from '@/lib/relevance';
 import { LICENSE_LABELS_TR, LICENSE_SHORT_TR, TOPIC_LABELS_TR } from '@/lib/taxonomy';
-import { useRelevance } from './RelevanceContext';
+import { useInbox } from './InboxContext';
 import { DecisionNotice, RelevanceSuggestion } from './RelevanceSuggestion';
 
 /**
@@ -45,22 +45,22 @@ const FILTERS: { key: Filter; label: string }[] = [
 export function ChangeInbox() {
   const [filter, setFilter] = useState<Filter>('pending_review');
   const [query, setQuery] = useState('');
-  const relevance = useRelevance();
-  const { notice, clearNotice } = relevance;
+  const inbox = useInbox();
+  const { notice, clearNotice } = inbox;
   // Said once: leaving the inbox clears it.
   useEffect(() => clearNotice, [clearNotice]);
 
   const matches = useMemo(() => {
     return (change: PublishedChange, key: Filter): boolean => {
-      const status = relevance.statusOf(change);
-      const demoted = relevance.demotedBy(change) !== null;
+      const status = inbox.statusOf(change);
+      const demoted = inbox.demotedBy(change) !== null;
       if (key === 'all') return true;
       if (key === 'low') return demoted;
       // Open work in the normal tabs is what the rules have not moved aside.
       if (key === 'pending_review' || key === 'edited') return status === key && !demoted;
       return status === key;
     };
-  }, [relevance]);
+  }, [inbox]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase('tr');
@@ -89,9 +89,9 @@ export function ChangeInbox() {
           <DecisionNotice text={notice} onDismiss={clearNotice} />
         </div>
       )}
-      {relevance.suggestions.length > 0 && (
+      {inbox.suggestions.length > 0 && (
         <div className="mb-5 space-y-3">
-          {relevance.suggestions.slice(0, 2).map((s) => (
+          {inbox.suggestions.slice(0, 2).map((s) => (
             <RelevanceSuggestion key={`${s.kind}-${s.topic ?? s.sourceNameTr}`} suggestion={s} />
           ))}
         </div>
@@ -161,7 +161,7 @@ export function ChangeInbox() {
         <ul className="space-y-3">
           {visible.map((change) => (
             <li key={change.id}>
-              <ChangeRow change={change} status={relevance.statusOf(change)} demotedBy={relevance.demotedBy(change)} />
+              <ChangeRow change={change} status={inbox.statusOf(change)} demotedBy={inbox.demotedBy(change)} />
             </li>
           ))}
         </ul>

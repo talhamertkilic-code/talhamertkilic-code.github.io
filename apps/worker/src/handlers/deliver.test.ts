@@ -35,6 +35,7 @@ vi.mock('@mr/db', async (importOriginal) => {
     markDeliveryFailed: vi.fn(),
     cancelDelivery: vi.fn(),
     storeRotatedRefreshToken: vi.fn(),
+    digestCadenceOf: vi.fn(),
   };
 });
 
@@ -79,8 +80,10 @@ const sendable = {
   token_key_version: 1,
   scopes_granted: ['https://www.googleapis.com/auth/gmail.send'],
   daily_send_limit: 100,
-  signature_tr: null,
   reply_to_address: null,
+  brand_color: null,
+  digest_cadence: 'daily',
+  is_immediate: false,
   privacy_notice_url: null,
   unsubscribe_base: 'https://example.test',
   sent_today: 0,
@@ -119,6 +122,7 @@ beforeEach(async () => {
   const s = await stubs();
   s['loadSendableDelivery']?.mockResolvedValue(sendable);
   s['loadDeliveryEntries']?.mockResolvedValue([entry]);
+  s['digestCadenceOf']?.mockResolvedValue('daily');
   s['claimDeliveryForSending']?.mockResolvedValue(true);
   s['cancelItemsForDepartedRecipients']?.mockResolvedValue(0);
   s['activeEmailAccountId']?.mockResolvedValue('acc-1');
@@ -382,6 +386,26 @@ describe('bundling a firm’s approved items', () => {
     expect(s['createDelivery']).toHaveBeenCalledTimes(2);
     const firstCall = s['createDelivery']?.mock.calls[0]?.[2] as { itemIds: string[] };
     expect(firstCall.itemIds).toHaveLength(2);
+  });
+
+  it('words a weekly firm’s compilation as the week’s, and an urgent send as itself', async () => {
+    const s = await stubs();
+    s['digestCadenceOf']?.mockResolvedValue('weekly');
+    s['loadPendingItems']?.mockResolvedValue([item('r1', 'Birinci'), item('r1', 'İkinci')]);
+    const db = { execute: vi.fn().mockResolvedValue([]) } as unknown as Database;
+
+    await deliver({ db })(message({ bundleForOrgId: ORG }));
+    const weekly = s['createDelivery']?.mock.calls[0]?.[2] as { subjectTr: string };
+    expect(weekly.subjectTr).toMatch(/^Bu haftanın mevzuat değişiklikleri/);
+
+    s['createDelivery']?.mockClear();
+    s['digestCadenceOf']?.mockClear();
+    s['loadPendingItems']?.mockResolvedValue([{ ...item('r1', 'Acil yönetmelik'), is_critical: true }]);
+    await deliver({ db })(message({ bundleForOrgId: ORG, immediate: true }));
+    const urgent = s['createDelivery']?.mock.calls[0]?.[2] as { subjectTr: string };
+    expect(urgent.subjectTr).toBe('Acil: Acil yönetmelik');
+    // Not even asked: an urgent letter is not part of any rhythm.
+    expect(s['digestCadenceOf']).not.toHaveBeenCalled();
   });
 
   /**

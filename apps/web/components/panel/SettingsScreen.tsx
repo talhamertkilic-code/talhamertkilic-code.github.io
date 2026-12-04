@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { usePanel } from './PanelContext';
+import { FirmIdentity } from './FirmIdentity';
 import { RelevanceRules } from './RelevanceRules';
 
 /**
@@ -165,6 +166,9 @@ export function SettingsScreen() {
           />
         </ul>
       </section>
+
+      {/* ------------------------- firm identity, emails ---------------------- */}
+      <FirmIdentity />
 
       {/* ---------------------------- priority rules ------------------------ */}
       <RelevanceRules />

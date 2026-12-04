@@ -7,7 +7,7 @@ import { planByKey, type Plan } from '@/lib/product';
 import { UpgradeDialog } from './UpgradeDialog';
 import { DpaDialog } from './DpaDialog';
 import { ConnectMailboxDialog } from './ConnectMailboxDialog';
-import { RelevanceProvider } from './RelevanceContext';
+import { InboxProvider } from './InboxContext';
 
 /**
  * The firm the panel is drawn for, and the three dialogs any screen can open.
@@ -25,6 +25,18 @@ import { RelevanceProvider } from './RelevanceContext';
  */
 
 export type MailProvider = 'gmail' | 'microsoft';
+
+/**
+ * How client emails go out - `GET /ayarlar/gonderim` when wired. The colour is
+ * also the accent of the Word exports.
+ */
+export interface DeliverySettings {
+  cadence: 'daily' | 'weekly';
+  /** ISO day of the week, Monday = 1. */
+  weekday: number;
+  hour: number;
+  brandColor: string | null;
+}
 
 export interface Mailbox {
   email: string;
@@ -51,6 +63,8 @@ interface PanelState {
   disconnectMailbox: () => void;
   /** Moves the preview to a package the way the upgrade flow would. */
   upgradeTo: (key: PlanKey) => void;
+  delivery: DeliverySettings;
+  setDelivery: (patch: Partial<DeliverySettings>) => void;
 }
 
 const PanelContext = createContext<PanelState | null>(null);
@@ -62,6 +76,8 @@ export function PanelProvider({ children }: { children: ReactNode }) {
   const [upgradeFeature, setUpgradeFeature] = useState<GatedFeature | null>(null);
   const [dpaRequest, setDpaRequest] = useState<{ then?: () => void } | null>(null);
   const [mailboxOpen, setMailboxOpen] = useState(false);
+  const [delivery, setDeliveryState] = useState<DeliverySettings>({ cadence: 'daily', weekday: 5, hour: 18, brandColor: null });
+  const setDelivery = useCallback((patch: Partial<DeliverySettings>) => setDeliveryState((prev) => ({ ...prev, ...patch })), []);
 
   const plan = planByKey(planKey);
 
@@ -104,13 +120,15 @@ export function PanelProvider({ children }: { children: ReactNode }) {
       openMailbox: () => setMailboxOpen(true),
       disconnectMailbox: () => setMailbox(null),
       upgradeTo,
+      delivery,
+      setDelivery,
     }),
-    [plan, setPreviewPlan, dpaAcceptedAt, mailbox, requireDpa, upgradeTo],
+    [plan, setPreviewPlan, dpaAcceptedAt, mailbox, requireDpa, upgradeTo, delivery, setDelivery],
   );
 
   return (
     <PanelContext.Provider value={value}>
-      <RelevanceProvider>{children}</RelevanceProvider>
+      <InboxProvider>{children}</InboxProvider>
 
       {upgradeFeature && (
         <UpgradeDialog

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { decodeEncryptionKey, openToken, sealToken, type Config } from '@mr/core';
 import {
   activeEmailAccountId,
+  digestCadenceOf,
   cancelDelivery,
   cancelItemsForDepartedRecipients,
   claimDeliveryForSending,
@@ -133,6 +134,9 @@ async function bundle(
   }
 
   const items = await loadPendingItems(deps.db, orgId, { immediateOnly });
+  // A firm on a weekly rhythm gets its compilation worded as one; a critical
+  // item sent on approval is a single urgent letter whatever the rhythm.
+  const cadence = immediateOnly ? 'daily' : await digestCadenceOf(deps.db, orgId);
   const byRecipient = new Map<string, PendingItem[]>();
   for (const item of items) {
     const group = byRecipient.get(item.recipient_id) ?? [];
@@ -153,7 +157,7 @@ async function bundle(
     const result = await createDelivery(deps.db, orgId, {
       recipientId,
       emailAccountId: accountId,
-      subjectTr: digestSubject(group.map(toEntry), new Date(), first.recipient_language === 'en' ? 'en' : 'tr'),
+      subjectTr: digestSubject(group.map(toEntry), new Date(), first.recipient_language === 'en' ? 'en' : 'tr', cadence),
       digestDate,
       isImmediate: immediateOnly,
       itemIds: group.map((i) => i.item_id),
@@ -264,8 +268,9 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     entries: entries.map(toEntry),
     language: entries[0]?.recipient_language === 'en' ? 'en' : 'tr',
     unsubscribeUrl: unsubscribeUrl(delivery.unsubscribe_base, delivery.unsubscribe_token),
-    signatureTr: delivery.signature_tr,
     privacyNoticeUrl: delivery.privacy_notice_url,
+    brandColor: delivery.brand_color,
+    cadence: delivery.is_immediate ? 'daily' : delivery.digest_cadence,
   });
 
   try {
