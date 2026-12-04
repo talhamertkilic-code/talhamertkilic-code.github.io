@@ -8,14 +8,17 @@ import {
   verdict,
   type OperationsSnapshot,
 } from '@/lib/operations';
+import { problemsFrom, verdictFrom, type Problem } from '@/lib/ops-brain';
+import { BusinessPanel, Interventions, Problems, SystemPanel } from './Brain';
 
 /**
- * The robots, on one screen.
+ * The operations brain, on one screen: the whole site, not only the robots.
  *
- * Built for the question actually asked - "did the data come in, and when?" -
- * so the first thing on the page is a sentence answering it, and everything
- * underneath is the evidence. The order is deliberate: what is wrong, then when
- * we last pulled anything, then source by source. A dashboard that opens with a
+ * Built for the question actually asked - "is anything wrong, and what do I do
+ * about it?" - so the first thing on the page is a sentence answering it, then
+ * the problems most urgent first, each with what it means and what can be done,
+ * then the evidence: the system, the firms as numbers, the robots source by
+ * source, and the log of every intervention. A dashboard that opens with a
  * chart makes you hunt for the fault.
  *
  * The token lives in this browser and nowhere else. It is typed once, kept in
@@ -127,7 +130,7 @@ export function OperationsBoard() {
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <p className="eyebrow text-text-on-ink-muted">Operasyon</p>
-          <h1 className="display mt-1 text-[28px] text-text-on-ink">Robotlar ne yaptı?</h1>
+          <h1 className="display mt-1 text-[28px] text-text-on-ink">Arıza paneli</h1>
         </div>
         <p className="cite text-text-on-ink-muted">
           {snapshot ? `okundu ${clock(snapshot.takenAt)}` : loading ? 'okunuyor…' : '—'}
@@ -153,42 +156,48 @@ export function OperationsBoard() {
       )}
 
       {snapshot && (
-        <>
-          <Verdict snapshot={snapshot} now={now} />
-          <Totals snapshot={snapshot} now={now} />
-          {snapshot.alerts.length > 0 && <Alerts snapshot={snapshot} now={now} />}
-          <Sources snapshot={snapshot} now={now} />
-          {snapshot.queues.length > 0 && <Queues snapshot={snapshot} />}
-          <Workers snapshot={snapshot} now={now} />
-        </>
+        <Board snapshot={snapshot} now={now} />
       )}
     </div>
   );
 }
 
-function Verdict({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  const broken = snapshot.findings.length > 0;
+/**
+ * The page in order of urgency. A snapshot from an older API has no `system`;
+ * the robots' view still draws, and the rest waits for the API to catch up.
+ */
+function Board({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
+  const problems = snapshot.system ? problemsFrom(snapshot, now) : [];
   return (
-    <section
-      className={`mt-8 rounded-card border p-6 ${
-        broken ? 'border-seal-500/45 bg-seal-900/20' : 'border-verdict-500/35 bg-verdict-500/[0.06]'
-      }`}
-    >
-      <p className="display text-[22px] text-text-on-ink">
-        {broken ? 'Sistem çalışmıyor.' : 'Sistem çalışıyor.'}
+    <>
+      <Verdict snapshot={snapshot} problems={problems} now={now} />
+      {snapshot.system && <Problems problems={problems} snapshot={snapshot} now={now} />}
+      {snapshot.system && <SystemPanel snapshot={snapshot} now={now} />}
+      <Totals snapshot={snapshot} now={now} />
+      {snapshot.system && <BusinessPanel snapshot={snapshot} />}
+      <Sources snapshot={snapshot} now={now} />
+      {snapshot.queues.length > 0 && <Queues snapshot={snapshot} />}
+      {snapshot.system && <Interventions snapshot={snapshot} now={now} />}
+      <Workers snapshot={snapshot} now={now} />
+    </>
+  );
+}
+
+const VERDICT_TONE = {
+  good: 'border-verdict-500/35 bg-verdict-500/[0.06]',
+  warn: 'border-amber-400/40 bg-amber-400/[0.06]',
+  bad: 'border-seal-500/45 bg-seal-900/20',
+} as const;
+
+function Verdict({ snapshot, problems, now }: { snapshot: OperationsSnapshot; problems: Problem[]; now: Date }) {
+  const { tone, sentence } = verdictFrom(problems);
+  return (
+    <section className={`mt-8 rounded-card border p-6 ${VERDICT_TONE[tone]}`}>
+      <p className="display text-[22px] text-text-on-ink">{sentence}</p>
+      <p className="mt-2 text-[14px] text-text-on-ink-muted">
+        En son {ago(snapshot.totals.lastAttemptAt, now)} tarandı, en son belge{' '}
+        {ago(snapshot.totals.lastDocumentAt, now)} geldi.
       </p>
-      {broken ? (
-        <ul className="mt-3 space-y-1.5 text-[14px] leading-[1.6] text-text-on-ink-muted">
-          {snapshot.findings.map((f) => (
-            <li key={f}>• {f}</li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-2 text-[14px] text-text-on-ink-muted">
-          En son {ago(snapshot.totals.lastAttemptAt, now)} tarandı, en son belge{' '}
-          {ago(snapshot.totals.lastDocumentAt, now)} geldi.
-        </p>
-      )}
     </section>
   );
 }
@@ -222,29 +231,6 @@ function Totals({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) 
           {cell.note && <p className="cite mt-1 text-text-on-ink-muted">{cell.note}</p>}
         </div>
       ))}
-    </section>
-  );
-}
-
-function Alerts({ snapshot, now }: { snapshot: OperationsSnapshot; now: Date }) {
-  return (
-    <section className="mt-8">
-      <h2 className="eyebrow text-text-on-ink-muted">Açık alarmlar</h2>
-      <ul className="mt-3 space-y-2">
-        {snapshot.alerts.map((alert) => (
-          <li key={alert.id} className="rounded-card border border-white/10 bg-ink-850/60 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="cite text-seal-300">{alert.severity.toUpperCase()}</span>
-              <span className="cite text-text-on-ink-muted">
-                {ago(alert.firstSeenAt, now)} · {alert.occurrenceCount}. kez
-                {alert.acknowledged ? ' · üstlenildi' : ''}
-                {alert.notified ? '' : ' · HİÇ GÖNDERİLMEDİ'}
-              </span>
-            </div>
-            <p className="mt-1.5 text-[14px] leading-[1.6] text-text-on-ink">{alert.messageTr}</p>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }

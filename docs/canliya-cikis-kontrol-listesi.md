@@ -1000,6 +1000,60 @@ dikkate almıyor olabilir; gerçek hesapla denenmeli. E-posta hatırlatması
 
 ---
 
+## 6Q. Arıza paneli — operasyonun beyni (2026-09-21)
+
+Kullanıcının isteği: yalnızca veri robotlarının değil, **sitenin bütün
+işleyişinin** görüldüğü; arıza çıktığında onun emriyle Claude'un da çözüme
+ortak olduğu bir "beyin". `/operasyon` sayfası buna dönüştü.
+
+**Göz** — tek ekranda, en üstte tek cümlelik hüküm, altında en acili önce
+sorunlar:
+- Sistem: işçi ve API'nin kendi bildirdiği yapılandırma (para anahtarı, SMTP,
+  Telegram, ölü adam düğmesi, Google/Microsoft), **uyku kesintileri** (işçi
+  kendi donduğunu `sleep-detector.ts` ile algılıyor), veritabanı oturumları
+  (15'lik havuz), boyut, son migration, güvenlik bulguları.
+- Bürolar ve gönderim, **yalnızca sayı**: bürolar, deneme/ödeyen/süresi dolan,
+  müvekkil sayısı, inceleme bekleyen taslak, gönderim (gönderilen, başarısız,
+  takılı, kuyruk dışı), KVKK başvuruları ve yasal süre.
+- Veri: kaynaklar, kuyruklar, işçiler, ölü mektuplar, maliyet (yalnızca operatör).
+
+**El** — `npm run ops:act`: sekiz beyaz listeli müdahale (alarm kapat, kaynağı
+tara/askıya al/aç, devre kesiciyi sıfırla, ölü mektubu yeniden dene, bekleyen
+gönderimi süpür, nöbetçiyi çalıştır). Her biri kendi işleminde çalışır ve
+`ops_interventions`'a **kim, kimin sözüyle, neye, sonuç** olarak yazılır —
+reddedilen ve başarısız olan da. Liste tabloda bir CHECK: yeni bir müdahale
+türü migration ister. Panelden değil terminalden çalışır, bilerek: pano tek
+paylaşımlı anahtarla okunuyor ve o anahtar sızarsa alarmları kapatıp sorunları
+gizleyebilmemeli.
+
+**Hafıza ve rehber** — panelde müdahale günlüğü; her sorun türü için "ne demek,
+ilk nereye bakılır, hangi müdahale" (`apps/web/lib/ops-brain.ts`).
+
+**Devir teslim** — her sorunda **"Claude'a gönder"**: bağlamı, kanıtı, rehberi,
+hazır komutları ve kuralı (önce teşhis, müdahale yalnızca onayla, para yok)
+kopyalar. Kullanıcı bunu Claude Code'a yapıştırır; Claude `--as claude
+--why "<kullanıcının talimatı>"` ile müdahale eder, günlükte görünür.
+
+**Bilinçli kararlar:** panelin içinde model çağrısı yok (para harcamaz); akıl
+kullanıcının kendi Claude Code oturumunda. Kiracı verisi yok (sayılar, bayraklar,
+saatler).
+
+**İlk canlı okuma (2026-09-21):** "Acil bir şey yok; 6 sorun bugün bakılmalı."
+Mevzuat Bilgi Sistemi, HMB ve SGK için sessizlik alarmı (üçü de bugün 11:10'da,
+para anahtarı açıldıktan hemen sonra açılmış — MBS için "3 gündür, normal aralık
+~9 gün" yazıyor; eşiğin altında görünüyor, dedektör incelenmeli), tarama
+kuyruğunda 3 ölü mektup, Partner test talebi, ölü adam düğmesi yok.
+İlk okumada bir de **yanlış ACİL** vardı ve sebebi yeni koddu: para anahtarı
+kapalıyken çeviri kuyruğu bilerek okunmuyor, ama eski nabız satırı "4 saattir
+haber vermiyor" dedirtiyordu. Duraklatılmış işçi artık o rolün satırını
+kaldırıyor.
+
+**Paneli açmak:** `npm run api:dev`, `npm run worker:dev`, sitede
+`/operasyon` → API adresi (yerelde `http://localhost:3000`) ve `.env`'deki
+`OPS_TOKEN`.
+
+---
+
 ## 6C. Ödeme geldiğinde uyulacak kurallar
 
 Ödeme ucu yazıldığında **bu üçü ihlal edilirse paket kapısı açılır.** Şema ve

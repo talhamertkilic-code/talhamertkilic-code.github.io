@@ -6,7 +6,7 @@
  * API directly, so nothing of the data layer - and no database driver - has to
  * be in the bundle.
  *
- * Everything here is about robots and clocks. No firm, no client, no address.
+ * Everything here is counts, flags and clocks. No firm, no client, no address.
  */
 
 export interface SourceActivity {
@@ -21,14 +21,83 @@ export interface SourceActivity {
   frozenUntil: string | null;
 }
 
+/** One intervention, as `ops_interventions` remembers it. */
+export interface Intervention {
+  happenedAt: string;
+  actor: 'operator' | 'claude' | 'telegram';
+  action: string;
+  target: string;
+  reason: string;
+  outcome: 'done' | 'refused' | 'failed';
+  messageTr: string;
+}
+
+/** A frozen stretch the worker noticed in itself (apps/worker/src/sleep-detector.ts). */
+export interface SleepGap {
+  endedAt: string;
+  minutes: number;
+}
+
+/**
+ * What a process says about itself: its settings as flags, never values.
+ * Every field is optional because an older process may not send it yet.
+ */
+export interface ProcessReport {
+  startedAt?: string;
+  paidWorkPaused?: boolean;
+  smtp?: boolean;
+  telegram?: boolean;
+  deadMansSwitch?: boolean;
+  googleOAuth?: boolean;
+  microsoftOAuth?: boolean;
+  nodeEnv?: string;
+  trustProxy?: boolean;
+  separateAppRole?: boolean;
+  sleep?: { gaps24h: SleepGap[]; totalGaps: number };
+}
+
+export interface SystemView {
+  database: {
+    sessions: { role: string; count: number }[];
+    sessionLimit: number;
+    sizeMb: number;
+    migrations: number;
+    lastMigration: string | null;
+    lastMigrationAt: string | null;
+  };
+  security: string[];
+  worker: { reportedAt: string | null; detail: ProcessReport };
+  customers: {
+    firms: number;
+    trialing: number;
+    trialsEndingIn48h: number;
+    active: number;
+    pastDue: number;
+    lapsed: number;
+    signups7d: number;
+    users: number;
+    clients: number;
+  };
+  drafts: { awaitingReview: number; oldestAwaitingHours: number | null };
+  deliveries: { pending: number; sent24h: number; failed24h: number; stuck: number; unsent: number };
+  kvkk: { open: number; overdue: number; nextDueAt: string | null };
+  deadLetters: { queue: string; msgId: number; archivedAt: string; readCount: number }[];
+  interventions: Intervention[];
+}
+
 export interface OperationsSnapshot {
   takenAt: string;
+  system: SystemView;
+  /** What the API process that answered says about itself. */
+  api: ProcessReport;
   findings: string[];
   sources: SourceActivity[];
   queues: { queue: string; waiting: number; oldestMinutes: number | null }[];
   workers: { role: string; lastSeenAt: string; minutesAgo: number }[];
   alerts: {
     id: string;
+    /** The handle `ops:act alert-resolve` takes. */
+    dedupeKey: string;
     severity: string;
     messageTr: string;
     firstSeenAt: string;

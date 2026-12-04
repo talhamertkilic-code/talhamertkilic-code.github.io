@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { briefFor, problemsFrom, verdictFrom } from './ops-brain';
+import type { OperationsSnapshot } from './operations';
+
+const NOW = new Date('2026-09-21T12:00:00Z');
+
+/** A system with nothing wrong: every rule below starts from this and breaks one thing. */
+function healthy(): OperationsSnapshot {
+  return {
+    takenAt: NOW.toISOString(),
+    api: { googleOAuth: true, microsoftOAuth: false, nodeEnv: 'production' },
+    system: {
+      database: {
+        sessions: [{ role: 'postgres', count: 3 }, { role: 'mr_app', count: 2 }],
+        sessionLimit: 15,
+        sizeMb: 26,
+        migrations: 131,
+        lastMigration: '20260921130000_the_hands_and_the_memory.sql',
+        lastMigrationAt: NOW.toISOString(),
+      },
+      security: [],
+      worker: {
+        reportedAt: new Date(NOW.getTime() - 30_000).toISOString(),
+        detail: { paidWorkPaused: false, smtp: true, telegram: true, deadMansSwitch: true, sleep: { gaps24h: [], totalGaps: 0 } },
+      },
+      customers: { firms: 3, trialing: 1, trialsEndingIn48h: 0, active: 2, pastDue: 0, lapsed: 0, signups7d: 1, users: 4, clients: 40 },
+      drafts: { awaitingReview: 2, oldestAwaitingHours: 5 },
+      deliveries: { pending: 0, sent24h: 12, failed24h: 0, stuck: 0, unsent: 0 },
+      kvkk: { open: 0, overdue: 0, nextDueAt: null },
+      deadLetters: [],
+      interventions: [],
+    },
+    findings: [],
+    sources: [],
+    queues: [],
+    workers: [],
+    alerts: [],
+    totals: {
+      attempts24h: 100,
+      failures24h: 0,
+      documents24h: 10,
+      summaries24h: 10,
+      lastAttemptAt: NOW.toISOString(),
+      lastDocumentAt: NOW.toISOString(),
+      costUsd24h: 0,
+      costUsd30d: 0,
+    },
+  };
+}
+
+function alert(dedupeKey: string, messageTr: string, severity = 'p2') {
+  return {
+    id: 'a1',
+    dedupeKey,
+    severity,
+    messageTr,
+    firstSeenAt: NOW.toISOString(),
+    occurrenceCount: 1,
+    acknowledged: false,
+    notified: true,
+  };
+}
+
+describe('the operations brain', () => {
+  it('finds nothing wrong with a working system, and says so in one sentence', () => {
+    const problems = problemsFrom(healthy(), NOW);
+    expect(problems).toEqual([]);
+    expect(verdictFrom(problems)).toEqual({ tone: 'good', sentence: 'Her şey çalışıyor.' });
+  });
+
+  it('turns a silent source into the two things that can be done about it', () => {
+    const snapshot = healthy();
+    snapshot.alerts = [alert('sgk:silence', 'SGK: 5 gündür bakıyoruz, yeni bir şey yok.')];
+    const [problem] = problemsFrom(snapshot, NOW);
+    expect(problem?.area).toBe('veri');
+    expect(problem?.runbook.actions.map((a) => a.command)).toEqual([
+      'npm run ops:act -- source-crawl sgk --as claude --why "<talimatınız>"',
+      'npm run ops:act -- alert-resolve sgk:silence --as claude --why "<talimatınız>"',
+    ]);
+  });
+
+  it('names the dead message in the retry it proposes', () => {
+    const snapshot = healthy();
+    snapshot.alerts = [
+      alert('queue:crawl:dead_letter', 'Kuyruk "crawl": bir iş kalıcı olarak başarısız oldu (crawl:652). Sebep: handler not implemented.'),
+    ];
+    const [problem] = problemsFrom(snapshot, NOW);
+    expect(problem?.runbook.actions[0]?.command).toContain('dead-letter-retry crawl:652');
+  });
+
+  it('sees the night the machine slept, and the day a legal clock ran out', () => {
+    const snapshot = healthy();
+    snapshot.system.worker.detail.sleep = {
+      gaps24h: [{ endedAt: '2026-09-21T07:31:00Z', minutes: 272 }],
+      totalGaps: 3,
+    };
+    snapshot.system.kvkk = { open: 2, overdue: 1, nextDueAt: '2026-09-19T00:00:00Z' };
+    const problems = problemsFrom(snapshot, NOW);
+
+    expect(problems[0]?.id).toBe('kvkk:overdue');
+    expect(problems[0]?.severity).toBe('p1');
+    const slept = problems.find((p) => p.id === 'worker:slept');
+    expect(slept?.severity).toBe('p2');
+    expect(slept?.titleTr).toContain('4 sa 32 dk');
+    expect(verdictFrom(problems).tone).toBe('bad');
+  });
+
+  it('knows a worker that stopped reporting is the most urgent thing on the page', () => {
+    const snapshot = healthy();
+    snapshot.system.worker.reportedAt = new Date(NOW.getTime() - 40 * 60_000).toISOString();
+    const [problem] = problemsFrom(snapshot, NOW);
+    expect(problem?.id).toBe('worker:silent');
+    expect(problem?.severity).toBe('p1');
+  });
+
+  it('writes a brief that asks for a diagnosis first and an intervention only on the operator’s word', () => {
+    const snapshot = healthy();
+    snapshot.alerts = [alert('hmb:silence', 'HMB: 4 gündür bakıyoruz, yeni bir şey yok.')];
+    const [problem] = problemsFrom(snapshot, NOW);
+    const brief = briefFor(problem!, snapshot, NOW);
+
+    expect(brief).toContain('hmb: kaynak sustu');
+    expect(brief).toContain('source-crawl hmb');
+    expect(brief).toContain('yalnızca onayımla');
+    expect(brief).toContain('Para harcayan hiçbir şey yapma');
+  });
+});

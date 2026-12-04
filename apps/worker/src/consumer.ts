@@ -42,6 +42,11 @@ export interface ConsumerOptions {
   /** How many messages to take per read. */
   batchSize?: number;
   onLog?: (event: Record<string, unknown>) => void;
+  /**
+   * What the process says about itself with each heartbeat: its configuration
+   * as flags, and how long it was frozen. Never a value, never a secret.
+   */
+  report?: () => Record<string, unknown>;
 }
 
 /**
@@ -126,14 +131,15 @@ async function heartbeat(
   workerId: string,
   role: string,
   jobsProcessed: number,
+  detail: Record<string, unknown>,
 ): Promise<void> {
   // An alerting system inside the thing it monitors cannot report its own death,
   // so this row is what an external monitor watches for silence.
   await db.execute(sql`
-    insert into worker_heartbeats (worker_id, role, last_seen_at, jobs_processed)
-    values (${workerId}, ${role}, now(), ${jobsProcessed})
+    insert into worker_heartbeats (worker_id, role, last_seen_at, jobs_processed, detail)
+    values (${workerId}, ${role}, now(), ${jobsProcessed}, ${JSON.stringify(detail)}::jsonb)
     on conflict (worker_id) do update
-      set last_seen_at = now(), jobs_processed = ${jobsProcessed}
+      set last_seen_at = now(), jobs_processed = ${jobsProcessed}, detail = excluded.detail
   `);
 }
 
@@ -153,6 +159,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
   const { queue, handler, workerId, visibilityTimeoutS, idlePollMs } = options;
   const batchSize = options.batchSize ?? 5;
   const log = options.onLog ?? (() => {});
+  const report = options.report ?? (() => ({}));
 
   let running = true;
   let processed = 0;
@@ -171,7 +178,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
       }
 
       if (messages.length === 0) {
-        await heartbeat(db, workerId, queue, processed).catch(() => {});
+        await heartbeat(db, workerId, queue, processed, report()).catch(() => {});
         await sleep(idlePollMs);
         continue;
       }
@@ -216,7 +223,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
         }
       }
 
-      await heartbeat(db, workerId, queue, processed).catch(() => {});
+      await heartbeat(db, workerId, queue, processed, report()).catch(() => {});
     }
   })();
 

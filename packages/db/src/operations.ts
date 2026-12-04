@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from './client.js';
+import { recentInterventions, type InterventionRow } from './ops-actions.js';
 
 /**
  * What the robots have been doing, in one query each.
@@ -42,7 +43,50 @@ export interface WorkerPresence {
   minutesAgo: number;
 }
 
+/**
+ * The site as a whole, not only the robots.
+ *
+ * Counts, flags and times - never a firm's name, a client's address or a
+ * user's e-mail. The panel is read over one shared operator token, and the
+ * rule that keeps that safe is the one this interface keeps: nothing in it
+ * would identify anybody if it leaked.
+ */
+export interface SystemView {
+  database: {
+    /** Server sessions by role right now. The session pooler allows fifteen. */
+    sessions: { role: string; count: number }[];
+    sessionLimit: number;
+    sizeMb: number;
+    migrations: number;
+    lastMigration: string | null;
+    lastMigrationAt: Date | null;
+  };
+  /** The audit's questions that can be answered in a query: each line is a finding. */
+  security: string[];
+  /** What the worker says about itself (worker_heartbeats.detail), newest report. */
+  worker: { reportedAt: Date | null; detail: Record<string, unknown> };
+  customers: {
+    firms: number;
+    trialing: number;
+    trialsEndingIn48h: number;
+    active: number;
+    pastDue: number;
+    lapsed: number;
+    signups7d: number;
+    users: number;
+    clients: number;
+  };
+  drafts: { awaitingReview: number; oldestAwaitingHours: number | null };
+  deliveries: { pending: number; sent24h: number; failed24h: number; stuck: number; unsent: number };
+  kvkk: { open: number; overdue: number; nextDueAt: Date | null };
+  /** Jobs that died of exhaustion in the last week: what `dead-letter-retry` takes. */
+  deadLetters: { queue: string; msgId: number; archivedAt: Date; readCount: number }[];
+  interventions: InterventionRow[];
+}
+
 export interface OpenAlert {
+  /** Stable across repeats; the handle `ops:act alert-resolve` takes. */
+  dedupeKey: string;
   id: string;
   severity: string;
   messageTr: string;
@@ -54,6 +98,7 @@ export interface OpenAlert {
 
 export interface OperationsSnapshot {
   takenAt: Date;
+  system: SystemView;
   /** The watchman's own findings: empty means the system is working. */
   findings: string[];
   sources: SourceActivity[];
@@ -79,6 +124,143 @@ export interface OperationsSnapshot {
      */
     costUsd24h: number;
     costUsd30d: number;
+  };
+}
+
+/** The dead-letter queues: the ones a worker drains. The rest were never used. */
+const DRAINED_QUEUES = ['crawl', 'deliver', 'fanout', 'notify', 'retention', 'summarise'] as const;
+
+/**
+ * Supabase's session pooler, measured: past fifteen clients the next connection
+ * is refused with EMAXCONNSESSION (vitest.config.ts has the story).
+ */
+const SESSION_LIMIT = 15;
+
+async function systemView(db: Database): Promise<SystemView> {
+  const [database] = await db.execute<Record<string, unknown>>(sql`
+    select
+      (select coalesce(json_agg(json_build_object('role', usename, 'count', n) order by n desc), '[]'::json)
+         from (select usename, count(*)::int as n from pg_stat_activity
+                where datname = current_database() and usename is not null
+                group by usename) s) as sessions,
+      (pg_database_size(current_database()) / 1048576)::int as size_mb,
+      (select count(*)::int from _migrations) as migrations,
+      (select name from _migrations order by applied_at desc, name desc limit 1) as last_migration,
+      (select max(applied_at) from _migrations) as last_migration_at
+  `);
+
+  // The same questions `npm run db:audit` asks, where one query can answer them.
+  const security = await db.execute<{ finding: string }>(sql`
+    select 'RLS kapalı tablo: ' || c.relname as finding
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity and c.relname <> '_migrations'
+    union all
+    select 'Herkesin çağırabildiği SECURITY DEFINER fonksiyon: ' || p.proname
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'app' and p.prosecdef and has_function_privilege('public', p.oid, 'EXECUTE')
+    union all
+    select 'RLS zorlanmayan kiracı tablosu: ' || c.relname
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      join pg_attribute a on a.attrelid = c.oid and a.attname = 'org_id' and a.attnum > 0 and not a.attisdropped
+     where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity and not c.relforcerowsecurity
+    union all
+    select 'API rolüne açık olmaması gereken tablo: ' || table_name || ' (' || grantee || ')'
+      from information_schema.role_table_grants
+     where table_schema = 'public' and grantee in ('anon', 'authenticated')
+  `);
+
+  const [worker] = await db.execute<{ last_seen_at: string | null; detail: Record<string, unknown> | null }>(sql`
+    select last_seen_at, detail from worker_heartbeats
+     where detail <> '{}'::jsonb
+     order by last_seen_at desc limit 1
+  `);
+
+  // Counts only. A firm is a number here, a client is a number, a user is a number.
+  const [counts] = await db.execute<Record<string, unknown>>(sql`
+    select
+      (select count(*)::int from organizations where closed_at is null) as firms,
+      (select count(*)::int from subscriptions where status = 'trialing' and current_period_end > now()) as trialing,
+      (select count(*)::int from subscriptions
+        where status = 'trialing' and current_period_end between now() and now() + interval '48 hours') as trials_ending,
+      (select count(*)::int from subscriptions
+        where status = 'active' and (current_period_end is null or current_period_end > now())) as active,
+      (select count(*)::int from subscriptions where status = 'past_due') as past_due,
+      (select count(*)::int from subscriptions s join organizations o on o.id = s.org_id
+        where o.closed_at is null and not app.subscription_is_live(s.org_id)) as lapsed,
+      (select count(*)::int from organizations where created_at > now() - interval '7 days') as signups_7d,
+      (select count(*)::int from users) as users,
+      (select count(*)::int from recipients where deleted_at is null and opted_out_at is null) as clients,
+      (select count(*)::int from drafts where status in ('pending_review', 'edited')) as awaiting,
+      (select (extract(epoch from now() - min(created_at)) / 3600)::int from drafts
+        where status in ('pending_review', 'edited')) as oldest_awaiting_hours,
+      (select count(*)::int from deliveries where status = 'pending') as pending,
+      (select count(*)::int from deliveries where status = 'sent' and sent_at > now() - interval '24 hours') as sent_24h,
+      (select count(*)::int from deliveries
+        where status in ('failed', 'bounced') and updated_at > now() - interval '24 hours') as failed_24h,
+      (select count(*)::int from deliveries
+        where status = 'sending' and claimed_at < now() - interval '30 minutes') as stuck,
+      (select count(*)::int from app.unsent_deliveries()) as unsent,
+      (select count(*)::int from dsr_requests where status in ('received', 'in_progress')) as dsr_open,
+      (select count(*)::int from dsr_requests where status in ('received', 'in_progress') and due_at < now()) as dsr_overdue,
+      (select min(due_at) from dsr_requests where status in ('received', 'in_progress')) as dsr_next
+  `);
+
+  // A job that died of exhaustion was read five times before it was archived.
+  // One query per queue: pgmq keeps one archive table each.
+  const deadLetters: SystemView['deadLetters'] = [];
+  for (const queue of DRAINED_QUEUES) {
+    const rows = await db.execute<{ msg_id: string; archived_at: string; read_ct: number }>(sql`
+      select msg_id::text, archived_at, read_ct from ${sql.raw(`pgmq.a_${queue}`)}
+       where read_ct >= 5 and archived_at > now() - interval '7 days'
+       order by archived_at desc limit 10
+    `);
+    for (const r of rows) {
+      deadLetters.push({ queue, msgId: Number(r.msg_id), archivedAt: new Date(String(r.archived_at)), readCount: Number(r.read_ct) });
+    }
+  }
+
+  const c = counts ?? {};
+  const d = database ?? {};
+  return {
+    database: {
+      sessions: (d['sessions'] as { role: string; count: number }[] | null) ?? [],
+      sessionLimit: SESSION_LIMIT,
+      sizeMb: Number(d['size_mb'] ?? 0),
+      migrations: Number(d['migrations'] ?? 0),
+      lastMigration: d['last_migration'] === null || d['last_migration'] === undefined ? null : String(d['last_migration']),
+      lastMigrationAt: asDate(d['last_migration_at']),
+    },
+    security: security.map((r) => r.finding),
+    worker: { reportedAt: asDate(worker?.last_seen_at), detail: worker?.detail ?? {} },
+    customers: {
+      firms: Number(c['firms'] ?? 0),
+      trialing: Number(c['trialing'] ?? 0),
+      trialsEndingIn48h: Number(c['trials_ending'] ?? 0),
+      active: Number(c['active'] ?? 0),
+      pastDue: Number(c['past_due'] ?? 0),
+      lapsed: Number(c['lapsed'] ?? 0),
+      signups7d: Number(c['signups_7d'] ?? 0),
+      users: Number(c['users'] ?? 0),
+      clients: Number(c['clients'] ?? 0),
+    },
+    drafts: {
+      awaitingReview: Number(c['awaiting'] ?? 0),
+      oldestAwaitingHours: c['oldest_awaiting_hours'] === null || c['oldest_awaiting_hours'] === undefined ? null : Number(c['oldest_awaiting_hours']),
+    },
+    deliveries: {
+      pending: Number(c['pending'] ?? 0),
+      sent24h: Number(c['sent_24h'] ?? 0),
+      failed24h: Number(c['failed_24h'] ?? 0),
+      stuck: Number(c['stuck'] ?? 0),
+      unsent: Number(c['unsent'] ?? 0),
+    },
+    kvkk: {
+      open: Number(c['dsr_open'] ?? 0),
+      overdue: Number(c['dsr_overdue'] ?? 0),
+      nextDueAt: asDate(c['dsr_next']),
+    },
+    deadLetters: deadLetters.sort((a, b) => b.archivedAt.getTime() - a.archivedAt.getTime()).slice(0, 20),
+    interventions: await recentInterventions(db, 15),
   };
 }
 
@@ -135,7 +317,7 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
   `);
 
   const alerts = await db.execute<Record<string, unknown>>(sql`
-    select id::text, severity::text as severity, message_tr, first_seen_at, occurrence_count,
+    select id::text, dedupe_key, severity::text as severity, message_tr, first_seen_at, occurrence_count,
            acknowledged_at is not null as acknowledged,
            coalesce(notification_count, 0) > 0 as notified
       from operator_alerts
@@ -161,9 +343,11 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
   `);
 
   const t = totals[0] ?? {};
+  const system = await systemView(db);
 
   return {
     takenAt: new Date(),
+    system,
     findings: findings.map((r) => r.finding),
     sources: sources.map((r) => ({
       key: String(r['key']),
@@ -190,6 +374,7 @@ export async function operationsSnapshot(db: Database): Promise<OperationsSnapsh
     })),
     alerts: alerts.map((r) => ({
       id: String(r['id']),
+      dedupeKey: String(r['dedupe_key']),
       severity: String(r['severity']),
       messageTr: String(r['message_tr']),
       firstSeenAt: new Date(String(r['first_seen_at'])),

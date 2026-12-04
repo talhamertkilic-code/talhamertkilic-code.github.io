@@ -262,6 +262,24 @@ const rateLimiter = createRateLimiter();
  * development any localhost port - the local panel runs on 3100 against an API
  * on 3000. In production localhost is not on the list.
  */
+/**
+ * The API's own settings, as the operations panel shows them: flags, never
+ * values. Whether Microsoft sending is switched on, whether Google sign-in is
+ * configured, whether rate limits trust a proxy - the questions an operator
+ * asks first when something about sign-in or sending looks wrong.
+ */
+const apiStartedAt = new Date().toISOString();
+function apiReport(): Record<string, unknown> {
+  return {
+    startedAt: apiStartedAt,
+    nodeEnv: config.NODE_ENV,
+    googleOAuth: oauth !== null,
+    microsoftOAuth: microsoftOauth !== null,
+    trustProxy: config.TRUST_PROXY,
+    separateAppRole: config.DATABASE_URL_APP !== undefined,
+  };
+}
+
 const operationsCors = {
   allowedOrigins: [
     new URL(config.PUBLIC_BASE_URL).origin,
@@ -496,7 +514,13 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const refused = limited(req, RATE_LIMITS.authenticated, 'operasyon');
       if (refused) { send(res, refused); return; }
       send(res, await getOperations(
-        { db: db.owner, token: config.OPS_TOKEN, ...operationsCors, log: (event) => logger.info(event) },
+        {
+          db: db.owner,
+          token: config.OPS_TOKEN,
+          ...operationsCors,
+          log: (event) => logger.info(event),
+          report: apiReport,
+        },
         req.headers.authorization,
         origin,
       ));

@@ -34,6 +34,12 @@ export interface OperationsDeps {
   /** Development only: any http://localhost port, so the local panel keeps working. */
   allowLocalhost?: boolean | undefined;
   log?: (event: Record<string, unknown>) => void;
+  /**
+   * What the API process says about itself: its configuration as flags and how
+   * long it has been up. Answered by the process that serves the request, so
+   * it is true of the API that is actually running.
+   */
+  report?: () => Record<string, unknown>;
 }
 
 /**
@@ -128,7 +134,7 @@ export async function getOperations(
   // answer names who may read it rather than assuming same-origin. A named
   // origin rather than a wildcard, because a wildcard plus a bearer token is
   // the pair browsers refuse anyway.
-  return json(200, snapshot, corsHeaders(deps, origin));
+  return json(200, { ...snapshot, api: deps.report?.() ?? {} }, corsHeaders(deps, origin));
 }
 
 /** The browser's question before the real one. */

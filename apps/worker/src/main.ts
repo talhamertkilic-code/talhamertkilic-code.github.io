@@ -3,6 +3,8 @@ import { createDatabase, startOperatorNoteCourier } from '@mr/db';
 import { createBrowserPool } from '@mr/fetcher';
 import pino from 'pino';
 import { startConsumer, type ConsumerHandle, type Handler } from './consumer.js';
+import { createSleepDetector } from './sleep-detector.js';
+import { sql } from 'drizzle-orm';
 import { createFanoutHandler } from './handlers/fanout.js';
 import { createDeliverHandler } from './handlers/deliver.js';
 import { createMaintenanceHandler } from './handlers/maintenance.js';
@@ -219,6 +221,33 @@ const handlers: Record<string, Handler> = {
   }),
 };
 
+/**
+ * What this process says about itself with every heartbeat.
+ *
+ * The operations panel used to guess the worker's settings from outside; the
+ * worker knows them. Flags only - whether mail is configured, not the address;
+ * whether paid work is paused, not a key - plus how long the process was frozen
+ * (sleep-detector.ts). A setting that changed shows on the panel within a
+ * heartbeat instead of at the next incident.
+ */
+const startedAt = new Date().toISOString();
+const SLEEP_TICK_MS = 60_000;
+const sleepDetector = createSleepDetector({ intervalMs: SLEEP_TICK_MS });
+const sleepTimer = setInterval(() => sleepDetector.tick(), SLEEP_TICK_MS);
+
+function processReport(): Record<string, unknown> {
+  return {
+    startedAt,
+    paidWorkPaused: config.PAID_WORK_PAUSED,
+    smtp: notifySender !== null,
+    telegram: operatorChannel !== null,
+    deadMansSwitch: config.HEALTHCHECK_PING_URL !== undefined,
+    googleOAuth: Boolean(config.GOOGLE_OAUTH_CLIENT_ID && config.GOOGLE_OAUTH_CLIENT_SECRET),
+    microsoftOAuth: Boolean(config.MICROSOFT_OAUTH_CLIENT_ID && config.MICROSOFT_OAUTH_CLIENT_SECRET),
+    sleep: sleepDetector.report(),
+  };
+}
+
 function consume(
   queue: string,
   visibilityTimeoutS = config.QUEUE_VISIBILITY_TIMEOUT_S,
@@ -235,6 +264,7 @@ function consume(
       idlePollMs: config.QUEUE_POLL_INTERVAL_MS,
       onLog: (event) => logger.info(event),
       handler: handler ?? notImplemented(queue),
+      report: processReport,
     }),
   );
 }
@@ -263,6 +293,16 @@ consume('deliver', 300);
 // paid work is paused the queue is left unread, so a lawyer's request waits
 // instead of being answered with a failure nobody meant.
 if (!config.PAID_WORK_PAUSED) consume('summarise', 300);
+else {
+  // Not consumed while paused - so not reported either. The row a previous run
+  // left behind would read as a translator that died hours ago, and the
+  // watchman would say so (measured 2026-09-21: an ACİL finding for a queue
+  // deliberately left unread). A role this process does not serve has no
+  // heartbeat; the consumer writes it again the moment the pause is lifted.
+  void db.owner
+    .execute(sql`delete from worker_heartbeats where worker_id = ${`${config.WORKER_ID}:summarise`}`)
+    .catch(() => {});
+}
 
 // Reading button presses, which is the half of alerting that has no queue.
 // Telegram spins the button until the press is answered, so this holds its own
@@ -329,6 +369,7 @@ logger.info(
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
   noteCourier?.stop();
+  clearInterval(sleepTimer);
   for (const handle of handles) handle.stop();
   await Promise.allSettled(handles.map((h) => h.done));
   // Before the database, because closing the browser can take a moment and a
