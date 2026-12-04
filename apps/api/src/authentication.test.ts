@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AuthError, type AuthProvider } from '@mr/core';
 import type { Database } from '@mr/db';
 import { deleteClient, getClients, patchClient, postClient, postClientImport } from './client-routes.js';
+import { deleteCalendarFeed, getCalendar, postCalendarFeed } from './calendar-routes.js';
 import {
   getDraft,
   getDraftInbox,
@@ -119,6 +120,10 @@ const endpoints: Record<string, () => Promise<unknown>> = {
 
   'GET /mevzuat/guncellenenler': () => getLegislationUpdates(deps, NOTHING, new URLSearchParams()),
 
+  'GET /takvim': () => getCalendar(deps, NOTHING, new URLSearchParams()),
+  'POST /takvim/abonelik': () => postCalendarFeed(deps, NOTHING),
+  'DELETE /takvim/abonelik': () => deleteCalendarFeed(deps, NOTHING),
+
   'GET /ben': () => getMe(deps, NOTHING),
 
   'GET /kvkk/ilgili-kisi/:id': () => exportSubject(deps, NOTHING, ID),
@@ -143,7 +148,7 @@ describe('every product endpoint refuses an anonymous caller', () => {
    * one line.
    */
   it('covers every product endpoint the router exposes', () => {
-    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(30);
+    expect(Object.keys(endpoints).length).toBeGreaterThanOrEqual(33);
   });
 });
 
@@ -187,6 +192,10 @@ const PUBLIC: Record<string, string> = {
   kvkk: 'the data-subject request form is for people who are not users',
   oauth: "Google's callback arrives without our bearer token",
   saglik: 'watched externally, and says nothing but ok',
+  // Only /takvim/ics/:token is open; /takvim and /takvim/abonelik sit behind the
+  // prefix block and are among the endpoints proven above to refuse an anonymous
+  // caller. One segment, listed once, here, because this is the half that needs arguing.
+  takvim: 'a calendar app fetching the subscription address carries no bearer token; the 32-byte token in the path is the credential',
 };
 
 /** Behind the prefix block, and proven above to refuse an anonymous caller. */

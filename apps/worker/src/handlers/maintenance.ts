@@ -1,7 +1,14 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { learnWindows, hoursCoveredOn, type PublicationWindow } from '@mr/core';
 import {
+  DEADLINE_EXTRACTOR_VERSION,
+  extractDeadlines,
+  learnWindows,
+  hoursCoveredOn,
+  type PublicationWindow,
+} from '@mr/core';
+import {
+  documentsToScan,
   listActiveSources,
   pendingDsrRequests,
   publicationObservations,
@@ -9,6 +16,7 @@ import {
   resolveAlert,
   saveLearnedWindow,
   silentSources,
+  storeDeadlines,
   type Database,
 } from '@mr/db';
 import type { Handler } from '../consumer.js';
@@ -27,7 +35,7 @@ import type { Handler } from '../consumer.js';
  */
 
 export const maintenancePayloadSchema = z.object({
-  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials']),
+  job: z.enum(['learn-windows', 'silence-check', 'dsr-deadlines', 'expire-trials', 'extract-deadlines']),
 });
 
 export interface MaintenanceDeps {
@@ -209,6 +217,43 @@ export function createExpireTrialsHandler(deps: MaintenanceDeps): Handler {
   };
 }
 
+/**
+ * Read the dates out of documents the current reader has not been through.
+ *
+ * A job rather than a step in each pipeline, so every way a document arrives -
+ * the Gazette, an announcement, an adapter not yet written - reaches the
+ * calendar without remembering to, and so raising the reader's version re-reads
+ * everything already stored. Bounded per run: the reader is cheap, but a
+ * thousand documents after a version change should not hold the notify queue.
+ */
+export function createExtractDeadlinesHandler(deps: MaintenanceDeps, maxPerRun = 600): Handler {
+  return async () => {
+    let read = 0;
+    let dated = 0;
+    let dates = 0;
+
+    while (read < maxPerRun) {
+      const batch = await documentsToScan(deps.db, DEADLINE_EXTRACTOR_VERSION, Math.min(200, maxPerRun - read));
+      if (batch.length === 0) break;
+
+      for (const doc of batch) {
+        const items = extractDeadlines(doc.bodyText, doc.publishedOn);
+        await storeDeadlines(deps.db, doc.id, DEADLINE_EXTRACTOR_VERSION, items);
+        read += 1;
+        if (items.length > 0) {
+          dated += 1;
+          dates += items.length;
+        }
+      }
+    }
+
+    if (read > 0) {
+      deps.log({ event: 'deadlines_extracted', version: DEADLINE_EXTRACTOR_VERSION, read, dated, dates });
+    }
+    return { ok: true };
+  };
+}
+
 /** Routes the shared queue payload to whichever job it names. */
 export function createMaintenanceHandler(
   deps: MaintenanceDeps,
@@ -219,6 +264,7 @@ export function createMaintenanceHandler(
     'silence-check': createSilenceCheckHandler(deps),
     'dsr-deadlines': createDsrDeadlineHandler(deps),
     'expire-trials': createExpireTrialsHandler(deps),
+    'extract-deadlines': createExtractDeadlinesHandler(deps),
   };
 
   return async (message) => {

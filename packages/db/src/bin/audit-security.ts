@@ -67,6 +67,7 @@ const ACCEPTED = new Map<string, string>([
   ['unindexed-fk:draft_recipients.draft_recipients_recipient_same_firm_fk', 'Integrity, not a lookup path: recipients are soft-deleted and (org_id, id) never changes.'],
   ['unindexed-fk:delivery_items.delivery_items_recipient_same_firm_fk', 'Same.'],
   ['unindexed-fk:deliveries.deliveries_recipient_same_firm_fk', 'Same.'],
+  ['unindexed-fk:calendar_feeds.calendar_feeds_created_by_user_id_fkey', 'One row per firm; ON DELETE SET NULL, and users are effectively never deleted.'],
   ['unindexed-fk:delivery_items.delivery_items_draft_same_firm_fk', 'The cascade from a deleted draft finds its rows through the unique (draft_id, recipient_id) index; org_id is checked on the rows it finds.'],
 ]);
 

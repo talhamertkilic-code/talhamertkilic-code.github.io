@@ -2,6 +2,7 @@ export * from './config.js';
 export * from './errors.js';
 export * from './domain/audience.js';
 export * from './domain/profile.js';
+export * from './domain/deadlines.js';
 export * from './domain/summary-style.js';
 export * from './domain/source.js';
 export * from './domain/entitlement.js';

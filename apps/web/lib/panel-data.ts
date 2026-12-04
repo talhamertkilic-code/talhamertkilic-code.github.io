@@ -130,9 +130,11 @@ const RG_33364_TEXT = `MADDE 1 — 1/12/2021 tarihli ve 31676 sayılı Resmî Ga
 
 "(3) Ödeme hizmeti sağlayıcısı, uzaktan iletişim aracıyla müşteri edinim sürecinde kimlik tespitini görüntülü görüşme ve canlılık doğrulaması yöntemlerini birlikte kullanarak yapar. Canlılık doğrulaması, müşterinin fiziksel olarak mevcut olduğunun teknik yöntemlerle tespit edilmesini ifade eder."
 
-MADDE 2 — Aynı Yönetmeliğe aşağıdaki geçici madde eklenmiştir.
+MADDE 2 — Aynı Yönetmeliğe aşağıdaki geçici maddeler eklenmiştir.
 
-"GEÇİCİ MADDE 4 — (1) Bu maddenin yürürlüğe girdiği tarihten önce kurulmuş olan müşteri ilişkileri bakımından 12 nci maddenin üçüncü fıkrası uygulanmaz. Söz konusu müşteriler için yeniden kimlik tespiti yapılması zorunlu değildir."
+"GEÇİCİ MADDE 4 — (1) Bu maddenin yürürlüğe girdiği tarihten önce kurulmuş olan müşteri ilişkileri bakımından 12 nci maddenin üçüncü fıkrası uygulanmaz. Söz konusu müşteriler için yeniden kimlik tespiti yapılması zorunlu değildir.
+
+GEÇİCİ MADDE 5 — (1) Ödeme hizmeti sağlayıcıları, uzaktan müşteri edinim süreçlerini bu Yönetmeliğin yürürlüğe girdiği tarihten itibaren altı ay içinde 12 nci maddenin üçüncü fıkrasına uygun hâle getirir."
 
 MADDE 3 — Bu Yönetmelik 1/1/2027 tarihinde yürürlüğe girer.
 
@@ -146,7 +148,9 @@ a) Yıllık çalışan sayısı 50'den az ve yıllık mali bilanço toplamı 100
 
 b) İstisna kapsamında olup da sonradan bu kriterleri aşan veri sorumluları, kriterlerin aşıldığı tarihten itibaren otuz gün içinde Sicile kayıt olmak zorundadır.
 
-c) Bu Karar yayımı tarihinde yürürlüğe girer.`;
+c) Sicile kayıtlı veri sorumluları, istisna kapsamına girip girmediklerini değerlendirerek Sicil kayıtlarını 31/12/2026 tarihine kadar günceller.
+
+ç) Bu Karar yayımı tarihinde yürürlüğe girer.`;
 
 const ARB_TEXT = `MADDE 1 — 31/12/2025 tarihli ve 33124 sayılı Resmî Gazete'de yayımlanan Arabuluculuk Asgari Ücret Tarifesinin ikinci kısmının birinci bölümünde yer alan tablo, dava şartı olarak arabulucuya başvurulan uyuşmazlıklarda ilk iki saatlik ücret ve taraf sayısına göre belirlenen saat ücretleri bakımından yeniden düzenlenmiştir.
 

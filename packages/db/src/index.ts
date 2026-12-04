@@ -9,6 +9,7 @@ export * from './dsr.js';
 export * from './draft-inbox.js';
 export * from './clients.js';
 export * from './client-import.js';
+export * from './calendar.js';
 export * from './notifications.js';
 export * from './sending-domain.js';
 export * from './targeting.js';

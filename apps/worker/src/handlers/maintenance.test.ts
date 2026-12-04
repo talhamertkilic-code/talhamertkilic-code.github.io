@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '@mr/db';
-import { createLearnWindowsHandler, createSilenceCheckHandler } from './maintenance.js';
+import { createExtractDeadlinesHandler, createLearnWindowsHandler, createSilenceCheckHandler } from './maintenance.js';
 import type { QueueMessage } from '../consumer.js';
 
 /**
@@ -22,6 +22,8 @@ vi.mock('@mr/db', async (importOriginal) => {
     silentSources: vi.fn(),
     raiseAlert: vi.fn(),
     resolveAlert: vi.fn(),
+    documentsToScan: vi.fn(),
+    storeDeadlines: vi.fn(),
   };
 });
 
@@ -193,5 +195,49 @@ describe('silence-check', () => {
     db_.silentSources.mockResolvedValue([]);
     db_.listActiveSources.mockResolvedValue([]);
     expect(await createSilenceCheckHandler({ db, log })(message)).toEqual({ ok: true });
+  });
+});
+
+describe('extract-deadlines', () => {
+  async function stubs() {
+    return (await import('@mr/db')) as unknown as {
+      documentsToScan: ReturnType<typeof vi.fn>;
+      storeDeadlines: ReturnType<typeof vi.fn>;
+    };
+  }
+
+  it('stores what the reader finds, and marks a document with no date as read too', async () => {
+    const s = await stubs();
+    s.documentsToScan.mockReset();
+    s.storeDeadlines.mockReset();
+    s.documentsToScan
+      .mockResolvedValueOnce([
+        { id: 'with-date', bodyText: 'MADDE 3 – (1) Bu Yönetmelik 1/1/2027 tarihinde yürürlüğe girer.', publishedOn: '2026-09-04' },
+        { id: 'without', bodyText: 'MADDE 2 – Kira bedelinin belirlenmesinde esas alınacak oran açıklanır.', publishedOn: '2026-09-02' },
+      ])
+      .mockResolvedValueOnce([]);
+
+    const result = await createExtractDeadlinesHandler({ db, log })(message);
+
+    expect(result).toEqual({ ok: true });
+    const calls = s.storeDeadlines.mock.calls.map((c) => [c[1], (c[3] as { dueOn: string }[]).map((i) => i.dueOn)]);
+    expect(calls).toEqual([
+      ['with-date', ['2027-01-01']],
+      ['without', []],
+    ]);
+  });
+
+  it('stops at its per-run bound, leaving the rest for the next hour', async () => {
+    const s = await stubs();
+    s.documentsToScan.mockReset();
+    s.storeDeadlines.mockReset();
+    const doc = (i: number) => ({ id: `d-${i}`, bodyText: 'Metin.', publishedOn: null });
+    s.documentsToScan.mockImplementation(async (_db: unknown, _v: string, limit: number) =>
+      Array.from({ length: limit }, (_, i) => doc(i)),
+    );
+
+    await createExtractDeadlinesHandler({ db, log }, 5)(message);
+
+    expect(s.storeDeadlines).toHaveBeenCalledTimes(5);
   });
 });

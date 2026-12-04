@@ -104,6 +104,29 @@ const GUIDES: { id: string; title: string; body: React.ReactNode }[] = [
     ),
   },
   {
+    id: 'uyum-takvimi',
+    title: 'Uyum takvimindeki tarihler nereden geliyor?',
+    body: (
+      <>
+        <p>
+          Yayımlanan metnin kendisinden. “1/1/2027 tarihinde yürürlüğe girer”, “yayımı tarihinde yürürlüğe girer”,
+          “31/12/2026 tarihine kadar” ya da “yürürlüğe girdiği tarihten itibaren altı ay içinde” gibi cümleler
+          okunur; her tarih, onu belirleyen cümleyle birlikte gösterilir. Tarih yapay zekâya sorulmaz.
+        </p>
+        <p>
+          Bir süreden hesaplanan tarih “hesaplandı” diye işaretlenir; süre hesabını teyit etmenizi isteriz. Metin
+          tarih ya da hesaplanabilir bir süre vermiyorsa (ör. “eşiği aştığı tarihten itibaren otuz gün içinde”)
+          takvime tarih konmaz. Tarihler, reddetmediğiniz yayınlar için gösterilir; her yaklaşan tarih için 7 gün ve
+          1 gün önce e-postayla hatırlatılırsınız (bildirimleri kapattıysanız hatırlatma da gelmez).
+        </p>
+        <p>
+          <Link href="/panel/takvim">Uyum takvimi</Link> sayfasından abonelik adresi oluşturup tarihleri Outlook,
+          Google ya da Apple takviminize ekleyebilirsiniz. Takvimde müvekkil bilgisi bulunmaz.
+        </p>
+      </>
+    ),
+  },
+  {
     id: 'paketler',
     title: 'Solo ile Büro arasındaki fark ne?',
     body: (

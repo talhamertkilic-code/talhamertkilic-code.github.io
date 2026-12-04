@@ -30,6 +30,8 @@ vi.mock('@mr/db', async (importOriginal) => {
     alreadySent: vi.fn(),
     markNotified: vi.fn(),
     raiseAlert: vi.fn(),
+    dueDeadlineReminders: vi.fn(),
+    recordDeadlineReminders: vi.fn(),
   };
 });
 
@@ -217,5 +219,71 @@ describe('notifying a lawyer', () => {
   it('refuses a payload that is not its own, without retrying it', async () => {
     const result = await notify()(message({ job: 'silence-check' }));
     expect(result).toMatchObject({ ok: false, permanent: true });
+  });
+
+  it('links to the panel, not to an API route the site answers with a 404', async () => {
+    await notify()(message({ job: 'pending-drafts' }));
+    expect(posted[0]?.textBody).toContain('https://mevzudar.test/panel');
+    expect(posted[0]?.textBody).not.toContain('/taslaklar');
+  });
+});
+
+describe('reminding a lawyer of a date on the calendar', () => {
+  const reminder = (over: Record<string, unknown> = {}) => ({
+    userId: lawyer.userId,
+    orgId: lawyer.orgId,
+    email: lawyer.email,
+    documentId: 'doc-1',
+    kind: 'effective',
+    dueOn: '2027-01-01',
+    daysBefore: 7,
+    basis: 'explicit_date',
+    documentTitle: 'Ödeme Hizmetleri Yönetmeliğinde Değişiklik',
+    officialRef: 'RG 33364',
+    sourceNameTr: 'Resmî Gazete',
+    subjectTr: 'Uzaktan kimlik tespitinde canlılık doğrulaması zorunlu',
+    draftId: 'draft-1',
+    recipientCount: 4,
+    ...over,
+  });
+
+  it('asks for today in Istanbul, and sends one message per person with every date due', async () => {
+    const s = await stubs();
+    s['dueDeadlineReminders']?.mockResolvedValue([
+      reminder(),
+      reminder({ documentId: 'doc-2', kind: 'deadline', dueOn: '2026-12-25', daysBefore: 1, basis: 'after_effective' }),
+    ]);
+
+    // 22:30 UTC on the 23rd is already the 24th in Istanbul.
+    const result = await notify({ now: () => new Date('2026-12-23T22:30:00Z') })(message({ job: 'deadline-reminders' }));
+
+    expect(result).toEqual({ ok: true });
+    expect(s['dueDeadlineReminders']).toHaveBeenCalledWith({}, '2026-12-24');
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.subject).toBe('Uyum takvimi: yarın 1, bu hafta 2 tarih');
+    expect(posted[0]?.textBody).toContain('süre hesabını teyit edin');
+    expect(posted[0]?.textBody).toContain('https://mevzudar.test/panel/mevzuat/draft-1');
+    expect(s['recordDeadlineReminders']).toHaveBeenCalledWith({}, lawyer.orgId, expect.arrayContaining([
+      expect.objectContaining({ documentId: 'doc-1', daysBefore: 7 }),
+      expect.objectContaining({ documentId: 'doc-2', daysBefore: 1 }),
+    ]));
+  });
+
+  it('does not record a reminder a busy provider did not take, and records one it refused for good', async () => {
+    const s = await stubs();
+    s['dueDeadlineReminders']?.mockResolvedValue([reminder()]);
+
+    const busy = senderThat(() => {
+      throw new EmailSendError('greylisted', true);
+    });
+    await notify({ sender: busy })(message({ job: 'deadline-reminders' }));
+    expect(s['recordDeadlineReminders']).not.toHaveBeenCalled();
+    expect(s['raiseAlert']).toHaveBeenCalled();
+
+    const refused = senderThat(() => {
+      throw new EmailSendError('mailbox does not exist', false);
+    });
+    await notify({ sender: refused })(message({ job: 'deadline-reminders' }));
+    expect(s['recordDeadlineReminders']).toHaveBeenCalledTimes(1);
   });
 });

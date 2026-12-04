@@ -54,6 +54,16 @@ Adım adım kurulum: `docs/microsoft-365-kurulumu.md`. Üretimde değişmesi ger
 
 ---
 
+## 1T. Uyum takvimi
+
+| # | Yapılacak | Not |
+|---|---|---|
+| 1T.1 | Site `API_ORIGIN` ile çalışıyorsa `/takvim/ics/:token` API'ye yönlendiriliyor mu, dene | Abonelik adresi sitenin alan adıyla verilir (`PUBLIC_BASE_URL/takvim/ics/…`); yönlendirme yoksa Outlook ve Google aboneliği 404 alır ve bunu senkronizasyon hatası olarak gösterir |
+| 1T.2 | `extract-deadlines` cron işi çalışıyor mu: `select deadlines_scanned_version, count(*) from documents where body_text is not null group by 1` | Boş sürüm kalan belge varsa iş çalışmıyor demektir; takvim sessizce eksik kalır |
+| 1T.3 | `deadline-reminders` işi 06:00 UTC'de (09:00 İstanbul) çalışıyor mu | Hatırlatmalar hukukçu bildirimleriyle aynı SMTP'den çıkar; SMTP yoksa hatırlatma da yoktur |
+
+---
+
 ## 2. Crawler kimliği — kuruma verdiğimiz sözün karşılığı
 
 Nezaket sözleşmesi, kurumların bizi tanıyıp ulaşabilmesine dayanıyor. Bu maddeler

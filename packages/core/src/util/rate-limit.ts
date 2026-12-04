@@ -130,6 +130,12 @@ export const RATE_LIMITS = {
    */
   dsrExport: { limit: 20, windowMs: 60_000 },
 
+  /**
+   * A calendar subscription address, fetched by Outlook or Google every few
+   * hours. The token is 32 random bytes, so this bounds load, not guessing.
+   */
+  calendarFeed: { limit: 60, windowMs: 60_000 },
+
   /** Ordinary authenticated traffic. */
   authenticated: { limit: 120, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;

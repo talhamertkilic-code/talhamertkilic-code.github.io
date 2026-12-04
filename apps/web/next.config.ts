@@ -102,6 +102,8 @@ const nextConfig: NextConfig = {
             { source: '/abonelik/:token', destination: `${API_ORIGIN}/abonelik/:token` },
             { source: '/auth/google/callback', destination: `${API_ORIGIN}/auth/google/callback` },
             { source: '/auth/microsoft/callback', destination: `${API_ORIGIN}/auth/microsoft/callback` },
+            // The compliance calendar's subscription address, which calendar apps fetch.
+            { source: '/takvim/ics/:token', destination: `${API_ORIGIN}/takvim/ics/:token` },
           ];
         },
       }),

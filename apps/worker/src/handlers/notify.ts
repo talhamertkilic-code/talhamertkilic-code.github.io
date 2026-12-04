@@ -1,16 +1,19 @@
 import { z } from 'zod';
-import { pseudonymiseEmail, type Config } from '@mr/core';
+import { isComputedBasis, pseudonymiseEmail, type Config } from '@mr/core';
 import {
   alreadySent,
   digestFingerprint,
+  dueDeadlineReminders,
   dueNotifications,
   markNotified,
   notificationLines,
   raiseAlert,
+  recordDeadlineReminders,
   type Database,
   type DueNotification,
+  type DueReminder,
 } from '@mr/db';
-import { EmailSendError, renderNotification, type EmailSender } from '@mr/delivery';
+import { EmailSendError, renderDeadlineReminder, renderNotification, type EmailSender } from '@mr/delivery';
 import type { Handler } from '../consumer.js';
 
 /**
@@ -28,7 +31,7 @@ import type { Handler } from '../consumer.js';
  */
 
 const notifyPayloadSchema = z.object({
-  job: z.literal('pending-drafts'),
+  job: z.enum(['pending-drafts', 'deadline-reminders']),
 });
 
 export interface NotifyDeps {
@@ -43,6 +46,18 @@ export interface NotifyDeps {
   sender: EmailSender | null;
   /** The address the firm sees. */
   from: { address: string; name: string };
+  /** Injected in tests; production wants the real clock. */
+  now?: () => Date;
+}
+
+/** Istanbul's calendar date, which is what "seven days before" means to a Turkish firm. */
+function istanbulToday(now: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
 }
 
 export function createNotifyHandler(deps: NotifyDeps): Handler {
@@ -67,6 +82,10 @@ export function createNotifyHandler(deps: NotifyDeps): Handler {
       });
       deps.log({ event: 'notify_skipped', reason: 'smtp_not_configured' });
       return { ok: true };
+    }
+
+    if (parsed.data.job === 'deadline-reminders') {
+      return remindDeadlines(deps, deps.sender);
     }
 
     const due = await dueNotifications(deps.db);
@@ -117,7 +136,8 @@ async function notifyOne(
   const rendered = renderNotification({
     pendingCount: person.pendingCount,
     drafts: lines,
-    inboxUrl: `${base}/taslaklar`,
+    // The panel, not the API's route: `/taslaklar` answered 404 on the site.
+    inboxUrl: `${base}/panel`,
     settingsUrl: `${base}/ayarlar/bildirimler`,
   });
 
@@ -165,4 +185,88 @@ async function notifyOne(
     }
     return 'failed';
   }
+}
+
+/**
+ * Seven days and one day before each date on a firm's calendar, one email per
+ * person with every date due for them today.
+ *
+ * Recorded per date after the send, and after a permanent failure too, so a
+ * rejected address does not get the same reminder every morning. A transient
+ * failure is left unrecorded: tomorrow's run has a different "days before" and
+ * will not retry it, which is the right trade for a reminder - a late one is
+ * noise, a duplicate is worse.
+ */
+async function remindDeadlines(deps: NotifyDeps, sender: EmailSender): Promise<{ ok: true }> {
+  const today = istanbulToday((deps.now ?? (() => new Date()))());
+  const due = await dueDeadlineReminders(deps.db, today);
+
+  const byPerson = new Map<string, DueReminder[]>();
+  for (const reminder of due) {
+    const key = `${reminder.orgId}:${reminder.userId}`;
+    byPerson.set(key, [...(byPerson.get(key) ?? []), reminder]);
+  }
+
+  const base = deps.config.PUBLIC_BASE_URL.replace(/\/+$/, '');
+  let sent = 0;
+  let failed = 0;
+
+  for (const reminders of byPerson.values()) {
+    const first = reminders[0];
+    if (!first) continue;
+
+    const rendered = renderDeadlineReminder({
+      lines: reminders.map((r) => ({
+        subjectTr: r.subjectTr,
+        documentTitle: r.documentTitle,
+        sourceNameTr: r.sourceNameTr,
+        officialRef: r.officialRef,
+        kind: r.kind,
+        dueOn: r.dueOn,
+        daysBefore: r.daysBefore,
+        computed: isComputedBasis(r.basis),
+        recipientCount: r.recipientCount,
+        url: `${base}/panel/mevzuat/${r.draftId}`,
+      })),
+      calendarUrl: `${base}/panel/takvim`,
+      settingsUrl: `${base}/ayarlar/bildirimler`,
+    });
+
+    try {
+      await sender.send({
+        from: deps.from,
+        to: { address: first.email },
+        subject: rendered.subjectTr,
+        textBody: rendered.textBody,
+        htmlBody: rendered.htmlBody,
+        unsubscribeUrl: `${base}/ayarlar/bildirimler`,
+      });
+      await recordDeadlineReminders(deps.db, first.orgId, reminders);
+      sent += 1;
+    } catch (error) {
+      failed += 1;
+      const permanent = error instanceof EmailSendError ? !error.retryable : false;
+      deps.log({
+        event: 'deadline_reminder_failed',
+        orgId: first.orgId,
+        recipient: pseudonymiseEmail(first.email),
+        permanent,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      if (permanent) await recordDeadlineReminders(deps.db, first.orgId, reminders);
+    }
+  }
+
+  deps.log({ event: 'deadline_reminders_done', today, people: byPerson.size, dates: due.length, sent, failed });
+
+  if (failed > 0) {
+    await raiseAlert(deps.db, {
+      dedupeKey: 'notify:deadline-reminder-failures',
+      severity: 'p2',
+      messageTr:
+        `${failed} uyum takvimi hatırlatması gönderilemedi. İlgili hukukçular yaklaşan ` +
+        'yürürlük ve son tarihlerden haberdar edilmedi — SMTP sağlayıcısını kontrol edin.',
+    });
+  }
+  return { ok: true };
 }

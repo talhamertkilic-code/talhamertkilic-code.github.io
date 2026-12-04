@@ -63,6 +63,11 @@ export const documents = pgTable(
     bodyPurgedAt: timestamp('body_purged_at', { withTimezone: true }),
     /** Compliance deadline or end of validity, when the text states one. */
     effectiveUntil: timestamp('effective_until', { withTimezone: true }),
+    /**
+     * Which deadline reader last went through the text (`DEADLINE_EXTRACTOR_VERSION`).
+     * The dates themselves are in `document_deadlines`.
+     */
+    deadlinesScannedVersion: text('deadlines_scanned_version'),
     /** Set when later legislation replaces this one; archives early. */
     supersededByDocumentId: uuid('superseded_by_document_id'),
 

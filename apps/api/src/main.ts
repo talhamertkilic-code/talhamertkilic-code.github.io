@@ -42,6 +42,13 @@ import {
   type ClientDeps,
 } from './client-routes.js';
 import {
+  deleteCalendarFeed,
+  getCalendar,
+  getCalendarIcs,
+  postCalendarFeed,
+  type CalendarDeps,
+} from './calendar-routes.js';
+import {
   getDomainSettings,
   putDomainSettings,
   verifyDomain,
@@ -254,10 +261,11 @@ function limited(
  * list. Both need the same thing the KVKK routes do - a verified token and an
  * RLS-bound connection - so they share the configuration.
  */
-const product: (DraftDeps & ClientDeps & OnboardingDeps) | null = auth
+const product: (DraftDeps & ClientDeps & OnboardingDeps & CalendarDeps) | null = auth
   ? {
       db: db.app,
       auth,
+      publicBaseUrl: config.PUBLIC_BASE_URL,
       contact: {
         email: config.CONTACT_EMAIL,
         instagram: config.CONTACT_INSTAGRAM_URL,
@@ -411,6 +419,22 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       minDelayMs: config.CRAWLER_MIN_DELAY_MS,
       maxConcurrencyPerDomain: config.CRAWLER_MAX_CONCURRENCY_PER_DOMAIN,
     }));
+    return;
+  }
+
+  // The compliance calendar's subscription address. No session - a calendar app
+  // cannot send one - so it is matched before the authenticated routes, and the
+  // token in the path is the whole credential.
+  const calendarFeedMatch = /^\/takvim\/ics\/([^/]+)$/.exec(url.pathname);
+  if (calendarFeedMatch?.[1] && (method === 'GET' || method === 'HEAD')) {
+    const refused = limited(req, RATE_LIMITS.calendarFeed, 'takvim-ics');
+    if (refused) { send(res, refused); return; }
+    const feedDeps: CalendarDeps | null = product ?? null;
+    if (!feedDeps) {
+      send(res, { status: 501, contentType: 'text/plain; charset=utf-8', body: 'Takvim bu kurulumda yapılandırılmamış.' });
+      return;
+    }
+    send(res, await getCalendarIcs(feedDeps, calendarFeedMatch[1]));
     return;
   }
 
@@ -579,6 +603,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     url.pathname.startsWith('/muvekkiller') ||
     url.pathname.startsWith('/mevzuat/') ||
     url.pathname.startsWith('/uyeler') ||
+    url.pathname.startsWith('/takvim') ||
     url.pathname.startsWith('/ayarlar/')
   ) {
     if (!product) {
@@ -705,6 +730,21 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
             ));
             return;
           }
+        }
+      }
+
+      if (url.pathname === '/takvim' && method === 'GET') {
+        send(res, await getCalendar(product, req.headers.authorization, url.searchParams));
+        return;
+      }
+      if (url.pathname === '/takvim/abonelik') {
+        if (method === 'POST') {
+          send(res, await postCalendarFeed(product, req.headers.authorization));
+          return;
+        }
+        if (method === 'DELETE') {
+          send(res, await deleteCalendarFeed(product, req.headers.authorization));
+          return;
         }
       }
 

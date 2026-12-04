@@ -6,4 +6,5 @@ export * from './oauth.js';
 export * from './microsoft.js';
 export * from './smtp.js';
 export * from './notification.js';
+export * from './deadline-reminder.js';
 export * from './dns-verify.js';

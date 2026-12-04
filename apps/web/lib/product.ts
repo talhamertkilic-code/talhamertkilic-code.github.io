@@ -205,7 +205,8 @@ const SOLO_CORE: readonly string[] = [
   'Ham metin ve provenans: her cümlenin kaynağı',
   'Alıntı doğrulaması — doğrulanmayan özet üretime çıkmaz',
   'Taslak düzenleme, onay ve arşiv',
-  'Kritik mevzuat için anında bildirim',
+  'Uyum takvimi: yürürlük ve son tarihler, Outlook / Google Takvim aboneliği',
+  'Kritik mevzuat için anında bildirim; yaklaşan tarihler için 7 ve 1 gün önce hatırlatma',
 ];
 
 export const PLANS: readonly Plan[] = [
