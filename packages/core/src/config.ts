@@ -26,7 +26,12 @@ const envSchema = z.object({
 
   ANTHROPIC_API_KEY: z.string().min(1),
   ANTHROPIC_MODEL_SUMMARY: z.string().default('claude-opus-5'),
-  ANTHROPIC_MODEL_CLASSIFY: z.string().default('claude-haiku-4-5'),
+  // Classification runs on OpenAI (GPT-5.6 Luna): built for high-volume
+  // classification, about a fifth the price of the nearest Claude tier, and it
+  // keeps this step alive if Anthropic has an outage. Only public legislation
+  // text reaches it - never personal data.
+  OPENAI_API_KEY: z.string().min(1),
+  OPENAI_MODEL_CLASSIFY: z.string().default('gpt-5.6-luna'),
 
   CRAWLER_CONTACT_EMAIL: z.email(),
   CRAWLER_INFO_URL: z.url(),
