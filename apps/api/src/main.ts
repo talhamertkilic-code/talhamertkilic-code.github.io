@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import {
   RATE_LIMITS,
   clientAddress,
+  loggableError,
   createRateLimiter,
   createSupabaseAuthProvider,
   decodeEncryptionKey,
@@ -1010,7 +1011,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 
 const server = createServer((req, res) => {
   route(req, res).catch((error: unknown) => {
-    logger.error({ err: String(error), path: loggablePath(req.url) }, 'request failed');
+    logger.error({ err: loggableError(error), path: loggablePath(req.url) }, 'request failed');
     // Never the underlying message: it can name a table or a token.
     send(res, { status: 500, contentType: 'text/plain; charset=utf-8', body: 'Beklenmeyen hata' });
   });

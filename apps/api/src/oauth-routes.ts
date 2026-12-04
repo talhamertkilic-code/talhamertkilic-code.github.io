@@ -4,6 +4,7 @@ import {
   SubscriptionRequiredError,
   MAILBOX_ADMIN_ROLES,
   bearerToken,
+  loggableError,
   requireRole,
   sealToken,
   type AuthProvider,
@@ -248,7 +249,7 @@ export async function completeGoogleFlow(
     deps.log?.({
       event: 'oauth_exchange_failed',
       orgId: flow.orgId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggableError(error),
     });
     return failureRedirect(deps);
   }
@@ -369,7 +370,7 @@ export async function completeMicrosoftFlow(
       event: 'oauth_exchange_failed',
       provider: 'microsoft',
       orgId: flow.orgId,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggableError(error),
     });
     return failureRedirect(deps);
   }

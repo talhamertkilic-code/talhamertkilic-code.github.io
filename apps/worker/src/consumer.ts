@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { loggableError } from '@mr/core';
 import type { Database } from '@mr/db';
 import { decideOutcome, deadLetterSeverity, type HandlerResult } from './outcome.js';
 
@@ -164,7 +165,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
       } catch (error) {
         // The database being unreachable is not a reason to spin: back off and
         // let the heartbeat go stale so the external monitor notices.
-        log({ level: 'error', queue, event: 'read_failed', error: String(error) });
+        log({ level: 'error', queue, event: 'read_failed', error: loggableError(error) });
         await sleep(idlePollMs * 5);
         continue;
       }
@@ -184,7 +185,9 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
         } catch (error) {
           // A handler that throws is a bug, not a business outcome. Treat it as
           // transient so it retries, but record it loudly.
-          result = { ok: false, error: error instanceof Error ? error.message : String(error) };
+          // Not the raw message: a failing query carries its parameters, and this
+          // string becomes the dead-letter alert that leaves for Telegram.
+          result = { ok: false, error: loggableError(error) };
           log({ level: 'error', queue, msgId: message.msgId, event: 'handler_threw', error: result.error });
         }
 
@@ -209,7 +212,7 @@ export function startConsumer(db: Database, options: ConsumerOptions): ConsumerH
           // Failing to record the outcome leaves the message visible again after
           // its timeout, which is the safe direction: it will be retried rather
           // than lost.
-          log({ level: 'error', queue, msgId: message.msgId, event: 'outcome_failed', error: String(error) });
+          log({ level: 'error', queue, msgId: message.msgId, event: 'outcome_failed', error: loggableError(error) });
         }
       }
 

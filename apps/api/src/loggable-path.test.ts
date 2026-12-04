@@ -7,6 +7,15 @@ describe('what a log line may say about a request', () => {
     expect(loggablePath('/abonelik/Zx9_secret-token-value')).toBe('/abonelik/:token');
   });
 
+  /**
+   * The one that does not expire and needs no session: whoever holds it can read
+   * the firm's calendar. A rate-limit refusal was enough to log one.
+   */
+  it('replaces the calendar subscription token with its name', () => {
+    expect(loggablePath('/takvim/ics/aBc-123_XYZ')).toBe('/takvim/ics/:token');
+    expect(loggablePath('/takvim/ics/aBc-123_XYZ?x=1')).toBe('/takvim/ics/:token');
+  });
+
   it('drops the query string, where OAuth puts its code and state', () => {
     expect(loggablePath('/auth/google/callback?code=4/0AbCdEf&state=s3cr3t')).toBe('/auth/google/callback');
     expect(loggablePath('/taslaklar?durum=pending_review#x')).toBe('/taslaklar');

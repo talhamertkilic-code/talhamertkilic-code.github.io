@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isComputedBasis, pseudonymiseEmail, type Config } from '@mr/core';
+import { isComputedBasis, loggableError, pseudonymiseEmail, type Config } from '@mr/core';
 import {
   alreadySent,
   digestFingerprint,
@@ -175,7 +175,7 @@ async function notifyOne(
       orgId: person.orgId,
       recipient: pseudonymiseEmail(person.email),
       permanent,
-      error: error instanceof Error ? error.message : String(error),
+      error: loggableError(error),
     });
 
     // A rejected address will be rejected again in fifteen minutes. Marking it
@@ -251,7 +251,7 @@ async function remindDeadlines(deps: NotifyDeps, sender: EmailSender): Promise<{
         orgId: first.orgId,
         recipient: pseudonymiseEmail(first.email),
         permanent,
-        error: error instanceof Error ? error.message : String(error),
+        error: loggableError(error),
       });
       if (permanent) await recordDeadlineReminders(deps.db, first.orgId, reminders);
     }

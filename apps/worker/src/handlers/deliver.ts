@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { decodeEncryptionKey, openToken, sealToken, type Config } from '@mr/core';
+import { decodeEncryptionKey, loggableError, openToken, sealToken, type Config } from '@mr/core';
 import {
   activeEmailAccountId,
   digestCadenceOf,
@@ -323,7 +323,10 @@ async function send(deps: DeliverDeps, orgId: string, deliveryId: string): Retur
     const reason = error instanceof Error ? error.message : String(error);
 
     await markDeliveryFailed(deps.db, orgId, deliveryId, reason, { permanent });
-    return { ok: false, permanent, error: reason };
+    // The row keeps the provider's sentence - it is the firm's record of its own
+    // client. What leaves this function does not: a queue result becomes a
+    // dead-letter alert, and providers name the address they refused.
+    return { ok: false, permanent, error: loggableError(error) };
   }
 }
 

@@ -14,6 +14,7 @@ export * from './util/hash.js';
 export * from './util/redact.js';
 export * from './util/sealed.js';
 export * from './util/rate-limit.js';
+export * from './util/loggable-error.js';
 export * from './auth/provider.js';
 export * from './auth/supabase.js';
 export * from './domain/slug.js';
