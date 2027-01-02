@@ -21,7 +21,7 @@
   "dependencies": {
     "@mr/core": "0.1.0",
     "drizzle-orm": "0.45.2",
-    "postgres": "3.4.9"
+    "postgres": "4.2.0"
   },
   "devDependencies": {
     "drizzle-kit": "0.31.10"
